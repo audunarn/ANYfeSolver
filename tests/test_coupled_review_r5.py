@@ -589,21 +589,65 @@ def test_od13_valid_worker_record_is_accepted(monkeypatch):
     assert certificate['accepted'] is True and certificate['sigma_max'] == 1.0 == certificate['sigma_min']
 
 
-def test_od13_worker_matches_in_process_svd_bits():
-    """The worker's singular values are bit-identical to NumPy's in-process one-thread SVD of the same
-    equilibrated matrix here (OD14: the worker equilibrates too)."""
+def _one_thread_reference_svd(equilibrated):
+    """NumPy's one-thread SVD of the equilibrated matrix: (singular values, provenance)."""
     from threadpoolctl import threadpool_limits
-    from anyfesolver import _coupled_certificate_math as m
-    A = _matrix(300, seed=3)
-    S = sparse.csr_matrix(A)
-    certificate = cc._certify_solve_matrix(S)
-    local_certificate = m.new_certificate(300)
-    equilibrated, shifts = m.equilibrate(np.array(S.toarray(), dtype=float), local_certificate)
     with threadpool_limits(limits=1, user_api='blas'):
-        local = np.linalg.svd(equilibrated, compute_uv=False)
+        return np.linalg.svd(equilibrated, compute_uv=False), {'source': 'in_process'}
+
+
+def _hex_bits(value):
+    return format(cc._bits_of(float(value)), '016x')
+
+
+def _check_worker_matches_one_thread_svd(n=300, seed=3):
+    """The worker's certificate and the one-thread reference SVD of the same equilibrated matrix agree
+    bit for bit. On a mismatch the message records both bit patterns, the reference's provenance and
+    this process's BLAS thread counts (item 6, 2026-12-01: a past failure left no values)."""
+    from anyfesolver import _coupled_certificate_math as m
+    S = sparse.csr_matrix(_matrix(n, seed=seed))
+    certificate = cc._certify_solve_matrix(S)
+    equilibrated, shifts = m.equilibrate(np.array(S.toarray(), dtype=float), m.new_certificate(n))
+    local, provenance = _one_thread_reference_svd(equilibrated)
     assert np.array_equal(certificate['shifts'], shifts)
-    assert cc._bits_of(certificate['sigma_max']) == cc._bits_of(float(local[0]))
-    assert cc._bits_of(certificate['sigma_min']) == cc._bits_of(float(local[-1]))
+    worker_bits = (_hex_bits(certificate['sigma_max']), _hex_bits(certificate['sigma_min']))
+    reference_bits = (_hex_bits(local[0]), _hex_bits(local[-1]))
+    assert worker_bits == reference_bits, (
+        f'worker (sigma_max, sigma_min) bits {worker_bits} != one-thread reference {reference_bits}; '
+        f'reference {provenance}; this process BLAS threads {_blas_threads()}')
+
+
+def test_od13_worker_matches_in_process_svd_bits():
+    """The worker's singular values are bit-identical to NumPy's one-thread SVD of the same equilibrated
+    matrix (OD14: the worker equilibrates too)."""
+    _check_worker_matches_one_thread_svd()
+
+
+def test_od13_svd_bits_reference_is_not_reached_by_a_parent_blas_scope():
+    """Item 6 (2026-12-01): BLAS limits are process-global, so another thread entering or leaving a
+    threadpoolctl scope while the reference SVD runs changes its thread count, and SVD bits depend on
+    the thread count (measured: 1/2/4/8 threads give four patterns). Deterministic form of that race:
+    a same-thread profile hook enters a two-thread limit whenever NumPy's svd runs in this process
+    and leaves it on return. The reference must still be a one-thread SVD."""
+    from threadpoolctl import threadpool_limits
+    stack = contextlib.ExitStack()
+
+    def is_svd(frame):
+        return frame.f_code.co_name == 'svd' and 'linalg' in frame.f_code.co_filename
+
+    def profile(frame, event, arg):
+        if event == 'call' and is_svd(frame):
+            stack.enter_context(threadpool_limits(limits=2, user_api='blas'))
+        elif event == 'return' and is_svd(frame):
+            stack.close()
+    before = _blas_threads()
+    sys.setprofile(profile)
+    try:
+        _check_worker_matches_one_thread_svd()
+    finally:
+        sys.setprofile(None)
+        stack.close()
+    assert _blas_threads() == before
 
 
 _AUDIT_CHILD = textwrap.dedent('''
