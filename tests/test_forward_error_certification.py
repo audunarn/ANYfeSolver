@@ -967,6 +967,119 @@ def test_pardiso_refuses_structurally_invalid_csr_before_any_native_call(monkeyp
         backend.release_pattern_slots()
 
 
+@requires_pypardiso
+def test_pardiso_sums_duplicate_entries_and_keeps_canonical_input_exact(monkeypatch) -> None:
+    """F6 closing round (owner option 1): duplicates are summed (scipy convention).
+
+    Results change only for inputs that hold duplicate entries; a canonical
+    matrix reaches MKL with exactly its own arrays.
+    """
+
+    seen_columns = []
+    original = linalg._pardiso_numeric_factorize
+
+    def spy(solver, prepared, phase, **kwargs):
+        for row in range(prepared.shape[0]):
+            columns = prepared.indices[prepared.indptr[row]:prepared.indptr[row + 1]]
+            seen_columns.append(bool(np.all(np.diff(columns) > 0)))
+        return original(solver, prepared, phase, **kwargs)
+
+    monkeypatch.setattr(linalg, "_pardiso_numeric_factorize", spy)
+    summed = _bidiagonal()
+    # The same operator with entry (2, 2) split into 1.5 + 2.5, stored twice in row 2.
+    coo = summed.tocoo()
+    rows, cols, vals = list(coo.row), list(coo.col), list(coo.data)
+    k = next(i for i in range(len(rows)) if rows[i] == 2 and cols[i] == 2)
+    vals[k] = 1.5
+    rows.append(2), cols.append(2), vals.append(2.5)
+    order = np.lexsort((cols, rows))
+    duplicated = sparse.csr_matrix(
+        (np.asarray(vals)[order], np.asarray(cols)[order],
+         np.searchsorted(np.asarray(rows)[order], np.arange(summed.shape[0] + 1))),
+        shape=summed.shape,
+    )
+    assert duplicated.nnz == summed.nnz + 1 and not duplicated.has_canonical_format
+    rhs = np.arange(1.0, summed.shape[0] + 1.0)
+    reference = PyPardisoSolverBackend()
+    candidate = PyPardisoSolverBackend()
+    try:
+        expected = reference.factorize(summed, MatrixClass.GENERAL)
+        handle = candidate.factorize(duplicated, MatrixClass.GENERAL)
+        assert expected.status == "ok" and handle.status == "ok"
+        assert np.array_equal(handle.solve(rhs), expected.solve(rhs))
+        assert seen_columns and all(seen_columns)
+    finally:
+        reference.release_pattern_slots()
+        candidate.release_pattern_slots()
+    # A canonical matrix is snapshotted with byte-identical arrays.
+    snap = linalg._owned_plain_csr(summed)
+    for mine, theirs in ((snap.data, summed.data), (snap.indices, summed.indices), (snap.indptr, summed.indptr)):
+        assert mine.dtype == theirs.dtype and mine.tobytes() == theirs.tobytes()
+
+
+@requires_pypardiso
+def test_pardiso_rhs_rank_is_checked_before_phase_33(monkeypatch) -> None:
+    """F6 closing round: pypardiso takes nrhs from axis 1; rank > 2 is refused."""
+
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _bidiagonal()
+        n = matrix.shape[0]
+        handle = backend.factorize(matrix, MatrixClass.GENERAL)
+        assert handle.status == "ok"
+        calls = []
+        solver = handle._solver._slot.solver
+        original = solver._call_pardiso
+        monkeypatch.setattr(solver, "_call_pardiso", lambda A, b: calls.append(b.shape) or original(A, b))
+        with pytest.raises(ValueError, match="right-hand side"):
+            handle.solve(np.ones((n, 0, 3)))
+        with pytest.raises(ValueError, match="right-hand side"):
+            handle.solve(np.ones((n, 2, 1)))
+        with pytest.raises(ValueError, match="right-hand side"):
+            handle.solve(np.ones(n + 1))
+        assert calls == []
+        empty = handle.solve(np.ones((n, 0)))
+        assert empty.shape == (n, 0) and calls == []
+        both = handle.solve(np.stack([np.ones(n), np.arange(n, dtype=float)], axis=1))
+        assert both.shape == (n, 2) and calls == [(n, 2)]
+        assert np.array_equal(both[:, 0], handle.solve(np.ones(n)))
+    finally:
+        backend.release_pattern_slots()
+
+
+@requires_pypardiso
+def test_pardiso_refuses_empty_and_wrapping_pointer_inputs(monkeypatch) -> None:
+    """F6 closing round: 0x0 never reaches MKL; pointer order is compared, not subtracted."""
+
+    seen = _spy_native_inputs(monkeypatch)
+    backend = PyPardisoSolverBackend()
+    try:
+        empty = backend.factorize(sparse.csr_matrix((0, 0)), MatrixClass.GENERAL)
+        assert empty.status == "failed" and "non-empty" in str(empty.failure_reason)
+        matrix = _bidiagonal(4)
+        # int64 pointers whose subtraction wraps: [0, 2**63-1, -2, ...] decreases twice
+        wrapping = np.array(matrix.indptr, dtype=np.int64, copy=True)
+        wrapping[1] = np.iinfo(np.int64).max
+        wrapping[2] = np.iinfo(np.int64).min
+        with pytest.raises(ValueError, match="non-decreasing"):
+            linalg._check_pardiso_csr_structure(
+                sparse.csr_matrix((matrix.data, np.asarray(matrix.indices, np.int64), wrapping),
+                                  shape=matrix.shape, copy=False)
+            )
+        assert seen == []
+    finally:
+        backend.release_pattern_slots()
+
+
+def test_pardiso_prepared_nnz_limit_is_checked_after_diagonal_insertion(monkeypatch) -> None:
+    """F6 closing round: the symmetric preparation may add diagonals; check its final nnz."""
+
+    monkeypatch.setattr(linalg, "_PARDISO_INDEX_LIMIT", 8)  # 6 entries pass; 10 after the diagonal
+    upper_without_diagonal = sparse.csr_matrix(np.triu(np.ones((4, 4)), k=1))  # 6 entries, no diagonal
+    with pytest.raises(ValueError, match="int32"):
+        linalg._pardiso_prepared_matrix(upper_without_diagonal, 2)
+
+
 def test_cache_hit_validates_the_probe_mode() -> None:
     """R1 #9: a non-string mode raises ValueError on a hit as on a miss."""
 

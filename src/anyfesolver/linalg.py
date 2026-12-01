@@ -674,6 +674,10 @@ def _owned_plain_csr(matrix: sparse.spmatrix) -> sparse.csr_matrix:
     ):
         raise TypeError("PARDISO input could not be snapshotted as a plain CSR matrix")
     _check_pardiso_csr_structure(plain)
+    # PARDISO requires strictly increasing columns within a row.  Duplicate
+    # entries are summed (scipy's convention, as SuperLU sees them); a
+    # canonical matrix (sorted, no duplicates) is left exactly as it is.
+    plain.sum_duplicates()
     return plain
 
 
@@ -704,10 +708,27 @@ def _check_pardiso_csr_structure(csr: sparse.csr_matrix) -> None:
         raise ValueError("CSR array sizes are inconsistent")
     if int(indptr[0]) != 0 or int(indptr[-1]) != nnz:
         raise ValueError("CSR row pointers must start at 0 and end at nnz")
-    if rows and int(np.diff(indptr).min()) < 0:
+    if rows == 0 or cols == 0:
+        raise ValueError("PARDISO requires a non-empty matrix")
+    # compared, not subtracted: a difference of extreme pointers can wrap
+    if bool(np.any(indptr[1:] < indptr[:-1])):
         raise ValueError("CSR row pointers must be non-decreasing")
     if nnz and (int(indices.min()) < 0 or int(indices.max()) >= cols):
         raise ValueError("CSR column indices are out of range")
+
+
+def _pardiso_rhs(rhs: np.ndarray, rows: int) -> np.ndarray:
+    """Admit a right-hand side for phase 33: rank 1 or 2, ``rows`` long.
+
+    pypardiso takes ``nrhs`` from the second axis and checks only the first,
+    so a higher rank could declare more right-hand sides than the buffer holds.
+    """
+
+    if rhs.ndim not in (1, 2) or rhs.shape[0] != rows:
+        raise ValueError(f"PARDISO right-hand side must be ({rows},) or ({rows}, k), got {rhs.shape}")
+    if rhs.ndim == 2 and rhs.shape[1] > _PARDISO_INDEX_LIMIT:
+        raise ValueError("PARDISO right-hand side count is not representable as int32")
+    return rhs
 
 
 def _pardiso_prepared_matrix(csr: sparse.csr_matrix, mtype: int) -> sparse.csr_matrix:
@@ -728,6 +749,8 @@ def _pardiso_prepared_matrix(csr: sparse.csr_matrix, mtype: int) -> sparse.csr_m
             upper.setdiag(diagonal)
         upper = sparse.csr_matrix(upper)
     upper.sort_indices()
+    if int(upper.nnz) > _PARDISO_INDEX_LIMIT:
+        raise ValueError("PARDISO requires sizes and indices representable as one-based int32")
     return upper
 
 
@@ -1360,7 +1383,11 @@ class _PardisoFactorization:
             self._mark_stale("stale")
             raise PardisoStaleHandleError()
         solver = self._slot.solver
-        b = solver._check_b(self._matrix, np.asarray(rhs, dtype=np.float64))
+        b = _pardiso_rhs(np.asarray(rhs, dtype=np.float64), int(self._matrix.shape[0]))
+        if b.ndim == 2 and b.shape[1] == 0:
+            # No right-hand sides: nothing to solve (MKL would get nrhs >= 1).
+            return np.zeros(b.shape, dtype=np.float64)
+        b = solver._check_b(self._matrix, b)
         solver.set_phase(33)
         return solver._call_pardiso(self._matrix, b)
 
