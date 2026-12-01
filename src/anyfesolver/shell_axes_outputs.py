@@ -691,6 +691,12 @@ def _relative_tangents(element: Any, coords: np.ndarray, xi: float, eta: float) 
     return np.asarray(d_xi, dtype=float) @ relative, np.asarray(d_eta, dtype=float) @ relative
 
 
+def _same_bits(left: np.ndarray, right: np.ndarray) -> bool:
+    """Exactly the same float64 array: shape and every bit (-0.0 != 0.0, NaN payloads)."""
+
+    return left.dtype == right.dtype and left.shape == right.shape and left.tobytes() == right.tobytes()
+
+
 def _station_key(xi: Any, eta: Any) -> Tuple[str, str]:
     """Exact key of a natural point (``float.hex`` keeps -0.0 apart from 0.0)."""
 
@@ -1023,20 +1029,21 @@ def _resolve_branch(element, mesh, material, recovered, override, requested, che
 
     kind = type(element)  # admitted by the caller (_derive_shell_axes_from_recovery)
     generalized = getattr(element, "shell_section", None) is not None
-    if checked is None:
-        try:
-            # V2D recovers on ``_coordinates`` (exact FEMesh); the others on get_node_coordinates
-            raw = element._coordinates(mesh) if kind is NativeParityE4PLS3V2DShellElement else element.get_node_coordinates(mesh)
-        except (TypeError, ValueError) as exc:
-            raise ShellAxesRefusal("AXES_RECOVERY_MALFORMED", f"node coordinates: {exc}") from None
-        coords = _numeric(raw, "node coordinates")
-        memo: Optional[dict] = {}
-        _check_geometry_domain(element, coords, requested, memo)
+    try:
+        # V2D recovers on ``_coordinates`` (exact FEMesh); the others on get_node_coordinates
+        raw = element._coordinates(mesh) if kind is NativeParityE4PLS3V2DShellElement else element.get_node_coordinates(mesh)
+    except (TypeError, ValueError) as exc:
+        raise ShellAxesRefusal("AXES_RECOVERY_MALFORMED", f"node coordinates: {exc}") from None
+    coords = _numeric(raw, "node coordinates")
+    if checked is not None and _same_bits(coords, checked[0]):
+        # recover_shell_axes checked exactly these coordinates for the same
+        # request before the recovery; the check is a pure function of them
+        memo: Optional[dict] = checked[1]
     else:
-        # recover_shell_axes read these coordinates with the same reader and
-        # checked them for the same request just before the recovery; the
-        # check is a pure function of them, so it is not repeated
-        coords, memo = checked
+        # the private core on its own, or coordinates that changed since that
+        # check (out of contract): read and checked here, as always
+        memo = {}
+        _check_geometry_domain(element, coords, requested, memo)
     n = _station_count(recovered, generalized)
 
     def no_custom_stations(what: str) -> None:
@@ -1418,7 +1425,9 @@ def _derive_shell_axes_from_recovery(
     replaces the recomputed frames, so a wrong frame can be shown refused.
     ``_checked`` (private, ``recover_shell_axes`` only): the node coordinates
     it read and domain-checked before the recovery, with their station
-    tangents; they are used instead of reading and checking them again.
+    tangents.  The coordinates are read again here as always; when the read
+    is bit-identical to that snapshot the check and the tangents are reused,
+    otherwise they are checked again (Codex r1 of 2026-12-01).
     """
 
     del displacements  # frames depend on the reference geometry only

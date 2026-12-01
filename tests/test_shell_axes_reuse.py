@@ -63,6 +63,27 @@ def _place(mesh, shift, scale, centred=False):
         )
 
 
+@pytest.fixture
+def uncached(monkeypatch):
+    """Run the private core without the station memo: every tangent and G is
+    computed afresh, as before the reuse (the baseline the public route must
+    match bit for bit; Codex r1 of 2026-12-01)."""
+
+    original = axes._check_geometry_domain
+
+    def without_memo(element, coords, requested=None, memo=None):
+        return original(element, coords, requested, None)
+
+    def core(*args, **kwargs):
+        monkeypatch.setattr(axes, "_check_geometry_domain", without_memo)
+        try:
+            return derive(*args, **kwargs)
+        finally:
+            monkeypatch.setattr(axes, "_check_geometry_domain", original)
+
+    return core
+
+
 @pytest.mark.parametrize(
     "placement",
     [
@@ -75,23 +96,32 @@ def _place(mesh, shift, scale, centred=False):
     ids=["origin", "far", "huge", "overflowing_differences", "beyond_domain"],
 )
 @pytest.mark.parametrize("case", ORDER_CASES, ids=ORDER_IDS)
-def test_public_route_equals_the_core_on_a_fresh_read(case, placement):
+def test_public_route_equals_the_uncached_core(case, placement, uncached):
     el, mesh, loc = _build_case(case)
     _place(mesh, *placement)
     u = displacement(loc)
     public = _outcome(lambda: recover_shell_axes(el, mesh, u, MATERIAL))
-    if public[0] == "refusal":
-        # the refusal comes from the one domain check, before the recovery
-        assert public[1][0] in ("AXES_GEOMETRY_CONDITIONING", "AXES_GEOMETRY_DEGENERATE"), public
+    coords = np.asarray(el._coordinates(mesh) if case[1] == "v2d" else el.get_node_coordinates(mesh), float)
+    domain = _outcome(lambda: axes._check_geometry_domain(el, coords, None, None))
+    if domain[0] != "ok":
+        # exactly the uncached domain check's refusal, raised before the
+        # recovery: a displacement vector of the wrong length (which the
+        # recovery would reject) gives the same refusal
+        assert domain == public
+        assert _outcome(lambda: recover_shell_axes(el, mesh, u[:-1], MATERIAL)) == public
         return
-    if public[0] == "error":
-        # the recovery's own error, exactly as a direct call raises it
+    if public[0] != "ok":
+        # the recovery's own error (or a refusal after it), exactly as the
+        # direct recovery and the uncached core give it
         direct = _outcome(lambda: el.compute_stresses(mesh, u, MATERIAL, return_global=True))
-        assert direct == public
+        if direct[0] != "ok":
+            assert direct == public
+        else:
+            assert _outcome(lambda: uncached(el, mesh, u, direct[1])) == public
         return
     direct = el.compute_stresses(mesh, u, MATERIAL, return_global=True)
     assert _identical(public[1].recovery, direct)
-    _same_axes(public[1].axes, derive(el, mesh, u, direct))
+    _same_axes(public[1].axes, uncached(el, mesh, u, direct))
 
 
 @pytest.mark.parametrize(
@@ -100,13 +130,38 @@ def test_public_route_equals_the_core_on_a_fresh_read(case, placement):
     ids=["centre", "signed_zeros", "interior", "corners"],
 )
 @pytest.mark.parametrize("kind", ["q4", "q8", "q4w"])
-def test_public_route_with_natural_points_equals_the_core(kind, points):
+def test_public_route_with_natural_points_equals_the_uncached_core(kind, points, uncached):
     el, mesh, loc = build("legacy", kind, "h")
     u = displacement(loc)
     public = recover_shell_axes(el, mesh, u, MATERIAL, natural_points=points)
     direct = el.compute_stresses(mesh, u, MATERIAL, return_global=True, natural_points=np.asarray(points, float))
     assert _identical(public.recovery, direct)
-    _same_axes(public.axes, derive(el, mesh, u, direct, natural_points=points))
+    _same_axes(public.axes, uncached(el, mesh, u, direct, natural_points=points))
+
+
+def test_coordinates_changed_after_the_check_are_checked_again(monkeypatch):
+    """Codex r1 of 2026-12-01 (P1, out of contract): a mesh changed between the
+    domain check and the recovery must not be certified from the stale check.
+    The derive reads the coordinates again and, when they differ from the
+    checked snapshot, checks them again (the refusal the old code gave)."""
+
+    el, mesh, loc = build("legacy", "q4", "h")
+    original = axes._check_geometry_domain
+    calls = []
+
+    def check_then_move(element, coords, requested=None, memo=None):
+        calls.append(1)
+        result = original(element, coords, requested, memo)
+        if len(calls) == 1:
+            for node in mesh.nodes.values():
+                node.x = 2.0**20 + 2.0 * node.x
+        return result
+
+    monkeypatch.setattr(axes, "_check_geometry_domain", check_then_move)
+    with pytest.raises(ShellAxesRefusal) as info:
+        recover_shell_axes(el, mesh, displacement(loc), MATERIAL)
+    assert info.value.code == "AXES_GEOMETRY_CONDITIONING"
+    assert len(calls) == 2
 
 
 def test_station_key_keeps_signed_zeros_apart():
@@ -115,7 +170,15 @@ def test_station_key_keeps_signed_zeros_apart():
     assert axes._station_key(np.float64(0.25), 1) == axes._station_key(0.25, 1.0)
 
 
-def test_memo_is_not_filled_from_rescaled_coordinates():
+def test_same_bits_is_bitwise():
+    a = np.array([[0.0, 1.0, 2.0]])
+    assert axes._same_bits(a, a.copy())
+    assert not axes._same_bits(a, np.array([[-0.0, 1.0, 2.0]]))
+    assert not axes._same_bits(a, a.reshape(3, 1))
+    assert not axes._same_bits(a, a.astype(np.float32))
+
+
+def test_memo_is_filled_on_coordinates_and_not_from_a_rescaled_copy():
     el, mesh, _loc = build("legacy", "q8", "h")
     coords = np.asarray(el.get_node_coordinates(mesh), dtype=float)
     memo = {}
@@ -127,14 +190,13 @@ def test_memo_is_not_filled_from_rescaled_coordinates():
         assert _identical(a, ra) and _identical(b, rb)
         assert conditioning == axes._geometry_conditioning(coords, ra, rb)
     centred = coords - coords.mean(axis=0)
-    huge = centred * (1.5e308 / np.max(np.abs(centred)))
+    huge = (centred / np.max(np.abs(centred))) * 1.5e308  # finite, but the differences overflow
+    assert np.all(np.isfinite(huge))
     with np.errstate(over="ignore"):
-        assert not np.all(np.isfinite(huge - huge[0]))  # the check runs on a power-of-two scaled copy
+        assert not np.all(np.isfinite(huge - huge[0]))
     memo = {}
-    try:
-        axes._check_geometry_domain(el, huge, None, memo)
-    except ShellAxesRefusal:
-        pass
+    conditioning = axes._check_geometry_domain(el, huge, None, memo)  # succeeds on the scaled copy
+    assert 1.0 <= conditioning <= axes.GEOMETRY_CONDITIONING_LIMIT
     assert memo == {}
 
 
