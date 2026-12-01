@@ -744,6 +744,13 @@ def _pardiso_prepared_matrix(csr: sparse.csr_matrix, mtype: int) -> sparse.csr_m
     upper = sparse.triu(csr, format="csr")
     diagonal = upper.diagonal()
     if np.any(diagonal == 0.0):
+        # Count the structurally missing diagonals in wide arithmetic before
+        # setdiag inserts them: scipy could overflow int32 row pointers.
+        rows = int(upper.shape[0])
+        row_of_entry = np.repeat(np.arange(rows, dtype=np.int64), np.diff(upper.indptr).astype(np.int64))
+        stored = int(np.count_nonzero(np.asarray(upper.indices, dtype=np.int64) == row_of_entry))
+        if int(upper.nnz) + (min(upper.shape) - stored) > _PARDISO_INDEX_LIMIT:
+            raise ValueError("PARDISO requires sizes and indices representable as one-based int32")
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", SparseEfficiencyWarning)
             upper.setdiag(diagonal)
@@ -1500,12 +1507,17 @@ class PyPardisoSolverBackend:
         try:
             csr = _owned_plain_csr(matrix)
             csr.sort_indices()
-            for mtype in _pardiso_mtype_candidates(matrix_class):
-                prepared = _pardiso_prepared_matrix(csr, mtype)
-                if any(slot.matches(prepared, mtype) for slot in self._slots):
-                    return True
         except Exception:
             return False
+        for mtype in _pardiso_mtype_candidates(matrix_class):
+            # Per mtype, as factorize tries them: a refusal of one mtype's
+            # preparation does not hide a reusable slot of a later mtype.
+            try:
+                prepared = _pardiso_prepared_matrix(csr, mtype)
+            except Exception:
+                continue
+            if any(slot.matches(prepared, mtype) for slot in self._slots):
+                return True
         return False
 
     @_serialized_pypardiso_call

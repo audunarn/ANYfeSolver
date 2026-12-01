@@ -1071,13 +1071,33 @@ def test_pardiso_refuses_empty_and_wrapping_pointer_inputs(monkeypatch) -> None:
         backend.release_pattern_slots()
 
 
-def test_pardiso_prepared_nnz_limit_is_checked_after_diagonal_insertion(monkeypatch) -> None:
+def test_pardiso_prepared_nnz_limit_counts_missing_diagonals_before_insertion(monkeypatch) -> None:
     """F6 closing round: the symmetric preparation may add diagonals; check its final nnz."""
 
     monkeypatch.setattr(linalg, "_PARDISO_INDEX_LIMIT", 8)  # 6 entries pass; 10 after the diagonal
     upper_without_diagonal = sparse.csr_matrix(np.triu(np.ones((4, 4)), k=1))  # 6 entries, no diagonal
+
+    def setdiag_reached(*_args, **_kwargs):
+        raise AssertionError("setdiag ran before the size check (r4 P2)")
+
+    monkeypatch.setattr(sparse.csr_matrix, "setdiag", setdiag_reached)
     with pytest.raises(ValueError, match="int32"):
         linalg._pardiso_prepared_matrix(upper_without_diagonal, 2)
+
+
+@requires_pypardiso
+def test_a_refused_symmetric_preparation_does_not_hide_a_general_slot(monkeypatch) -> None:
+    """F6 r4 P3: compatibility tries every mtype, as factorize does."""
+
+    monkeypatch.setattr(linalg, "_PARDISO_INDEX_LIMIT", 2)
+    swap = sparse.csr_matrix(np.array([[0.0, 1.0], [1.0, 0.0]]))  # nnz 2; triu + 2 diagonals = 3
+    backend = PyPardisoSolverBackend()
+    try:
+        handle = backend.factorize(swap, MatrixClass.SYMMETRIC_INDEFINITE)
+        assert handle.status == "ok" and handle.metadata["pardiso_mtype"] == 11
+        assert backend.has_compatible_pattern(swap, MatrixClass.SYMMETRIC_INDEFINITE)
+    finally:
+        backend.release_pattern_slots()
 
 
 def test_cache_hit_validates_the_probe_mode() -> None:
