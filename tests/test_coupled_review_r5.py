@@ -589,21 +589,125 @@ def test_od13_valid_worker_record_is_accepted(monkeypatch):
     assert certificate['accepted'] is True and certificate['sigma_max'] == 1.0 == certificate['sigma_min']
 
 
-def test_od13_worker_matches_in_process_svd_bits():
-    """The worker's singular values are bit-identical to NumPy's in-process one-thread SVD of the same
-    equilibrated matrix here (OD14: the worker equilibrates too)."""
-    from threadpoolctl import threadpool_limits
+_REFERENCE_SVD_CHILD = textwrap.dedent('''
+    import json, os, sys
+    n, numpy_parent, threadpoolctl_parent = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+    # Appended, as the worker's finder is: the standard library always resolves first.
+    sys.path += [numpy_parent] + ([threadpoolctl_parent] if threadpoolctl_parent != numpy_parent else [])
+    import numpy as np
+    from threadpoolctl import threadpool_info
+    root = os.path.normcase(os.path.dirname(os.path.abspath(np.__file__)))
+    numpy_dirs = (root + os.sep, root + '.libs' + os.sep)
+
+    def threads():
+        pools = [p for p in threadpool_info() if p['user_api'] == 'blas']
+        own = [p for p in pools if os.path.normcase(str(p.get('filepath', ''))).startswith(numpy_dirs)]
+        return [p['num_threads'] for p in pools], [p['num_threads'] for p in own]
+    A = np.frombuffer(sys.stdin.buffer.read(), dtype='<f8').reshape(n, n).copy()
+    before = threads()
+    sigma = np.linalg.svd(A, compute_uv=False)
+    after = threads()
+    sys.stdout.write(json.dumps({'sigma': sigma.astype('<f8').tobytes().hex(),
+                                 'threads_before': before[0], 'numpy_pool_threads_before': before[1],
+                                 'threads_after': after[0], 'numpy_pool_threads_after': after[1],
+                                 'numpy_file': np.__file__, 'numpy_version': np.__version__}))
+''')
+
+
+def _one_thread_reference_svd(equilibrated):
+    """NumPy's one-thread SVD of the equilibrated matrix, computed in a fresh ``-I -S`` interpreter
+    (item 6, 2026-12-01): threadpoolctl limits are process-global, so an in-process reference can be
+    switched to N threads by any other thread of this process. The child gets the certificate worker's
+    own environment (one BLAS/OpenMP/MKL thread, nothing else inherited, so no OPENBLAS_CORETYPE or
+    similar) and imports NumPy and threadpoolctl from the directories this process loaded them from.
+    Returns (singular values, provenance); the child must load this process's NumPy and report NumPy's
+    own BLAS pool, and every BLAS pool, at one thread before and after its SVD."""
+    import threadpoolctl
+    n = equilibrated.shape[0]
+    numpy_parent = os.path.dirname(os.path.dirname(os.path.abspath(np.__file__)))
+    threadpoolctl_parent = os.path.dirname(os.path.abspath(threadpoolctl.__file__))
+    done = subprocess.run([sys.executable, '-I', '-S', '-c', _REFERENCE_SVD_CHILD, str(n), numpy_parent,
+                           threadpoolctl_parent],
+                          input=np.ascontiguousarray(equilibrated, dtype='<f8').tobytes(),
+                          capture_output=True, timeout=300, env=cc._svd_worker_environment())
+    assert done.returncode == 0, done.stderr.decode(errors='replace')[-2000:]
+    record = json.loads(done.stdout)
+    sigma = np.frombuffer(bytes.fromhex(record.pop('sigma')), dtype='<f8')
+    provenance = dict(record, source='child')
+    assert os.path.normcase(os.path.abspath(record['numpy_file'])) == \
+        os.path.normcase(os.path.abspath(np.__file__)) and record['numpy_version'] == np.__version__, provenance
+    for stage in ('before', 'after'):
+        assert record[f'numpy_pool_threads_{stage}'] and set(record[f'threads_{stage}']) == {1}, provenance
+    return sigma, provenance
+
+
+def _hex_bits(value):
+    return format(cc._bits_of(float(value)), '016x')
+
+
+def _check_worker_matches_one_thread_svd(n=300, seed=3):
+    """The worker's certificate and the one-thread reference SVD of the same equilibrated matrix agree
+    bit for bit. On a mismatch the message records both bit patterns, the reference's provenance and
+    this process's BLAS thread counts (item 6, 2026-12-01: a past failure left no values)."""
     from anyfesolver import _coupled_certificate_math as m
-    A = _matrix(300, seed=3)
-    S = sparse.csr_matrix(A)
+    S = sparse.csr_matrix(_matrix(n, seed=seed))
     certificate = cc._certify_solve_matrix(S)
-    local_certificate = m.new_certificate(300)
-    equilibrated, shifts = m.equilibrate(np.array(S.toarray(), dtype=float), local_certificate)
-    with threadpool_limits(limits=1, user_api='blas'):
-        local = np.linalg.svd(equilibrated, compute_uv=False)
+    equilibrated, shifts = m.equilibrate(np.array(S.toarray(), dtype=float), m.new_certificate(n))
+    local, provenance = _one_thread_reference_svd(equilibrated)
     assert np.array_equal(certificate['shifts'], shifts)
-    assert cc._bits_of(certificate['sigma_max']) == cc._bits_of(float(local[0]))
-    assert cc._bits_of(certificate['sigma_min']) == cc._bits_of(float(local[-1]))
+    worker_bits = (_hex_bits(certificate['sigma_max']), _hex_bits(certificate['sigma_min']))
+    reference_bits = (_hex_bits(local[0]), _hex_bits(local[-1]))
+    assert worker_bits == reference_bits, (
+        f'worker (sigma_max, sigma_min) bits {worker_bits} != one-thread reference {reference_bits}; '
+        f'reference {provenance}; this process BLAS threads {_blas_threads()}')
+
+
+def test_od13_worker_matches_in_process_svd_bits():
+    """The worker's singular values are bit-identical to NumPy's one-thread SVD of the same equilibrated
+    matrix (OD14: the worker equilibrates too)."""
+    _check_worker_matches_one_thread_svd()
+
+
+def test_od13_svd_bits_reference_is_not_reached_by_a_parent_blas_scope():
+    """Item 6 (2026-12-01): BLAS limits are process-global, so another thread entering or leaving a
+    threadpoolctl scope while the reference SVD runs changes its thread count, and SVD bits depend on
+    the thread count (measured: 1/2/4/8 threads give four patterns). Deterministic form of that race:
+    a same-thread profile hook enters a two-thread limit whenever NumPy's svd runs in this process
+    and leaves it on return. The reference must still be a one-thread SVD, and no SVD may run in this
+    process at all (so the test does not depend on 1 and 2 threads giving different bits)."""
+    from threadpoolctl import threadpool_limits
+    stack = contextlib.ExitStack()
+    parent_svd_calls = []
+
+    def is_svd(frame):
+        return frame.f_code.co_name == 'svd' and 'linalg' in frame.f_code.co_filename
+
+    def profile(frame, event, arg):
+        if event == 'call' and is_svd(frame):
+            parent_svd_calls.append(frame.f_code.co_filename)
+            stack.enter_context(threadpool_limits(limits=2, user_api='blas'))
+        elif event == 'return' and is_svd(frame):
+            stack.close()
+    before = _blas_threads()
+    previous = sys.getprofile(), threading.getprofile()
+    # Python >= 3.12: every running thread (an already started executor too) and every thread started
+    # later; cleared on all of them afterwards. Python 3.11: this thread and threads started later.
+    all_threads = getattr(threading, 'setprofile_all_threads', None)
+    if all_threads is not None:
+        all_threads(profile)
+    else:
+        threading.setprofile(profile)
+        sys.setprofile(profile)
+    try:
+        _check_worker_matches_one_thread_svd()
+    finally:
+        if all_threads is not None:
+            all_threads(None)
+        sys.setprofile(previous[0])
+        threading.setprofile(previous[1])
+        stack.close()
+    assert parent_svd_calls == [], parent_svd_calls
+    assert _blas_threads() == before
 
 
 _AUDIT_CHILD = textwrap.dedent('''
