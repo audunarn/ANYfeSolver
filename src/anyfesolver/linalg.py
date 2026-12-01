@@ -1141,8 +1141,13 @@ class _PardisoPatternSlot:
 
     @_serialized_pypardiso_call
     def matches(self, prepared: sparse.csr_matrix, mtype: int) -> bool:
+        # The phase-22 reuse skips pypardiso's ``_check_A`` (its only float64
+        # check) and hands ``prepared.data`` to MKL as ``double*``; slots are
+        # only ever created from checked float64 data, so any other dtype
+        # never matches and takes the checked fresh route (F6).
         return (
             self.solver is not None
+            and prepared.dtype == np.float64
             and self.mtype == int(mtype)
             and self.shape == tuple(int(v) for v in prepared.shape)
             and self.indptr.size == prepared.indptr.size

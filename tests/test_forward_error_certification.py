@@ -762,6 +762,51 @@ def test_float32_pardiso_is_unchanged_by_the_probe() -> None:
     assert "forward_error_probe" not in handle.metadata
 
 
+@requires_pypardiso
+@pytest.mark.parametrize("dtype", [np.float32, np.int64])
+def test_pardiso_slot_reuse_refuses_non_float64_data_of_a_cached_pattern(dtype) -> None:
+    """F6: a non-float64 matrix with a cached float64 pattern is never reused.
+
+    Phase-22 reuse skips pypardiso's ``_check_A`` (the only float64 check)
+    and hands ``A.data`` to MKL as ``double*``.  The slot match must refuse
+    the dtype, so no native call ever sees such data; the result is the same
+    typed refusal as a fresh factorization, and the cached slot is untouched.
+    """
+
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _ordinary_spd(60)
+        first = backend.factorize(matrix, MatrixClass.SPD)
+        assert first.status == "ok"
+        assert backend.retained_pattern_slots == 1
+        rhs = np.arange(1.0, 61.0)
+        expected = first.solve(rhs)
+
+        other = sparse.csr_matrix(matrix, copy=True)
+        other.sort_indices()
+        if dtype is np.float32:
+            other = other.astype(np.float32)
+        else:
+            other = sparse.csr_matrix(
+                (np.rint(other.data * 4.0).astype(np.int64), other.indices, other.indptr), shape=other.shape
+            )
+        # Pure-Python checks (no native call): the slot does not match.
+        assert not backend.has_compatible_pattern(other, MatrixClass.SPD)
+        for mtype in linalg._pardiso_mtype_candidates(MatrixClass.SPD):
+            prepared = linalg._pardiso_prepared_matrix(other, mtype)
+            assert not any(slot.matches(prepared, mtype) for slot in backend._slots)
+
+        refused = backend.factorize(other, MatrixClass.SPD)
+        assert refused.status == "failed"
+        assert "float64" in str(refused.failure_reason)
+        assert refused.metadata.get("pardiso_symbolic_reused") is not True
+        # The cached slot and the earlier handle are untouched.
+        assert backend.retained_pattern_slots == 1
+        assert np.array_equal(first.solve(rhs), expected)
+    finally:
+        backend.release_pattern_slots()
+
+
 def test_cache_hit_validates_the_probe_mode() -> None:
     """R1 #9: a non-string mode raises ValueError on a hit as on a miss."""
 
