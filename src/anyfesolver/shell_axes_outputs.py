@@ -370,7 +370,10 @@ def _id_text(value: Any) -> str:
 
 
 def _is(kind: type, allowed: Tuple[type, ...]) -> bool:
-    return any(kind is candidate for candidate in allowed)
+    for candidate in allowed:  # identity only (a plain loop: hot in admission)
+        if kind is candidate:
+            return True
+    return False
 
 
 @functools.lru_cache(maxsize=None)
@@ -688,19 +691,33 @@ def _relative_tangents(element: Any, coords: np.ndarray, xi: float, eta: float) 
     return np.asarray(d_xi, dtype=float) @ relative, np.asarray(d_eta, dtype=float) @ relative
 
 
-def _check_geometry_domain(element: Any, coords: np.ndarray, requested: Optional[np.ndarray] = None) -> float:
+def _station_key(xi: Any, eta: Any) -> Tuple[str, str]:
+    """Exact key of a natural point (``float.hex`` keeps -0.0 apart from 0.0)."""
+
+    return (float(xi).hex(), float(eta).hex())
+
+
+def _check_geometry_domain(
+    element: Any, coords: np.ndarray, requested: Optional[np.ndarray] = None, memo: Optional[dict] = None
+) -> float:
     """The declared domain, the same measure for every branch: the largest G
     over the edges (3-node), or the diagonals (4-node) and the shape-function
     tangents at the element's own stations and at any requested
     ``natural_points`` (4-, 6- and 8-node), plus the centre tangents of 4-node
     quadrilaterals.  Evaluated on power-of-two scaled coordinates (G is scale
-    invariant)."""
+    invariant).
+
+    ``memo`` (private, one call of the public route): filled with the station
+    tangents and their G, keyed by ``_station_key``, only when the tangents
+    were taken on ``coords`` itself (not on a rescaled copy), so that
+    ``_tangent_normals`` on the same array reuses exactly these values."""
 
     coords = np.asarray(coords, dtype=float)
     with np.errstate(over="ignore", invalid="ignore"):
         differences = coords - coords[0]
     if not _finite(differences):
         coords = _power_of_two_scaled(coords)  # G is scale invariant
+        memo = None  # tangents of the scaled copy are not those of ``coords``
     if len(coords) == 3:
         values = [_geometry_conditioning(coords, coords[1] - coords[0], coords[2] - coords[0],
                                          _safe_norm(coords[2] - coords[1]))]
@@ -718,7 +735,10 @@ def _check_geometry_domain(element: Any, coords: np.ndarray, requested: Optional
             stations = np.concatenate((stations, np.asarray(requested, dtype=float)))
         for xi, eta in stations:
             a, b = _relative_tangents(element, coords, xi, eta)
-            values.append(_geometry_conditioning(coords, a, b))
+            conditioning = _geometry_conditioning(coords, a, b)
+            if memo is not None:
+                memo[_station_key(xi, eta)] = (a, b, conditioning)
+            values.append(conditioning)
     conditioning = max(values)
     if not conditioning <= GEOMETRY_CONDITIONING_LIMIT:
         raise ShellAxesRefusal(
@@ -782,16 +802,29 @@ def _facet_normal(coords: np.ndarray, owner: Any) -> Tuple[np.ndarray, float]:
     return (normal if alignment > 0.0 else -normal)[None], bound
 
 
-def _tangent_normals(element: Any, coords: np.ndarray, points: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+def _tangent_normals(
+    element: Any, coords: np.ndarray, points: np.ndarray, memo: Optional[dict] = None
+) -> Tuple[np.ndarray, np.ndarray]:
     """Rule (6) geometry: normalized cross product of the shape-function
-    tangents, with the per-station bound (see ``_geometry_bound``)."""
+    tangents, with the per-station bound (see ``_geometry_bound``).  ``memo``:
+    the tangents and G ``_check_geometry_domain`` took on this same ``coords``
+    array (the same computation, not repeated)."""
 
     out = np.zeros((len(points), 3), dtype=float)
     bounds = np.zeros(len(points), dtype=float)
     for index, (xi, eta) in enumerate(points):
-        a, b = _relative_tangents(element, coords, xi, eta)
+        cached = None if memo is None else memo.get(_station_key(xi, eta))
+        if cached is None:
+            a, b = _relative_tangents(element, coords, xi, eta)
+            out[index] = _normal_of(a, b)
+            bounds[index] = _geometry_bound(coords, a, b)
+            continue
+        a, b, conditioning = cached
         out[index] = _normal_of(a, b)
-        bounds[index] = _geometry_bound(coords, a, b)
+        if conditioning <= GEOMETRY_CONDITIONING_LIMIT:
+            bounds[index] = GEOMETRY_BOUND + GEOMETRY_ROUNDOFF * conditioning  # = _geometry_bound(coords, a, b)
+        else:  # not reached after the domain check; the same typed refusal
+            bounds[index] = _geometry_bound(coords, a, b)
     return out, bounds
 
 
@@ -982,7 +1015,7 @@ def admit_shell_axes(element: Any, mesh: Any) -> type:
 _admit = admit_shell_axes  # the private name callers used before it was public
 
 
-def _resolve_branch(element, mesh, material, recovered, override, requested) -> _Branch:
+def _resolve_branch(element, mesh, material, recovered, override, requested, checked=None) -> _Branch:
     from .e4_pl_element import _GAUSS, QualifiedE4PLShellElement, equation7_frame
     from .e4_pl_s3_element import TRIANGLE_QUADRATURE, QualifiedE4PLS3ShellElement, triangle_frame
     from .e4_pl_s3_v2d_element import _NORMAL_TOLERANCE, HAMMER_POINTS, NativeParityE4PLS3V2DShellElement
@@ -990,13 +1023,20 @@ def _resolve_branch(element, mesh, material, recovered, override, requested) -> 
 
     kind = type(element)  # admitted by the caller (_derive_shell_axes_from_recovery)
     generalized = getattr(element, "shell_section", None) is not None
-    try:
-        # V2D recovers on ``_coordinates`` (exact FEMesh); the others on get_node_coordinates
-        raw = element._coordinates(mesh) if kind is NativeParityE4PLS3V2DShellElement else element.get_node_coordinates(mesh)
-    except (TypeError, ValueError) as exc:
-        raise ShellAxesRefusal("AXES_RECOVERY_MALFORMED", f"node coordinates: {exc}") from None
-    coords = _numeric(raw, "node coordinates")
-    _check_geometry_domain(element, coords, requested)
+    if checked is None:
+        try:
+            # V2D recovers on ``_coordinates`` (exact FEMesh); the others on get_node_coordinates
+            raw = element._coordinates(mesh) if kind is NativeParityE4PLS3V2DShellElement else element.get_node_coordinates(mesh)
+        except (TypeError, ValueError) as exc:
+            raise ShellAxesRefusal("AXES_RECOVERY_MALFORMED", f"node coordinates: {exc}") from None
+        coords = _numeric(raw, "node coordinates")
+        memo: Optional[dict] = {}
+        _check_geometry_domain(element, coords, requested, memo)
+    else:
+        # recover_shell_axes read these coordinates with the same reader and
+        # checked them for the same request just before the recovery; the
+        # check is a pure function of them, so it is not repeated
+        coords, memo = checked
     n = _station_count(recovered, generalized)
 
     def no_custom_stations(what: str) -> None:
@@ -1015,7 +1055,7 @@ def _resolve_branch(element, mesh, material, recovered, override, requested) -> 
         stations = _apply_override(
             override, "station", _legacy_station_frames(element, coords, points, material, not generalized)
         )
-        geometry, bounds = _tangent_normals(element, coords, points)  # numbered convention
+        geometry, bounds = _tangent_normals(element, coords, points, memo)  # numbered convention
         return _Branch(
             name=name,
             surface_only=not generalized,
@@ -1069,7 +1109,7 @@ def _resolve_branch(element, mesh, material, recovered, override, requested) -> 
             _a0, _b0 = _relative_tangents(element, coords, 0.0, 0.0)
             centre_bound = max(centre_bound, _geometry_bound(coords, _a0, _b0))
             centre_geometry = _oriented(centre_normal, physical)
-            station_geometry, station_bounds = _tangent_normals(element, coords, points)
+            station_geometry, station_bounds = _tangent_normals(element, coords, points, memo)
             branch = _Branch(
                 name="e4pl-warped",
                 surface_only=not generalized,
@@ -1328,7 +1368,9 @@ def recover_shell_axes(
         raw = element._coordinates(mesh) if kind is NativeParityE4PLS3V2DShellElement else element.get_node_coordinates(mesh)
     except (TypeError, ValueError) as exc:
         raise ShellAxesRefusal("AXES_RECOVERY_MALFORMED", f"node coordinates: {exc}") from None
-    _check_geometry_domain(element, _numeric(raw, "node coordinates"), requested)
+    coords = _numeric(raw, "node coordinates")
+    memo: Dict[Tuple[str, str], tuple] = {}
+    _check_geometry_domain(element, coords, requested, memo)
     keywords: Dict[str, Any] = {} if requested is None else {"natural_points": np.array(requested, copy=True)}
     recovery = kind.compute_stresses(element, mesh, displacements, material, return_global=True, **keywords)
     axes = _derive_shell_axes_from_recovery(
@@ -1339,6 +1381,7 @@ def recover_shell_axes(
         recovery,
         natural_points=requested,
         _frame_override=_frame_override,
+        _checked=(coords, memo),
     )
     return ShellAxesRecovery(recovery=recovery, axes=axes)
 
@@ -1352,6 +1395,7 @@ def _derive_shell_axes_from_recovery(
     *,
     natural_points: Any = None,
     _frame_override: Optional[Callable[[str, np.ndarray], np.ndarray]] = None,
+    _checked: Optional[Tuple[np.ndarray, dict]] = None,
 ) -> ShellAxesOutputs:
     """Derive and cross-check the axes outputs of one shell element (private;
     the public route is :func:`recover_shell_axes`, which supplies the
@@ -1372,6 +1416,9 @@ def _derive_shell_axes_from_recovery(
     ``_frame_override(role, frames)`` (role ``"station"`` with an (n,3,3)
     array or ``"centre"`` with a (3,3) array) is a private test hook that
     replaces the recomputed frames, so a wrong frame can be shown refused.
+    ``_checked`` (private, ``recover_shell_axes`` only): the node coordinates
+    it read and domain-checked before the recovery, with their station
+    tangents; they are used instead of reading and checking them again.
     """
 
     del displacements  # frames depend on the reference geometry only
@@ -1387,7 +1434,9 @@ def _derive_shell_axes_from_recovery(
             "recovery lacks the global outputs; call compute_stresses(..., return_global=True)",
         )
 
-    branch = _resolve_branch(element, mesh, material, recovered, _frame_override, _requested_points(natural_points))
+    branch = _resolve_branch(
+        element, mesh, material, recovered, _frame_override, _requested_points(natural_points), _checked
+    )
     n = len(branch.positions)
     stations = branch.station_frames
     shear_frames = branch.shear_frames
