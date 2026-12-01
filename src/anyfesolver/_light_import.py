@@ -105,6 +105,9 @@ class LightImportRefusal(BaseException):
         )
         self.name = module
 
+    def __reduce__(self) -> tuple:
+        return (type(self), (self.name,))
+
 
 class _LightImportFinder:
     """First entry of ``sys.meta_path`` in a light process: refuses every

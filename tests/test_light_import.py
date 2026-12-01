@@ -195,3 +195,7 @@ def test_refusal_is_typed_and_not_caught_by_exception_fallbacks():
     assert exc.code == "LIGHT_IMPORT_MODULE_NOT_AUDITED"
     assert exc.name == "anyfesolver.prepared_static"
     assert "anyfesolver.prepared_static" in str(exc)
+    import pickle
+
+    copy = pickle.loads(pickle.dumps(exc))
+    assert type(copy) is LightImportRefusal and copy.name == exc.name and str(copy) == str(exc)
