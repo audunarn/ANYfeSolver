@@ -589,11 +589,44 @@ def test_od13_valid_worker_record_is_accepted(monkeypatch):
     assert certificate['accepted'] is True and certificate['sigma_max'] == 1.0 == certificate['sigma_min']
 
 
+_REFERENCE_SVD_CHILD = textwrap.dedent('''
+    import json, sys
+    import numpy as np
+    from threadpoolctl import threadpool_info
+
+    def threads():
+        return [p['num_threads'] for p in threadpool_info() if p['user_api'] == 'blas']
+    n = int(sys.argv[1])
+    A = np.frombuffer(sys.stdin.buffer.read(), dtype='<f8').reshape(n, n).copy()
+    before = threads()
+    sigma = np.linalg.svd(A, compute_uv=False)
+    after = threads()
+    sys.stdout.write(json.dumps({'sigma': sigma.astype('<f8').tobytes().hex(), 'threads_before': before,
+                                 'threads_after': after, 'numpy_file': np.__file__,
+                                 'numpy_version': np.__version__}))
+''')
+
+
 def _one_thread_reference_svd(equilibrated):
-    """NumPy's one-thread SVD of the equilibrated matrix: (singular values, provenance)."""
-    from threadpoolctl import threadpool_limits
-    with threadpool_limits(limits=1, user_api='blas'):
-        return np.linalg.svd(equilibrated, compute_uv=False), {'source': 'in_process'}
+    """NumPy's one-thread SVD of the equilibrated matrix, computed in a fresh ``-I`` interpreter started
+    with one BLAS/OpenMP/MKL thread (item 6, 2026-12-01): threadpoolctl limits are process-global, so an
+    in-process reference can be switched to N threads by any other thread of this process. Returns
+    (singular values, provenance); the child must use this process's NumPy and report one thread
+    before and after its SVD."""
+    n = equilibrated.shape[0]
+    environment = {**os.environ, 'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1'}
+    done = subprocess.run([sys.executable, '-I', '-c', _REFERENCE_SVD_CHILD, str(n)],
+                          input=np.ascontiguousarray(equilibrated, dtype='<f8').tobytes(),
+                          capture_output=True, timeout=300, env=environment)
+    assert done.returncode == 0, done.stderr.decode(errors='replace')[-2000:]
+    record = json.loads(done.stdout)
+    sigma = np.frombuffer(bytes.fromhex(record.pop('sigma')), dtype='<f8')
+    provenance = dict(record, source='child')
+    assert os.path.normcase(os.path.abspath(record['numpy_file'])) == \
+        os.path.normcase(os.path.abspath(np.__file__)) and record['numpy_version'] == np.__version__, provenance
+    assert record['threads_before'] and set(record['threads_before']) == {1} == set(record['threads_after']), \
+        provenance
+    return sigma, provenance
 
 
 def _hex_bits(value):
