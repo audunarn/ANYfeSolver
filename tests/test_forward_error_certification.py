@@ -807,6 +807,87 @@ def test_pardiso_slot_reuse_refuses_non_float64_data_of_a_cached_pattern(dtype) 
         backend.release_pattern_slots()
 
 
+class _DtypeLie(np.ndarray):
+    """An ndarray subclass that reports float64 whatever its real dtype."""
+
+    @property
+    def dtype(self):  # type: ignore[override]
+        return np.dtype(np.float64)
+
+
+def _hostile_csr(base: sparse.csr_matrix, data: np.ndarray) -> sparse.csr_matrix:
+    """A CSR subclass whose ``copy()`` returns caller-chosen data arrays."""
+
+    class _Hostile(sparse.csr_matrix):
+        def copy(self):
+            out = sparse.csr_matrix(base, copy=True)
+            out.data = data
+            return out
+
+    return _Hostile(base)
+
+
+def _spy_native_inputs(monkeypatch) -> list:
+    """Record what reaches the native PARDISO call; refuse anything MKL would misread."""
+
+    seen = []
+    original = linalg._pardiso_numeric_factorize
+
+    def spy(solver, prepared, phase, **kwargs):
+        for array in (prepared.data, prepared.indices, prepared.indptr):
+            assert type(array) is np.ndarray and array.flags.c_contiguous
+        assert np.asarray(prepared.data).dtype == np.float64
+        seen.append(int(phase))
+        return original(solver, prepared, phase, **kwargs)
+
+    monkeypatch.setattr(linalg, "_pardiso_numeric_factorize", spy)
+    return seen
+
+
+@requires_pypardiso
+@pytest.mark.parametrize("matrix_class", [MatrixClass.GENERAL, MatrixClass.SPD])
+def test_pardiso_refuses_a_copy_that_spoofs_float64(monkeypatch, matrix_class) -> None:
+    """F6 r1: float32 data reporting dtype float64 never reaches MKL (fresh or reuse)."""
+
+    seen = _spy_native_inputs(monkeypatch)
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _ordinary_spd(60)
+        assert backend.factorize(matrix, matrix_class).status == "ok"
+        lie = np.ascontiguousarray(matrix.data.astype(np.float32)).view(_DtypeLie)
+        hostile = _hostile_csr(matrix, lie)
+        assert not backend.has_compatible_pattern(hostile, matrix_class)
+        refused = backend.factorize(hostile, matrix_class)
+        assert refused.status == "failed"
+        assert "float64" in str(refused.failure_reason)
+        assert backend.retained_pattern_slots == 1
+        assert seen and all(phase == 12 for phase in seen)
+    finally:
+        backend.release_pattern_slots()
+
+
+@requires_pypardiso
+def test_pardiso_snapshots_strided_data_contiguously(monkeypatch) -> None:
+    """F6 r1: a reversed (negative-stride) data view is copied contiguously before MKL."""
+
+    seen = _spy_native_inputs(monkeypatch)
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _ordinary_spd(60)
+        assert backend.factorize(matrix, MatrixClass.GENERAL).status == "ok"
+        # Same values, but the array is a negative-stride view onto a reversed buffer.
+        strided = np.ascontiguousarray(matrix.data[::-1])[::-1]
+        assert not strided.flags.c_contiguous
+        handle = backend.factorize(_hostile_csr(matrix, strided), MatrixClass.GENERAL)
+        assert handle.status == "ok"
+        assert handle.metadata["pardiso_symbolic_reused"] is True
+        rhs = np.arange(1.0, 61.0)
+        assert np.allclose(matrix @ handle.solve(rhs), rhs, rtol=0.0, atol=1e-9)
+        assert seen == [12, 22]
+    finally:
+        backend.release_pattern_slots()
+
+
 def test_cache_hit_validates_the_probe_mode() -> None:
     """R1 #9: a non-string mode raises ValueError on a hit as on a miss."""
 

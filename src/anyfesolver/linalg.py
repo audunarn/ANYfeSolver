@@ -651,6 +651,31 @@ def _pardiso_mtype_candidates(matrix_class: MatrixClass) -> Tuple[int, ...]:
     return (11,)
 
 
+def _owned_plain_csr(matrix: sparse.spmatrix) -> sparse.csr_matrix:
+    """Return an owned, exact-type CSR snapshot whose arrays are plain ndarrays.
+
+    PARDISO reads ``data``/``indices``/``indptr`` as raw C-contiguous memory,
+    and every check on the way there (dtype, empty rows, pattern equality)
+    reads Python attributes.  ``csr_matrix(matrix, copy=True)`` goes through
+    the caller's ``copy()`` and can keep caller-chosen ndarray subclasses or
+    strided views; rebuilding from base-class C-contiguous arrays makes the
+    checks see the memory MKL will read (F6).  float64 data is copied
+    unchanged; any other dtype is kept so the float64 check still refuses it.
+    """
+
+    csr = sparse.csr_matrix(matrix, copy=True)
+    data = np.array(np.asarray(csr.data), copy=True, order="C")
+    indices = np.array(np.asarray(csr.indices), copy=True, order="C")
+    indptr = np.array(np.asarray(csr.indptr), copy=True, order="C")
+    plain = sparse.csr_matrix((data, indices, indptr), shape=tuple(int(v) for v in csr.shape), copy=False)
+    if type(plain) is not sparse.csr_matrix or not all(
+        type(array) is np.ndarray and array.flags.c_contiguous
+        for array in (plain.data, plain.indices, plain.indptr)
+    ):
+        raise TypeError("PARDISO input could not be snapshotted as a plain CSR matrix")
+    return plain
+
+
 def _pardiso_prepared_matrix(csr: sparse.csr_matrix, mtype: int) -> sparse.csr_matrix:
     """Return the CSR matrix PARDISO should factorize for the given mtype.
 
@@ -1412,7 +1437,7 @@ class PyPardisoSolverBackend:
         if not self._slots:
             return False
         try:
-            csr = sparse.csr_matrix(matrix, copy=True)
+            csr = _owned_plain_csr(matrix)
             csr.sort_indices()
             for mtype in _pardiso_mtype_candidates(matrix_class):
                 prepared = _pardiso_prepared_matrix(csr, mtype)
@@ -1591,7 +1616,7 @@ class PyPardisoSolverBackend:
             # (which solves against its own matrix, possibly for a long time
             # under a lease) would otherwise see the caller's in-place edits,
             # and ``sort_indices`` would reorder the caller's arrays.
-            csr = sparse.csr_matrix(matrix, copy=True)
+            csr = _owned_plain_csr(matrix)
             csr.sort_indices()
         except Exception as exc:
             failure_reasons.append(str(exc))
