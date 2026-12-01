@@ -1100,6 +1100,111 @@ def test_a_refused_symmetric_preparation_does_not_hide_a_general_slot(monkeypatc
         backend.release_pattern_slots()
 
 
+# --------------------------------------------------------------------------
+# F2 (2026-12-01): Auto's SuperLU routes read symmetric storage as PARDISO does
+# --------------------------------------------------------------------------
+
+
+def _spy_superlu_inputs(monkeypatch, auto) -> list:
+    seen = []
+    original = auto.scipy_backend.factorize
+
+    def spy(matrix, matrix_class, **kwargs):
+        seen.append(matrix)
+        return original(matrix, matrix_class, **kwargs)
+
+    monkeypatch.setattr(auto.scipy_backend, "factorize", spy)
+    return seen
+
+
+def _full_solution(full: sparse.csr_matrix, rhs: np.ndarray) -> np.ndarray:
+    return SparseSolverBackend().factorize(full, MatrixClass.GENERAL).solve(rhs)
+
+
+@pytest.mark.parametrize("matrix_class", [MatrixClass.SPD, MatrixClass.SYMMETRIC_INDEFINITE])
+def test_auto_small_path_reads_upper_only_storage_as_the_symmetric_matrix(matrix_class) -> None:
+    """F2: upper-only storage on Auto's small-matrix (SuperLU) path solves the full operator."""
+
+    full = _ordinary_spd(50)
+    upper = sparse.triu(full, format="csr")
+    rhs = np.arange(1.0, 51.0)
+    handle = AutoSparseSolverBackend().factorize(upper, matrix_class)
+    assert handle.status == "ok" and handle.metadata["auto_backend_policy"] == "scipy_small_matrix"
+    np.testing.assert_allclose(handle.solve(rhs), _full_solution(full, rhs), rtol=1e-12, atol=0.0)
+
+
+@requires_pypardiso
+def test_auto_fallback_after_a_pardiso_failure_reads_upper_only_storage(monkeypatch) -> None:
+    """F2: the SuperLU fallback after a PARDISO failure solves the operator PARDISO would have."""
+
+    auto = AutoSparseSolverBackend()
+    original = auto.pardiso_backend.factorize
+
+    def failing(matrix, matrix_class, **kwargs):
+        handle = original(matrix, matrix_class, **kwargs)
+        handle.status = "failed"
+        handle.failure_reason = "injected PARDISO failure"
+        handle.metadata["pardiso_failure_kind"] = "pardiso_error"
+        return handle
+
+    monkeypatch.setattr(auto.pardiso_backend, "factorize", failing)
+    full = _ordinary_spd(60)
+    rhs = np.arange(1.0, 61.0)
+    try:
+        handle = auto.factorize(sparse.triu(full, format="csr"), MatrixClass.SPD, options={"backend": "pypardiso"})
+        assert handle.status == "ok"
+        assert handle.metadata["auto_backend_policy"] == "scipy_after_pypardiso_failure"
+        np.testing.assert_allclose(handle.solve(rhs), _full_solution(full, rhs), rtol=1e-12, atol=0.0)
+    finally:
+        auto.pardiso_backend.release_pattern_slots()
+
+
+def test_auto_passes_full_and_general_storage_to_superlu_as_the_same_object(monkeypatch) -> None:
+    """F2 must not change valid inputs: they reach SuperLU as the caller's own object."""
+
+    auto = AutoSparseSolverBackend()
+    seen = _spy_superlu_inputs(monkeypatch, auto)
+    full = _ordinary_spd(40)
+    asymmetric = full.copy()
+    asymmetric.data = asymmetric.data * (1.0 + 1e-15 * np.arange(asymmetric.nnz) / asymmetric.nnz)
+    upper = sparse.triu(full, format="csr")
+    explicit_zero = upper + sparse.triu(full, k=1, format="csr").T
+    explicit_zero = sparse.csr_matrix(explicit_zero)
+    explicit_zero[0, 5] = 0.0  # an explicit upper zero without a lower partner
+    cases = [
+        (full, MatrixClass.SPD),
+        (full.tocsc(), MatrixClass.SPD),
+        (asymmetric, MatrixClass.SPD),  # rounding-level asymmetric assembly
+        (upper, MatrixClass.GENERAL),  # general classes are never mirrored
+        (explicit_zero, MatrixClass.SPD),
+    ]
+    for matrix, matrix_class in cases:
+        assert auto.factorize(matrix, matrix_class).status == "ok"
+        assert seen[-1] is matrix
+    assert len(seen) == len(cases)
+
+
+def test_auto_mirrors_consistent_partly_lower_storage_only(monkeypatch) -> None:
+    """F2: a lower triangle that is incomplete but agrees with the upper one is mirrored;
+    one that disagrees is passed through unchanged (as before)."""
+
+    auto = AutoSparseSolverBackend()
+    seen = _spy_superlu_inputs(monkeypatch, auto)
+    full = _ordinary_spd(30)
+    rhs = np.arange(1.0, 31.0)
+    partly = sparse.lil_matrix(sparse.triu(full))
+    partly[2, 1] = full[2, 1]  # one consistent lower entry
+    partly = sparse.csr_matrix(partly)
+    handle = auto.factorize(partly, MatrixClass.SPD)
+    assert seen[-1] is not partly and (seen[-1] != full).nnz == 0
+    np.testing.assert_allclose(handle.solve(rhs), _full_solution(full, rhs), rtol=1e-12, atol=0.0)
+    inconsistent = sparse.lil_matrix(partly)
+    inconsistent[2, 1] = full[2, 1] + 0.5
+    inconsistent = sparse.csr_matrix(inconsistent)
+    auto.factorize(inconsistent, MatrixClass.SPD)
+    assert seen[-1] is inconsistent
+
+
 def test_cache_hit_validates_the_probe_mode() -> None:
     """R1 #9: a non-string mode raises ValueError on a hit as on a miss."""
 

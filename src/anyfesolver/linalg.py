@@ -1850,6 +1850,66 @@ class PyPardisoSolverBackend:
         return handle
 
 
+_SYMMETRIC_STORAGE_CLASSES = (
+    MatrixClass.SPD,
+    MatrixClass.SYMMETRIC_SEMIDEFINITE,
+    MatrixClass.SYMMETRIC_INDEFINITE,
+)
+
+
+def _superlu_operator_for_auto(matrix: Any, matrix_class: MatrixClass) -> Any:
+    """The operator SuperLU must factorize so Auto means what PARDISO means (F2).
+
+    For symmetric classes PARDISO factorizes the upper triangle mirrored
+    (:func:`_pardiso_prepared_matrix`), so upper-only (or partly-lower)
+    storage is a valid way to pass a symmetric matrix.  SuperLU factorizes
+    the stored matrix as is, so Auto's SuperLU routes (small matrices and the
+    fallback after a PARDISO failure) would solve the triangular system.
+
+    The mirror is used only when the stored lower triangle is *incomplete
+    but consistent*: every stored strictly-lower entry equals its transposed
+    upper entry exactly, and at least one upper entry has no lower partner.
+    Every other input -- full storage, including rounding-level asymmetric
+    assemblies, general classes and non-sparse input -- is returned as the
+    very same object, so its factorization is bit-identical.
+    """
+
+    if matrix_class not in _SYMMETRIC_STORAGE_CLASSES or not sparse.issparse(matrix):
+        return matrix
+    if matrix.shape[0] != matrix.shape[1]:
+        return matrix
+    coo = sparse.coo_matrix(matrix)
+    lower = coo.row > coo.col
+    upper = coo.row < coo.col
+    n_lower = int(np.count_nonzero(lower))
+    n_upper = int(np.count_nonzero(upper))
+    if n_upper == 0 or n_lower >= n_upper:
+        # Nothing to mirror, or at least as much lower as upper storage:
+        # full storage (or lower-dominant input PARDISO reads differently anyway).
+        return matrix
+    n = int(matrix.shape[0])
+    upper_part = sparse.csr_matrix((coo.data[upper], (coo.row[upper], coo.col[upper])), shape=(n, n))
+    if n_lower:
+        lower_part = sparse.csr_matrix((coo.data[lower], (coo.row[lower], coo.col[lower])), shape=(n, n))
+        transposed = sparse.csr_matrix(upper_part.T)
+        stored = lower_part.copy()
+        stored.data[:] = 1.0
+        # Compare the stored lower entries with their upper partners, value by value.
+        partner = transposed.multiply(stored)
+        partner.eliminate_zeros()
+        lower_part.eliminate_zeros()
+        if (lower_part != partner).nnz:
+            return matrix
+    diagonal = coo.row == coo.col
+    diag_part = sparse.csr_matrix((coo.data[diagonal], (coo.row[diagonal], coo.col[diagonal])), shape=(n, n))
+    mirrored = sparse.csr_matrix(diag_part + upper_part + upper_part.T)
+    if not (sparse.csr_matrix(matrix) != mirrored).nnz:
+        # Already the symmetric operator (e.g. only explicit zeros lack a
+        # lower partner): keep the caller's object, bit-identical.
+        return matrix
+    return mirrored
+
+
 class AutoSparseSolverBackend:
     """Size-aware backend selector with SciPy fallback.
 
@@ -1965,7 +2025,12 @@ class AutoSparseSolverBackend:
             "pypardiso_retained_pattern_slots_before_selection": retained_pattern_slots,
         }
         if not self._use_pypardiso(matrix, options_dict, active_dimension, active_nnz):
-            handle = self.scipy_backend.factorize(matrix, matrix_class, signature=signature, options=options_dict)
+            handle = self.scipy_backend.factorize(
+                _superlu_operator_for_auto(matrix, matrix_class),
+                matrix_class,
+                signature=signature,
+                options=options_dict,
+            )
             handle.metadata.setdefault("auto_backend_policy", "scipy_small_matrix")
             handle.metadata.setdefault("pypardiso_min_dimension", self.pypardiso_min_dimension)
             handle.metadata.setdefault("pypardiso_min_nnz", self.pypardiso_min_nnz)
@@ -2010,7 +2075,12 @@ class AutoSparseSolverBackend:
             # silently replaced by another backend's answer.
             return handle
 
-        fallback = self.scipy_backend.factorize(matrix, matrix_class, signature=signature, options=options_dict)
+        fallback = self.scipy_backend.factorize(
+            _superlu_operator_for_auto(matrix, matrix_class),
+            matrix_class,
+            signature=signature,
+            options=options_dict,
+        )
         fallback.metadata["auto_backend_policy"] = "scipy_after_pypardiso_failure"
         fallback.metadata["pypardiso_min_dimension"] = self.pypardiso_min_dimension
         fallback.metadata["pypardiso_min_nnz"] = self.pypardiso_min_nnz
