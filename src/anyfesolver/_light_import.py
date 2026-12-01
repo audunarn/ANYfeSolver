@@ -53,6 +53,7 @@ LIGHT_MODULES = frozenset(
         "anyfesolver.activity",
         "anyfesolver.beam_sections",
         "anyfesolver.boundary",
+        "anyfesolver.constraint_audit",
         "anyfesolver.e4_pl_element",
         "anyfesolver.e4_pl_s3_element",
         "anyfesolver.e4_pl_s3_initial_fields",
