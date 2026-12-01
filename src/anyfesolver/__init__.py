@@ -34,7 +34,8 @@ from os import environ as _environ
 
 from ._light_import import light_import_requested as _light_import_requested
 
-_LIGHT_IMPORT = _light_import_requested(_environ)
+if "_LIGHT_IMPORT" not in globals():  # importlib.reload keeps the first import's mode
+    _LIGHT_IMPORT = _light_import_requested(_environ)
 del _environ, _light_import_requested
 
 if _LIGHT_IMPORT:

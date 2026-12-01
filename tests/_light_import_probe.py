@@ -1,15 +1,26 @@
-"""Subprocess helper of test_light_import.py: python _light_import_probe.py <mode> <out.json>
+"""Subprocess helper of test_light_import.py: python _light_import_probe.py <mode> <out.json> [module]
 
-mode ``eager``: ``import anyfesolver`` (the default), then fingerprint every
-module in ``LIGHT_MODULES``.  mode ``light`` / ``light-reversed``: the caller set
-the opt-in environment value; import exactly ``LIGHT_MODULES`` (sorted or
-reversed order) and fingerprint them.  Mode ``refusals``: in a light process,
-try every package module outside ``LIGHT_MODULES`` and every root name.
+Modes:
 
-A fingerprint records each module global (functions and classes by defining
-module and qualname, classes with their namespace, containers and mappings
-with their items, arrays by bytes), so a value another module installs,
-rebinds or registers at import time shows up as a difference.
+* ``eager``: ``import anyfesolver`` (the default), then fingerprint every module
+  in ``LIGHT_MODULES``.
+* ``single <module>`` (light): import only that module (and whatever it
+  imports itself) and fingerprint it.  A module whose import-time completion
+  lives in another module therefore shows up even when the full list would
+  have loaded that other module too (Codex r2 of 2026-12-01).
+* ``light`` / ``light-reversed``: import all of ``LIGHT_MODULES`` in sorted or
+  reversed order and fingerprint them.
+* ``refusals`` (light): try every package module outside ``LIGHT_MODULES``
+  (enumerated from the source tree, including modules inside refused
+  packages) and every root name.
+* ``default``: report how the package was imported (any environment).
+* ``control`` (eager): the fingerprint of known import-time installs.
+
+A fingerprint records each module global: functions by defining module,
+qualname, code (bytecode, constants, names) and closure cells; classes with
+their namespace; containers and mappings with their items; arrays by bytes;
+other objects by type and instance attributes.  A value another module
+installs, rebinds, wraps or registers at import time shows up as a difference.
 """
 
 from __future__ import annotations
@@ -17,18 +28,19 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
-import pkgutil
 import sys
 import types
+from pathlib import Path
 
 import numpy as np
 
 SKIP = {"__builtins__", "__loader__", "__spec__", "__cached__", "__file__", "__path__", "__doc__"}
 
-
 #: ints at least this large are object addresses (``id()`` values recorded in
 #: authority snapshots); they differ between any two processes
 ADDRESS_FLOOR = 2**36
+
+PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "src" / "anyfesolver"
 
 
 def _scalar(value):
@@ -39,6 +51,32 @@ def _scalar(value):
     return None
 
 
+def _code(code, depth):
+    consts = []
+    for item in code.co_consts:
+        if isinstance(item, types.CodeType):
+            consts.append(_code(item, depth - 1) if depth > 0 else ["code", item.co_qualname])
+        else:
+            consts.append(fp(item, 0))
+    digest = hashlib.sha256(code.co_code).hexdigest()
+    return ["code", code.co_qualname, digest, list(code.co_names), list(code.co_varnames), consts]
+
+
+def _function(value, depth):
+    """Defining module, qualname and code (a wrapper that copies the qualname
+    has other code).  Closure cells are left to the in-process write audit:
+    they hold caches whose contents depend on what ran before."""
+
+    entry = ["function", value.__module__, value.__qualname__, _code(value.__code__, 2)]
+    if depth > 0:
+        entry.append(fp(value.__defaults__, depth - 1))
+        entry.append(fp(value.__kwdefaults__, depth - 1))
+        wrapped = value.__dict__.get("__wrapped__")
+        if wrapped is not None:
+            entry.append(["wraps", fp(wrapped, depth - 1)])
+    return entry
+
+
 def fp(value, depth=3):
     scalar = _scalar(value)
     if scalar is not None:
@@ -47,13 +85,13 @@ def fp(value, depth=3):
         return ["module", value.__name__]
     if isinstance(value, np.ndarray):
         if value.dtype.hasobject:
-            return ["ndarray-object", list(value.shape)]
+            return ["ndarray-object", list(value.shape), [fp(v, depth - 1) for v in value.ravel()[:64]]]
         return ["ndarray", str(value.dtype), list(value.shape), hashlib.sha256(value.tobytes()).hexdigest()]
     if isinstance(value, np.generic):
         return ["npscalar", str(value.dtype), repr(value.item())]
     if isinstance(value, type):
         entry = ["class", getattr(value, "__module__", "?"), getattr(value, "__qualname__", "?")]
-        if depth > 0:
+        if depth > 0 and str(getattr(value, "__module__", "")).startswith("anyfesolver"):
             names = {}
             for key, item in type.__dict__["__dict__"].__get__(value).items():
                 if key in ("__dict__", "__weakref__", "__doc__", "_abc_impl"):
@@ -61,8 +99,12 @@ def fp(value, depth=3):
                 names[key] = fp(item, depth - 1)
             entry.append(sorted(names.items()))
         return entry
-    if isinstance(value, (types.FunctionType, types.BuiltinFunctionType, types.MethodType)) or hasattr(value, "__wrapped__"):
-        return ["callable", getattr(value, "__module__", "?"), getattr(value, "__qualname__", repr(type(value)))]
+    if isinstance(value, types.FunctionType):
+        return _function(value, depth)
+    if isinstance(value, types.MethodType):
+        return ["method", fp(value.__func__, depth), fp(value.__self__, 0)]
+    if isinstance(value, types.BuiltinFunctionType):
+        return ["builtin", getattr(value, "__module__", "?"), value.__qualname__]
     if isinstance(value, (staticmethod, classmethod)):
         return [type(value).__name__, fp(value.__func__, depth)]
     if isinstance(value, property):
@@ -80,25 +122,135 @@ def fp(value, depth=3):
         if depth <= 0:
             return [type(value).__name__, len(value)]
         return [type(value).__name__, sorted(json.dumps(fp(v, depth - 1)) for v in value)]
-    if callable(value) and hasattr(value, "__qualname__"):
-        return ["callable", getattr(value, "__module__", "?"), value.__qualname__]
     kind = type(value)
-    return ["object", kind.__module__, kind.__qualname__]
+    entry = ["object", kind.__module__, kind.__qualname__]
+    wrapped = getattr(value, "__wrapped__", None) if callable(value) else None
+    if wrapped is not None:  # functools.lru_cache, partial-like wrappers
+        entry.append(["wraps", fp(wrapped, depth - 1)])
+    if isinstance(value, __import__("functools").partial):
+        entry.append(["partial", fp(value.func, depth - 1), fp(value.args, depth - 1), fp(value.keywords, depth - 1)])
+    return entry
 
 
 def fingerprint(names):
     out = {}
     for name in names:
         module = sys.modules[name]
-        out[name] = {
-            key: fp(value)
-            for key, value in sorted(vars(module).items())
-            if key not in SKIP
-        }
+        out[name] = {key: fp(value) for key, value in sorted(vars(module).items()) if key not in SKIP}
     return out
 
 
-def main(mode, path):
+def package_modules():
+    """Every module of the package from the source tree (refused packages included)."""
+
+    names = []
+    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
+        relative = path.relative_to(PACKAGE_ROOT.parent).with_suffix("")
+        parts = list(relative.parts)
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        if any(not part.isidentifier() for part in parts):
+            continue
+        names.append(".".join(parts))
+    return names
+
+
+def _identities(module):
+    """Object identities of a module's state: globals; class attributes of the
+    classes it defines; items of its module-level containers; attributes of
+    its module-level objects (one level)."""
+
+    state = {}
+    keep = []
+    for key, value in list(vars(module).items()):
+        if key in SKIP:  # import-system bookkeeping (the spec is marked initialized afterwards)
+            continue
+        keep.append(value)
+        state[("global", key)] = id(value)
+        if isinstance(value, type) and getattr(value, "__module__", None) == module.__name__:
+            for attr, item in list(type.__dict__["__dict__"].__get__(value).items()):
+                keep.append(item)
+                state[("class", key, attr)] = id(item)
+        elif isinstance(value, (dict, types.MappingProxyType)):
+            items = list(value.items())
+            keep.append(items)
+            state[("items", key)] = tuple((id(k), id(v)) for k, v in items)
+        elif isinstance(value, (list, set, frozenset, tuple)):
+            items = list(value)
+            keep.append(items)
+            state[("items", key)] = tuple(sorted(id(v) for v in items)) if isinstance(value, (set, frozenset))                 else tuple(id(v) for v in items)
+        elif not isinstance(value, (types.ModuleType, types.FunctionType, types.BuiltinFunctionType)):
+            try:
+                own = object.__getattribute__(value, "__dict__")
+            except Exception:  # noqa: BLE001
+                own = None
+            if type(own) is dict:
+                items = list(own.items())
+                keep.append(items)
+                state[("attributes", key)] = tuple((k, id(v)) for k, v in items)
+    return state, keep
+
+
+def write_audit(extra=None):
+    """In one eager process: each audited module's state right after its own
+    import, against its state after the whole eager import (and the other
+    audited modules).  Any difference is a value another module installed,
+    rebound or registered into it."""
+
+    import importlib.machinery
+
+    snapshots = {}
+    held = []
+
+    class Snapshotter:
+        @staticmethod
+        def find_spec(name, path=None, target=None):
+            if not name.startswith("anyfesolver."):
+                return None
+            spec = importlib.machinery.PathFinder.find_spec(name, path, target)
+            if spec is None or spec.loader is None or not hasattr(spec.loader, "exec_module"):
+                return spec
+            run = spec.loader.exec_module
+
+            def exec_module(module, run=run):
+                run(module)
+                state, keep = _identities(module)
+                snapshots[module.__name__] = state
+                held.append(keep)  # keeps every snapshotted object alive: ids stay unique
+
+            spec.loader.exec_module = exec_module
+            return spec
+
+    sys.meta_path.insert(0, Snapshotter())
+    import anyfesolver
+    from anyfesolver._light_import import LIGHT_MODULES
+
+    assert anyfesolver._LIGHT_IMPORT is False
+    for name in sorted(LIGHT_MODULES):
+        importlib.import_module(name)
+    changes = {}
+    targets = set(LIGHT_MODULES - {"anyfesolver"})
+    if extra:
+        importlib.import_module(extra)
+        targets.add(extra)
+    for name in sorted(targets):
+        before = snapshots.get(name)
+        if before is None:
+            changes[name] = ["not snapshotted"]
+            continue
+        after, keep = _identities(sys.modules[name])
+        held.append(keep)
+        differing = sorted(repr(key) for key in set(before) | set(after) if before.get(key) != after.get(key))
+        if differing:
+            changes[name] = differing
+    return changes
+
+
+def _loaded():
+    return sorted(m for m in sys.modules if m == "anyfesolver" or m.startswith("anyfesolver."))
+
+
+def main(mode, path, argument=None):
     if mode == "eager":
         import anyfesolver
         from anyfesolver._light_import import LIGHT_MODULES
@@ -108,34 +260,40 @@ def main(mode, path):
         for name in missing:  # modules the eager import does not load itself
             importlib.import_module(name)
         result = {"fingerprints": fingerprint(sorted(LIGHT_MODULES)), "not_loaded_by_eager": missing}
+    elif mode == "single":
+        import anyfesolver
+
+        assert anyfesolver._LIGHT_IMPORT is True
+        importlib.import_module(argument)
+        result = {"fingerprints": fingerprint([argument]), "loaded": _loaded()}
     elif mode in ("light", "light-reversed"):
         import anyfesolver
         from anyfesolver._light_import import LIGHT_MODULES
 
         assert anyfesolver._LIGHT_IMPORT is True
-        order = sorted(LIGHT_MODULES, reverse=(mode == "light-reversed"))
-        for name in order:
+        for name in sorted(LIGHT_MODULES, reverse=(mode == "light-reversed")):
             importlib.import_module(name)
-        loaded = sorted(m for m in sys.modules if m == "anyfesolver" or m.startswith("anyfesolver."))
-        result = {"fingerprints": fingerprint(sorted(LIGHT_MODULES)), "loaded": loaded}
+        result = {"fingerprints": fingerprint(sorted(LIGHT_MODULES)), "loaded": _loaded()}
     elif mode == "refusals":
         import anyfesolver
         from anyfesolver._light_import import LIGHT_MODULES, LightImportRefusal
         from anyfesolver._light_names import NAMES
 
         outcomes = {}
-        for info in pkgutil.walk_packages(anyfesolver.__path__, "anyfesolver.", onerror=lambda _n: None):
-            if info.name in LIGHT_MODULES:
+        for name in package_modules():
+            if name in LIGHT_MODULES:
                 continue
             try:
-                importlib.import_module(info.name)
-                outcomes[info.name] = "loaded"
+                importlib.import_module(name)
+                outcomes[name] = "loaded"
             except LightImportRefusal as exc:
-                outcomes[info.name] = "refused" if exc.name == info.name else f"refused-other:{exc.name}"
+                # a module inside a refused package is refused at its package
+                expected = {name} | {name.rsplit(".", k)[0] for k in range(1, name.count("."))}
+                outcomes[name] = "refused" if exc.name in expected else f"refused-other:{exc.name}"
             except Exception as exc:  # noqa: BLE001
-                outcomes[info.name] = f"error:{type(exc).__name__}"
+                outcomes[name] = f"error:{type(exc).__name__}"
         roots = {}
-        for name, (module, _attribute) in sorted(NAMES.items()):
+        for name in sorted(NAMES):
             try:
                 getattr(anyfesolver, name)
                 roots[name] = "resolved"
@@ -143,10 +301,8 @@ def main(mode, path):
                 roots[name] = "refused"
             except Exception as exc:  # noqa: BLE001
                 roots[name] = f"error:{type(exc).__name__}"
-        loaded = sorted(m for m in sys.modules if m == "anyfesolver" or m.startswith("anyfesolver."))
-        result = {"modules": outcomes, "roots": roots, "loaded": loaded}
+        result = {"modules": outcomes, "roots": roots, "loaded": _loaded()}
     elif mode == "default":
-        # whatever the environment says: report how the package was imported
         import anyfesolver
         from anyfesolver._light_import import _LightImportFinder
         from anyfesolver._light_names import ALL, NAMES
@@ -173,12 +329,41 @@ def main(mode, path):
             "different": different,
             "modules": len([m for m in sys.modules if m.startswith("anyfesolver.")]),
         }
+    elif mode == "writes":
+        result = {"changes": write_audit(argument)}
     elif mode == "control":
-        # the fingerprint sees import-time installs: eager values of the known couplings
+        # the fingerprint sees import-time installs and replaced guards
         import anyfesolver  # noqa: F401
-        from anyfesolver import prepared_static
+        from anyfesolver import e4_pl_element, prepared_static
 
-        result = {"guard": fp(prepared_static._RESPONSE_EXECUTION_GUARD)}
+        method = vars(e4_pl_element.QualifiedE4PLShellElement)["compute_stresses"]
+        inner = None
+        for cell in method.__closure__ or ():
+            if isinstance(cell.cell_contents, types.FunctionType):
+                inner = cell.cell_contents
+                break
+        result = {
+            "guard": fp(prepared_static._RESPONSE_EXECUTION_GUARD),
+            "method": fp(method),
+            "inner": fp(inner) if inner is not None else None,
+        }
+    elif mode == "reload":
+        import os
+
+        import anyfesolver
+
+        first = anyfesolver._LIGHT_IMPORT
+        if first:
+            os.environ.pop("ANYFESOLVER_LIGHT_IMPORT", None)
+        else:
+            os.environ["ANYFESOLVER_LIGHT_IMPORT"] = "axes-child-v1"
+        importlib.reload(anyfesolver)
+        outcome = "ok"
+        try:
+            importlib.import_module("anyfesolver.prepared_static")
+        except ImportError as exc:
+            outcome = type(exc).__name__
+        result = {"first": first, "after": anyfesolver._LIGHT_IMPORT, "prepared_static": outcome}
     else:
         raise SystemExit(f"unknown mode {mode}")
     with open(path, "w", encoding="utf-8") as handle:
@@ -186,4 +371,4 @@ def main(mode, path):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
