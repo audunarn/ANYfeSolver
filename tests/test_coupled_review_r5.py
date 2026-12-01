@@ -689,13 +689,22 @@ def test_od13_svd_bits_reference_is_not_reached_by_a_parent_blas_scope():
         elif event == 'return' and is_svd(frame):
             stack.close()
     before = _blas_threads()
-    threading.setprofile(profile)            # threads started during the check (e.g. an executor) too
-    sys.setprofile(profile)
+    previous = sys.getprofile(), threading.getprofile()
+    # Python >= 3.12: every running thread (an already started executor too) and every thread started
+    # later; cleared on all of them afterwards. Python 3.11: this thread and threads started later.
+    all_threads = getattr(threading, 'setprofile_all_threads', None)
+    if all_threads is not None:
+        all_threads(profile)
+    else:
+        threading.setprofile(profile)
+        sys.setprofile(profile)
     try:
         _check_worker_matches_one_thread_svd()
     finally:
-        sys.setprofile(None)
-        threading.setprofile(None)
+        if all_threads is not None:
+            all_threads(None)
+        sys.setprofile(previous[0])
+        threading.setprofile(previous[1])
         stack.close()
     assert parent_svd_calls == [], parent_svd_calls
     assert _blas_threads() == before
