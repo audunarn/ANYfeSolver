@@ -834,10 +834,11 @@ def _spy_native_inputs(monkeypatch) -> list:
     original = linalg._pardiso_numeric_factorize
 
     def spy(solver, prepared, phase, **kwargs):
+        seen.append(int(phase))  # recorded first: a refused entry is still visible
         for array in (prepared.data, prepared.indices, prepared.indptr):
             assert type(array) is np.ndarray and array.flags.c_contiguous
         assert np.asarray(prepared.data).dtype == np.float64
-        seen.append(int(phase))
+        assert np.diff(np.asarray(prepared.indptr)).all(), "empty row reached MKL"
         return original(solver, prepared, phase, **kwargs)
 
     monkeypatch.setattr(linalg, "_pardiso_numeric_factorize", spy)
@@ -884,6 +885,84 @@ def test_pardiso_snapshots_strided_data_contiguously(monkeypatch) -> None:
         rhs = np.arange(1.0, 61.0)
         assert np.allclose(matrix @ handle.solve(rhs), rhs, rtol=0.0, atol=1e-9)
         assert seen == [12, 22]
+    finally:
+        backend.release_pattern_slots()
+
+
+class _EqualityLie(np.ndarray):
+    """An ndarray subclass for which ``np.array_equal`` always answers True."""
+
+    def __array_function__(self, func, types, args, kwargs):
+        if func is np.array_equal:
+            return True
+        return super().__array_function__(func, types, args, kwargs)
+
+
+def _bidiagonal(n: int = 40) -> sparse.csr_matrix:
+    """Row 0 holds only column 0; row i >= 1 holds columns i and i + 1 (sorted when merged)."""
+
+    dense = np.diag(np.full(n, 4.0)) + np.diag(np.ones(n - 1), 1)
+    dense[0, 1] = 0.0
+    out = sparse.csr_matrix(dense)
+    out.sort_indices()
+    return out
+
+
+def _hostile_with_arrays(base: sparse.csr_matrix, *, indptr=None, indices=None) -> sparse.csr_matrix:
+    class _Hostile(sparse.csr_matrix):
+        def copy(self):
+            out = sparse.csr_matrix(base, copy=True)
+            if indptr is not None:
+                out.indptr = indptr
+            if indices is not None:
+                out.indices = indices
+            return out
+
+    return _Hostile(base)
+
+
+@requires_pypardiso
+def test_pardiso_pattern_match_ignores_a_spoofed_array_equal(monkeypatch) -> None:
+    """F6 r2: an indptr whose array_equal lies cannot carry an empty row into phase 22."""
+
+    seen = _spy_native_inputs(monkeypatch)
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _bidiagonal()
+        assert backend.factorize(matrix, MatrixClass.GENERAL).status == "ok"
+        empty_row = np.array(matrix.indptr, copy=True)
+        empty_row[1] = 0  # row 0 empty; row 1 takes columns [0, 1, 2], still sorted
+        hostile = _hostile_with_arrays(matrix, indptr=empty_row.view(_EqualityLie))
+        assert not backend.has_compatible_pattern(hostile, MatrixClass.GENERAL)
+        refused = backend.factorize(hostile, MatrixClass.GENERAL)
+        assert refused.status == "failed"
+        assert 22 not in seen
+        assert backend.retained_pattern_slots == 1
+    finally:
+        backend.release_pattern_slots()
+
+
+@requires_pypardiso
+def test_pardiso_refuses_structurally_invalid_csr_before_any_native_call(monkeypatch) -> None:
+    """F6 r2: out-of-range row pointers and int32-narrowing indices never reach MKL."""
+
+    seen = _spy_native_inputs(monkeypatch)
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _bidiagonal()
+        assert backend.factorize(matrix, MatrixClass.GENERAL).status == "ok"
+        seen.clear()
+        bad_pointer = np.array(matrix.indptr, copy=True)
+        bad_pointer[5] = matrix.nnz + 1000  # interior pointer beyond the arrays; ends stay valid
+        wrapped = np.array(matrix.indices, dtype=np.int64, copy=True)
+        wrapped[3] += np.int64(2) ** 32  # low 32 bits still name a valid column
+        for hostile in (_hostile_with_arrays(matrix, indptr=bad_pointer),
+                        _hostile_with_arrays(matrix, indices=wrapped)):
+            assert not backend.has_compatible_pattern(hostile, MatrixClass.GENERAL)
+            refused = backend.factorize(hostile, MatrixClass.GENERAL)
+            assert refused.status == "failed"
+        assert seen == []
+        assert backend.retained_pattern_slots == 1
     finally:
         backend.release_pattern_slots()
 

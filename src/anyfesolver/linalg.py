@@ -673,7 +673,41 @@ def _owned_plain_csr(matrix: sparse.spmatrix) -> sparse.csr_matrix:
         for array in (plain.data, plain.indices, plain.indptr)
     ):
         raise TypeError("PARDISO input could not be snapshotted as a plain CSR matrix")
+    _check_pardiso_csr_structure(plain)
     return plain
+
+
+# MKL PARDISO reads signed 32-bit one-based indices (pypardiso narrows with
+# ``astype(np.int32) + 1``), so every index, row pointer and size must fit.
+_PARDISO_INDEX_LIMIT = int(np.iinfo(np.int32).max) - 1
+
+
+def _check_pardiso_csr_structure(csr: sparse.csr_matrix) -> None:
+    """Refuse a CSR whose arrays MKL would read differently from the checks (F6).
+
+    Validates what scipy's O(1) constructor check does not: row pointers
+    in range and non-decreasing, column indices in range, and every index,
+    pointer and size representable as a one-based int32.  Values are never
+    changed; an ordinary matrix passes untouched.
+    """
+
+    rows, cols = (int(v) for v in csr.shape)
+    indptr, indices, data = csr.indptr, csr.indices, csr.data
+    if indptr.dtype.kind != "i" or indices.dtype.kind != "i":
+        raise TypeError("PARDISO requires integer CSR index arrays")
+    if data.ndim != 1 or indices.ndim != 1 or indptr.ndim != 1:
+        raise ValueError("PARDISO requires one-dimensional CSR arrays")
+    nnz = int(indices.size)
+    if max(rows, cols, nnz) > _PARDISO_INDEX_LIMIT:
+        raise ValueError("PARDISO requires sizes and indices representable as one-based int32")
+    if indptr.size != rows + 1 or data.size != nnz:
+        raise ValueError("CSR array sizes are inconsistent")
+    if int(indptr[0]) != 0 or int(indptr[-1]) != nnz:
+        raise ValueError("CSR row pointers must start at 0 and end at nnz")
+    if rows and int(np.diff(indptr).min()) < 0:
+        raise ValueError("CSR row pointers must be non-decreasing")
+    if nnz and (int(indices.min()) < 0 or int(indices.max()) >= cols):
+        raise ValueError("CSR column indices are out of range")
 
 
 def _pardiso_prepared_matrix(csr: sparse.csr_matrix, mtype: int) -> sparse.csr_matrix:
