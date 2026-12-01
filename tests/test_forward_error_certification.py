@@ -1130,7 +1130,7 @@ def test_auto_small_path_reads_upper_only_storage_as_the_symmetric_matrix(matrix
     rhs = np.arange(1.0, 51.0)
     small = AutoSparseSolverBackend(pypardiso_min_dimension=10**9, pypardiso_min_nnz=10**12,
                                     pypardiso_warm_min_dimension=10**9, pypardiso_warm_min_nnz=10**12)
-    handle = small.factorize(upper, matrix_class)
+    handle = small.factorize(upper, matrix_class, options={"backend": "scipy"})
     assert handle.status == "ok" and handle.metadata["auto_backend_policy"] == "scipy_small_matrix"
     np.testing.assert_allclose(handle.solve(rhs), _full_solution(full, rhs), rtol=1e-12, atol=0.0)
 
@@ -1181,7 +1181,7 @@ def test_auto_passes_full_and_general_storage_to_superlu_as_the_same_object(monk
         (explicit_zero, MatrixClass.SPD),
     ]
     for matrix, matrix_class in cases:
-        assert auto.factorize(matrix, matrix_class).status == "ok"
+        assert auto.factorize(matrix, matrix_class, options={"backend": "scipy"}).status == "ok"
         assert seen[-1] is matrix
     assert len(seen) == len(cases)
 
@@ -1197,13 +1197,13 @@ def test_auto_mirrors_consistent_partly_lower_storage_only(monkeypatch) -> None:
     partly = sparse.lil_matrix(sparse.triu(full))
     partly[2, 1] = full[2, 1]  # one consistent lower entry
     partly = sparse.csr_matrix(partly)
-    handle = auto.factorize(partly, MatrixClass.SPD)
+    handle = auto.factorize(partly, MatrixClass.SPD, options={"backend": "scipy"})
     assert seen[-1] is not partly and (seen[-1] != full).nnz == 0
     np.testing.assert_allclose(handle.solve(rhs), _full_solution(full, rhs), rtol=1e-12, atol=0.0)
     inconsistent = sparse.lil_matrix(partly)
     inconsistent[2, 1] = full[2, 1] + 0.5
     inconsistent = sparse.csr_matrix(inconsistent)
-    auto.factorize(inconsistent, MatrixClass.SPD)
+    auto.factorize(inconsistent, MatrixClass.SPD, options={"backend": "scipy"})
     assert seen[-1] is inconsistent
 
 
@@ -1224,7 +1224,7 @@ def test_auto_decides_on_distinct_coordinates_so_duplicate_storage_agrees() -> N
     rhs = np.array([1.0, 2.0, 3.0])
     expected = _full_solution(full, rhs)
     for matrix in (duplicated, duplicated.tocsr()):
-        handle = _small_auto().factorize(matrix, MatrixClass.SPD)
+        handle = _small_auto().factorize(matrix, MatrixClass.SPD, options={"backend": "scipy"})
         np.testing.assert_allclose(handle.solve(rhs), expected, rtol=1e-14, atol=0.0)
     for matrix_class in (MatrixClass.SPD,):
         assert linalg._symmetric_storage_operator(duplicated, matrix_class) is not duplicated
@@ -1246,7 +1246,7 @@ def test_auto_identity_holds_with_nan_and_duplicated_full_storage(monkeypatch) -
     with_nan[3, 3] = np.nan
     with_nan = with_nan.tocsr()
     for matrix in (duplicated, with_nan):
-        auto.factorize(matrix, MatrixClass.SPD)
+        auto.factorize(matrix, MatrixClass.SPD, options={"backend": "scipy"})
         assert seen[-1] is matrix
 
 
@@ -1282,6 +1282,46 @@ def test_pardiso_general_retry_reads_upper_only_storage_as_symmetric(monkeypatch
             assert mine.tobytes() == theirs.tobytes()
     finally:
         backend.release_pattern_slots()
+
+
+def test_symmetric_storage_does_not_trust_a_stale_canonical_flag() -> None:
+    """F2 r2 P1: duplicates written behind scipy's cached canonical flag are still summed."""
+
+    matrix = sparse.csr_matrix(np.array([[4.0, 1.0, 0.0], [0.5, 4.0, 1.0], [0.0, 0.0, 4.0]]))
+    assert matrix.has_canonical_format  # cached now
+    matrix.indices[2:5] = [0, 0, 2]  # row 1: (1,0) twice, (1,2); its diagonal moves out
+    matrix.data[2:5] = [0.5, 0.5, 1.0]  # (1,0) sums to 1 = its upper partner (0,1)
+    assert matrix.has_canonical_format  # stale
+    mirrored = linalg._symmetric_storage_operator(matrix, MatrixClass.SPD)
+    assert mirrored is not matrix
+    assert mirrored[2, 1] == 1.0 and mirrored[1, 0] == 1.0
+
+
+def test_symmetric_storage_ignores_spare_capacity() -> None:
+    """F2 r2 P2: only the active entries are read (indptr[-1] < len(indices))."""
+
+    spare = sparse.csr_matrix((np.array([4.0, 0.0, 4.0, 4.0]), np.array([0, 1, 1, 2]), np.array([0, 2, 3, 4])),
+                              shape=(3, 3))
+    transposed = spare.transpose(copy=False)  # shares the buffers
+    transposed.eliminate_zeros()  # shrinks the shared indptr; spare keeps one unused slot
+    assert spare.nnz == 3 and len(spare.indices) == 4
+    assert linalg._symmetric_storage_operator(spare, MatrixClass.SPD) is spare
+    assert _small_auto().factorize(spare, MatrixClass.SPD, options={"backend": "scipy"}).status == "ok"
+
+
+def test_symmetric_storage_treats_nan_partners_as_consistent() -> None:
+    """F2 r2 P3: a NaN lower entry equal (as NaN) to its upper partner is consistent."""
+
+    full = _ordinary_spd(8).tolil()
+    full[0, 1] = np.nan
+    full[1, 0] = np.nan
+    partly = sparse.lil_matrix(sparse.triu(full.tocsr()))
+    partly[1, 0] = np.nan  # the only stored lower entry, NaN like its partner
+    partly = partly.tocsr()
+    mirrored = linalg._symmetric_storage_operator(partly, MatrixClass.SPD)
+    assert mirrored is not partly
+    upper = sparse.triu(full.tocsr(), k=1).tocsr()
+    assert mirrored[3, 2] == upper[2, 3] and np.isnan(mirrored[1, 0])
 
 
 def test_cache_hit_validates_the_probe_mode() -> None:

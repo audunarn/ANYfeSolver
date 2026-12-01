@@ -1883,6 +1883,10 @@ def _symmetric_storage_operator(matrix: Any, matrix_class: MatrixClass) -> Any:
     its factorization is bit-identical.  Inconsistent partly-lower input is
     returned unchanged, as before.  Formats whose conversion drops stored
     zeros (e.g. DIA) are judged on what PARDISO also reads after conversion.
+
+    A successful mtype 11 retry retains the mirrored pattern, like any other
+    factorization of that pattern; a later matrix with the same pattern may
+    then take Auto's warm (history-dependent, by design) PARDISO selection.
     """
 
     if matrix_class not in _SYMMETRIC_STORAGE_CLASSES or not sparse.issparse(matrix):
@@ -1890,15 +1894,27 @@ def _symmetric_storage_operator(matrix: Any, matrix_class: MatrixClass) -> Any:
     n = int(matrix.shape[0])
     if n != int(matrix.shape[1]) or n < 2:
         return matrix
-    if matrix.format in ("csr", "csc") and matrix.has_canonical_format:
+    if matrix.format in ("csr", "csc"):
         # Fast exact pre-check without copying values: a strict subset needs
-        # fewer distinct lower than upper coordinates.
-        major = np.repeat(np.arange(n, dtype=np.int64), np.diff(matrix.indptr).astype(np.int64))
-        below = int(np.count_nonzero(matrix.indices < major))
-        above = int(np.count_nonzero(matrix.indices > major))
-        n_lower, n_upper = (below, above) if matrix.format == "csr" else (above, below)
-        if n_upper == 0 or n_lower >= n_upper:
-            return matrix
+        # fewer distinct lower than upper coordinates.  Canonical form is
+        # computed here, not taken from scipy's cached flag, and only the
+        # active entries (``indptr[-1]``) are read (spare capacity ignored).
+        indptr = np.asarray(matrix.indptr)
+        active = int(indptr[-1])
+        indices = np.asarray(matrix.indices)[:active]
+        counts = np.diff(indptr).astype(np.int64)
+        major = np.repeat(np.arange(n, dtype=np.int64), counts)
+        step = np.diff(indices.astype(np.int64))
+        row_start = np.zeros(max(active - 1, 0), dtype=bool)
+        starts = np.cumsum(counts)[:-1]
+        starts = starts[(starts > 0) & (starts < active)]
+        row_start[starts - 1] = True
+        if bool(np.all((step > 0) | row_start)):
+            below = int(np.count_nonzero(indices < major))
+            above = int(np.count_nonzero(indices > major))
+            n_lower, n_upper = (below, above) if matrix.format == "csr" else (above, below)
+            if n_upper == 0 or n_lower >= n_upper:
+                return matrix
     canonical = sparse.csr_matrix(matrix, copy=True)
     canonical.sum_duplicates()
     coo = canonical.tocoo()
