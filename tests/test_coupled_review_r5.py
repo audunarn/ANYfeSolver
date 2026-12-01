@@ -592,7 +592,8 @@ def test_od13_valid_worker_record_is_accepted(monkeypatch):
 _REFERENCE_SVD_CHILD = textwrap.dedent('''
     import json, os, sys
     n, numpy_parent, threadpoolctl_parent = int(sys.argv[1]), sys.argv[2], sys.argv[3]
-    sys.path[:0] = [numpy_parent] + ([threadpoolctl_parent] if threadpoolctl_parent != numpy_parent else [])
+    # Appended, as the worker's finder is: the standard library always resolves first.
+    sys.path += [numpy_parent] + ([threadpoolctl_parent] if threadpoolctl_parent != numpy_parent else [])
     import numpy as np
     from threadpoolctl import threadpool_info
     root = os.path.normcase(os.path.dirname(os.path.abspath(np.__file__)))
