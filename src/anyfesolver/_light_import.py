@@ -15,7 +15,9 @@ instead (any other value keeps the eager import):
   first access from the module that defines them (``_light_names.NAMES``, the
   same objects the eager import binds);
 * only the audited modules in ``LIGHT_MODULES`` may be imported.  Importing any
-  other ``anyfesolver`` module raises :class:`LightImportRefusal` (fail closed):
+  other ``anyfesolver`` module raises :class:`LightImportRefusal`, a
+  ``BaseException`` that ordinary ``except Exception`` fallbacks do not catch
+  (fail closed):
   a module whose guard or completion lives in a module the light process did
   not load never runs unguarded.  A test shows every module in
   ``LIGHT_MODULES`` has the same module state in a light process as under the
@@ -84,17 +86,24 @@ LIGHT_MODULES = frozenset(
 )
 
 
-class LightImportRefusal(ImportError):
-    """A light-mode process asked for a module outside ``LIGHT_MODULES``."""
+class LightImportRefusal(BaseException):
+    """A light-mode process asked for a module outside ``LIGHT_MODULES``.
+
+    A ``BaseException`` (like ``KeyboardInterrupt``), not an ``ImportError``:
+    solver code that falls back to another route on ``except Exception`` or
+    ``except ImportError`` (for example the batched Q4 formation predictor)
+    must not turn a refused module into a silently different computation
+    (Codex r3 of 2026-12-01).  The solver's ``except BaseException`` handlers
+    clean up and re-raise.  ``name`` is the refused module."""
 
     code = REFUSAL_CODE
 
     def __init__(self, module: str) -> None:
         super().__init__(
             f"{REFUSAL_CODE}: {module} is not available in the light anyfesolver import "
-            f"({LIGHT_IMPORT_ENV}={LIGHT_IMPORT_VALUE}); only the audited shell-axes child modules are",
-            name=module,
+            f"({LIGHT_IMPORT_ENV}={LIGHT_IMPORT_VALUE}); only the audited shell-axes child modules are"
         )
+        self.name = module
 
 
 class _LightImportFinder:

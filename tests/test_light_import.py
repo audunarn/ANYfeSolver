@@ -96,6 +96,7 @@ def test_light_import_resolves_root_names_or_refuses(tmp_path):
     assert len(refusals["modules"]) > 400
     assert set(refusals["modules"].values()) == {"refused"}
     assert any(name.startswith("anyfesolver.general_contact.") for name in refusals["modules"])
+    assert refusals["modules"].get("anyfesolver.shell_formulations") == "refused"  # namespace package
     for module in COUPLED:
         assert refusals["modules"].get(module) == "refused", module
         assert module not in LIGHT_MODULES
@@ -106,17 +107,41 @@ def test_light_import_resolves_root_names_or_refuses(tmp_path):
     assert set(refusals["loaded"]) <= LIGHT_MODULES
 
 
+#: Closure-held containers other modules legitimately fill after the owning
+#: module's import: the authority epoch's registries (each module subscribes its
+#: own callbacks; their content is compared light vs eager below) and the
+#: process's own ``sys.modules``.
+EXPECTED_WRITES = {
+    "anyfesolver._qualified_authority_epoch": [
+        "('closure', '_PROTECT_TYPE_ENTRIES', 'protected_type_entries')",
+        "('closure', '_WATCH_MODULE', 'module_subscribers')",
+        "('closure', '_WATCH_MODULE', 'tracked_module_types')",
+        "('closure', '_WATCH_TYPE', 'type_subscribers')",
+    ],
+    "anyfesolver.e4_pl_s3_state": ["('closure', '_require_exact_numpy_runtime_module_identity', 'sys_modules')"],
+}
+
+
 def test_no_module_installs_anything_into_an_audited_module(tmp_path):
-    assert _probe("writes", tmp_path, None)["changes"] == {}
+    assert _probe("writes", tmp_path, None)["changes"] == EXPECTED_WRITES
+
+
+def test_authority_registries_are_the_same_in_light_and_eager_processes(tmp_path):
+    eager = _probe("registry", tmp_path, None)
+    light = _probe("registry", tmp_path, LIGHT_IMPORT_VALUE)
+    assert eager["light"] is False and light["light"] is True
+    assert eager["registry"]["module_subscribers"]  # not vacuous
+    assert light["registry"] == eager["registry"]
 
 
 def test_write_audit_sees_an_installed_guard(tmp_path):
     changes = _probe("writes", tmp_path, None, "anyfesolver.prepared_static")["changes"]
     assert changes == {
+        **EXPECTED_WRITES,
         "anyfesolver.prepared_static": [
             "('global', '_RESPONSE_EXECUTION_GUARD')",
             "('items', '_RESPONSE_EXECUTION_GUARD')",
-        ]
+        ],
     }
 
 
@@ -154,9 +179,19 @@ def test_reload_keeps_the_first_import_mode(light, tmp_path):
     assert report["prepared_static"] == ("LightImportRefusal" if light else "ok")
 
 
-def test_refusal_is_a_typed_import_error():
+@pytest.mark.parametrize("light", [None, LIGHT_IMPORT_VALUE])
+def test_exception_fallbacks_do_not_absorb_a_refusal(light, tmp_path):
+    """Codex r3 of 2026-12-01: the batched Q4 formation predictor imports an
+    unlisted module inside ``except Exception``; with an ImportError refusal a
+    light process silently predicted no batch (c7299e2b6 returned False)."""
+
+    report = _probe("q4predict", tmp_path, light)
+    assert report["outcome"] == ("LightImportRefusal" if light else "True")
+
+
+def test_refusal_is_typed_and_not_caught_by_exception_fallbacks():
     exc = LightImportRefusal("anyfesolver.prepared_static")
-    assert isinstance(exc, ImportError)
+    assert isinstance(exc, BaseException) and not isinstance(exc, Exception)
     assert exc.code == "LIGHT_IMPORT_MODULE_NOT_AUDITED"
     assert exc.name == "anyfesolver.prepared_static"
     assert "anyfesolver.prepared_static" in str(exc)

@@ -152,7 +152,47 @@ def package_modules():
         if any(not part.isidentifier() for part in parts):
             continue
         names.append(".".join(parts))
-    return names
+        # namespace packages (a directory of modules without __init__.py)
+        for depth in range(2, len(parts)):
+            package = parts[:depth]
+            if not (PACKAGE_ROOT.parent.joinpath(*package) / "__init__.py").exists():
+                names.append(".".join(package))
+    return sorted(set(names))
+
+
+def authority_registry():
+    """The authority epoch's closure-held registries, by subscriber and target names."""
+
+    epoch = sys.modules["anyfesolver._qualified_authority_epoch"]
+    cells = {}
+    for value in vars(epoch).values():
+        code = getattr(value, "__code__", None)
+        if code is None or not value.__closure__:
+            continue
+        for name, cell in zip(code.co_freevars, value.__closure__):
+            try:
+                cells[name] = cell.cell_contents
+            except ValueError:
+                pass
+
+    def label(obj):
+        function = getattr(obj, "__func__", obj)
+        return f"{getattr(function, '__module__', '?')}:{getattr(function, '__qualname__', type(obj).__qualname__)}"
+
+    out = {}
+    for key in ("module_subscribers", "type_subscribers", "tracked_module_types", "protected_type_entries"):
+        rows = []
+        for target, entries in cells[key].items():
+            name = f"{getattr(target, '__module__', '')}:{getattr(target, '__qualname__', getattr(target, '__name__', '?'))}"
+            if key.endswith("subscribers"):
+                for callback, names in entries.items():
+                    rows.append([name, label(callback), sorted(names) if names is not None else None])
+            elif key == "protected_type_entries":
+                rows.append([name, sorted(entries)])
+            else:
+                rows.append([name, label(entries)])
+        out[key] = sorted(rows, key=json.dumps)
+    return out
 
 
 def _identities(module):
@@ -179,6 +219,22 @@ def _identities(module):
             items = list(value)
             keep.append(items)
             state[("items", key)] = tuple(sorted(id(v) for v in items)) if isinstance(value, (set, frozenset))                 else tuple(id(v) for v in items)
+        elif isinstance(value, types.FunctionType) and value.__module__ == module.__name__:
+            # containers held in the closure of a module-level function (for
+            # example the authority epoch's subscriber registry): items by identity
+            for cell_name, cell in zip(value.__code__.co_freevars, value.__closure__ or ()):
+                try:
+                    contents = cell.cell_contents
+                except ValueError:
+                    continue
+                if isinstance(contents, dict):
+                    items = list(contents.items())
+                    keep.append(items)
+                    state[("closure", key, cell_name)] = tuple((id(k), id(v)) for k, v in items)
+                elif isinstance(contents, (list, set)):
+                    items = list(contents)
+                    keep.append(items)
+                    state[("closure", key, cell_name)] = tuple(id(v) for v in items)
         elif not isinstance(value, (types.ModuleType, types.FunctionType, types.BuiltinFunctionType)):
             try:
                 own = object.__getattribute__(value, "__dict__")
@@ -329,6 +385,38 @@ def main(mode, path, argument=None):
             "different": different,
             "modules": len([m for m in sys.modules if m.startswith("anyfesolver.")]),
         }
+    elif mode == "q4predict":
+        # the batched Q4 formation predictor imports an unlisted module inside
+        # ``except Exception`` (Codex r3 of 2026-12-01): in a light process the
+        # refusal must surface, not turn into "no batch expected"
+        import anyfesolver
+        from anyfesolver.e4_pl_element import _Q4_PLANAR_BATCH_FORM_MIN_ROWS, QualifiedE4PLShellElement
+        from anyfesolver.elements import create_shell_element
+        from anyfesolver.fe_core import FEMesh
+
+        mesh = FEMesh()
+        elements = []
+        for index in range(2 * _Q4_PLANAR_BATCH_FORM_MIN_ROWS):
+            base = 4 * index
+            skew = 0.01 * index
+            corners = [(0.0, 0.0), (1.0 + skew, 0.0), (1.0 + 2 * skew, 0.8), (skew, 0.8 + skew)]
+            for offset, (x, y) in enumerate(corners, start=1):
+                mesh.add_node(base + offset, x + 3.0 * index, y, 0.0)
+            elements.append(create_shell_element(index + 1, [base + 1, base + 2, base + 3, base + 4], "steel",
+                                                 thickness=0.01, formulation="e4-pl"))
+        assert type(elements[0]) is QualifiedE4PLShellElement
+        try:
+            outcome = repr(QualifiedE4PLShellElement._qualified_planar_batch_formation_expected(elements, mesh))
+        except BaseException as exc:  # noqa: BLE001 - LightImportRefusal is a BaseException
+            outcome = type(exc).__name__
+        result = {"light": anyfesolver._LIGHT_IMPORT, "outcome": outcome}
+    elif mode == "registry":
+        import anyfesolver
+        from anyfesolver._light_import import LIGHT_MODULES
+
+        for name in sorted(LIGHT_MODULES):
+            importlib.import_module(name)
+        result = {"light": anyfesolver._LIGHT_IMPORT, "registry": authority_registry()}
     elif mode == "writes":
         result = {"changes": write_audit(argument)}
     elif mode == "control":
@@ -361,7 +449,7 @@ def main(mode, path, argument=None):
         outcome = "ok"
         try:
             importlib.import_module("anyfesolver.prepared_static")
-        except ImportError as exc:
+        except BaseException as exc:  # noqa: BLE001 - LightImportRefusal is a BaseException
             outcome = type(exc).__name__
         result = {"first": first, "after": anyfesolver._LIGHT_IMPORT, "prepared_static": outcome}
     else:
