@@ -1324,6 +1324,23 @@ def test_symmetric_storage_treats_nan_partners_as_consistent() -> None:
     assert mirrored[3, 2] == upper[2, 3] and np.isnan(mirrored[1, 0])
 
 
+def test_symmetric_storage_classifies_non_native_byte_order(monkeypatch) -> None:
+    """F2 r3 P2: byte-swapped float64 full storage still reaches SuperLU as itself;
+    byte-swapped upper-only storage is mirrored."""
+
+    swapped = np.array([1.0, 4.0, 1.0, 3.0]).astype(">f8")
+    full = sparse.csr_matrix((swapped, np.array([1, 0, 0, 1]), np.array([0, 2, 4])), shape=(2, 2))
+    assert not full.has_sorted_indices
+    auto = _small_auto()
+    seen = _spy_superlu_inputs(monkeypatch, auto)
+    handle = auto.factorize(full, MatrixClass.SPD, options={"backend": "scipy"})
+    assert seen[-1] is full and handle.status == "ok"
+    upper = sparse.csr_matrix((np.array([4.0, 1.0, 3.0]).astype(">f8"), np.array([0, 1, 1]), np.array([0, 2, 3])),
+                              shape=(2, 2))
+    mirrored = linalg._symmetric_storage_operator(upper, MatrixClass.SPD)
+    assert mirrored is not upper and mirrored[1, 0] == 1.0
+
+
 def test_cache_hit_validates_the_probe_mode() -> None:
     """R1 #9: a non-string mode raises ValueError on a hit as on a miss."""
 

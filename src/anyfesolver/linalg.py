@@ -1915,7 +1915,11 @@ def _symmetric_storage_operator(matrix: Any, matrix_class: MatrixClass) -> Any:
             n_lower, n_upper = (below, above) if matrix.format == "csr" else (above, below)
             if n_upper == 0 or n_lower >= n_upper:
                 return matrix
-    canonical = sparse.csr_matrix(matrix, copy=True)
+    source = matrix
+    if not source.dtype.isnative:
+        # Classification only: scipy's CSR copy rejects non-native byte order.
+        source = source.astype(source.dtype.newbyteorder("="))
+    canonical = sparse.csr_matrix(source, copy=True)
     canonical.sum_duplicates()
     coo = canonical.tocoo()
     lower = coo.row > coo.col
