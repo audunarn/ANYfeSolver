@@ -38,10 +38,11 @@ if "_LIGHT_IMPORT" not in globals():  # importlib.reload keeps the first import'
     _LIGHT_IMPORT = _light_import_requested(_environ)
 del _environ, _light_import_requested
 
+__version__ = "0.5.0"
+
 if _LIGHT_IMPORT:
     from ._light_import import install_light_import as _install_light_import
 
-    __version__ = "0.5.0"
     _install_light_import(globals())
     del _install_light_import
 else:
@@ -551,8 +552,6 @@ else:
         validate_sesam_fem_document,
         write_sesam_fem_document,
     )
-
-    __version__ = "0.5.0"
 
     __all__ = [
         "RigidCappedCylinder",
