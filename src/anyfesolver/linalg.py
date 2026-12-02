@@ -651,6 +651,88 @@ def _pardiso_mtype_candidates(matrix_class: MatrixClass) -> Tuple[int, ...]:
     return (11,)
 
 
+def _owned_plain_csr(matrix: sparse.spmatrix) -> sparse.csr_matrix:
+    """Return an owned, exact-type CSR snapshot whose arrays are plain ndarrays.
+
+    PARDISO reads ``data``/``indices``/``indptr`` as raw C-contiguous memory,
+    and every check on the way there (dtype, empty rows, pattern equality)
+    reads Python attributes.  A scipy copy goes through
+    the caller's ``copy()`` and can keep caller-chosen ndarray subclasses or
+    strided views; rebuilding from base-class C-contiguous arrays makes the
+    checks see the memory MKL will read (F6).  float64 data is copied
+    unchanged; any other dtype is kept so the float64 check still refuses it.
+    """
+
+    # An exact csr_matrix is read directly, so its arrays are copied once (by
+    # the rebuild below); other input is first converted by scipy.
+    csr = matrix if type(matrix) is sparse.csr_matrix else sparse.csr_matrix(matrix, copy=True)
+    data = np.array(np.asarray(csr.data), copy=True, order="C")
+    indices = np.array(np.asarray(csr.indices), copy=True, order="C")
+    indptr = np.array(np.asarray(csr.indptr), copy=True, order="C")
+    plain = sparse.csr_matrix((data, indices, indptr), shape=tuple(int(v) for v in csr.shape), copy=False)
+    if type(plain) is not sparse.csr_matrix or not all(
+        type(array) is np.ndarray and array.flags.c_contiguous
+        for array in (plain.data, plain.indices, plain.indptr)
+    ):
+        raise TypeError("PARDISO input could not be snapshotted as a plain CSR matrix")
+    _check_pardiso_csr_structure(plain)
+    # PARDISO requires strictly increasing columns within a row.  Duplicate
+    # entries are summed (scipy's convention, as SuperLU sees them); a
+    # canonical matrix (sorted, no duplicates) is left exactly as it is.
+    plain.sum_duplicates()
+    return plain
+
+
+# MKL PARDISO reads signed 32-bit one-based indices (pypardiso narrows with
+# ``astype(np.int32) + 1``), so every index, row pointer and size must fit.
+_PARDISO_INDEX_LIMIT = int(np.iinfo(np.int32).max) - 1
+
+
+def _check_pardiso_csr_structure(csr: sparse.csr_matrix) -> None:
+    """Refuse a CSR whose arrays MKL would read differently from the checks (F6).
+
+    Validates what scipy's O(1) constructor check does not: row pointers
+    in range and non-decreasing, column indices in range, and every index,
+    pointer and size representable as a one-based int32.  Values are never
+    changed; an ordinary matrix passes untouched.
+    """
+
+    rows, cols = (int(v) for v in csr.shape)
+    indptr, indices, data = csr.indptr, csr.indices, csr.data
+    if indptr.dtype.kind != "i" or indices.dtype.kind != "i":
+        raise TypeError("PARDISO requires integer CSR index arrays")
+    if data.ndim != 1 or indices.ndim != 1 or indptr.ndim != 1:
+        raise ValueError("PARDISO requires one-dimensional CSR arrays")
+    nnz = int(indices.size)
+    if max(rows, cols, nnz) > _PARDISO_INDEX_LIMIT:
+        raise ValueError("PARDISO requires sizes and indices representable as one-based int32")
+    if indptr.size != rows + 1 or data.size != nnz:
+        raise ValueError("CSR array sizes are inconsistent")
+    if int(indptr[0]) != 0 or int(indptr[-1]) != nnz:
+        raise ValueError("CSR row pointers must start at 0 and end at nnz")
+    if rows == 0 or cols == 0:
+        raise ValueError("PARDISO requires a non-empty matrix")
+    # compared, not subtracted: a difference of extreme pointers can wrap
+    if bool(np.any(indptr[1:] < indptr[:-1])):
+        raise ValueError("CSR row pointers must be non-decreasing")
+    if nnz and (int(indices.min()) < 0 or int(indices.max()) >= cols):
+        raise ValueError("CSR column indices are out of range")
+
+
+def _pardiso_rhs(rhs: np.ndarray, rows: int) -> np.ndarray:
+    """Admit a right-hand side for phase 33: rank 1 or 2, ``rows`` long.
+
+    pypardiso takes ``nrhs`` from the second axis and checks only the first,
+    so a higher rank could declare more right-hand sides than the buffer holds.
+    """
+
+    if rhs.ndim not in (1, 2) or rhs.shape[0] != rows:
+        raise ValueError(f"PARDISO right-hand side must be ({rows},) or ({rows}, k), got {rhs.shape}")
+    if rhs.ndim == 2 and rhs.shape[1] > _PARDISO_INDEX_LIMIT:
+        raise ValueError("PARDISO right-hand side count is not representable as int32")
+    return rhs
+
+
 def _pardiso_prepared_matrix(csr: sparse.csr_matrix, mtype: int) -> sparse.csr_matrix:
     """Return the CSR matrix PARDISO should factorize for the given mtype.
 
@@ -664,11 +746,20 @@ def _pardiso_prepared_matrix(csr: sparse.csr_matrix, mtype: int) -> sparse.csr_m
     upper = sparse.triu(csr, format="csr")
     diagonal = upper.diagonal()
     if np.any(diagonal == 0.0):
+        # Count the structurally missing diagonals in wide arithmetic before
+        # setdiag inserts them: scipy could overflow int32 row pointers.
+        rows = int(upper.shape[0])
+        row_of_entry = np.repeat(np.arange(rows, dtype=np.int64), np.diff(upper.indptr).astype(np.int64))
+        stored = int(np.count_nonzero(np.asarray(upper.indices, dtype=np.int64) == row_of_entry))
+        if int(upper.nnz) + (min(upper.shape) - stored) > _PARDISO_INDEX_LIMIT:
+            raise ValueError("PARDISO requires sizes and indices representable as one-based int32")
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", SparseEfficiencyWarning)
             upper.setdiag(diagonal)
         upper = sparse.csr_matrix(upper)
     upper.sort_indices()
+    if int(upper.nnz) > _PARDISO_INDEX_LIMIT:
+        raise ValueError("PARDISO requires sizes and indices representable as one-based int32")
     return upper
 
 
@@ -1141,8 +1232,13 @@ class _PardisoPatternSlot:
 
     @_serialized_pypardiso_call
     def matches(self, prepared: sparse.csr_matrix, mtype: int) -> bool:
+        # The phase-22 reuse skips pypardiso's ``_check_A`` (its only float64
+        # check) and hands ``prepared.data`` to MKL as ``double*``; slots are
+        # only ever created from checked float64 data, so any other dtype
+        # never matches and takes the checked fresh route (F6).
         return (
             self.solver is not None
+            and prepared.dtype == np.float64
             and self.mtype == int(mtype)
             and self.shape == tuple(int(v) for v in prepared.shape)
             and self.indptr.size == prepared.indptr.size
@@ -1296,7 +1392,11 @@ class _PardisoFactorization:
             self._mark_stale("stale")
             raise PardisoStaleHandleError()
         solver = self._slot.solver
-        b = solver._check_b(self._matrix, np.asarray(rhs, dtype=np.float64))
+        b = _pardiso_rhs(np.asarray(rhs, dtype=np.float64), int(self._matrix.shape[0]))
+        if b.ndim == 2 and b.shape[1] == 0:
+            # No right-hand sides: nothing to solve (MKL would get nrhs >= 1).
+            return np.zeros(b.shape, dtype=np.float64)
+        b = solver._check_b(self._matrix, b)
         solver.set_phase(33)
         return solver._call_pardiso(self._matrix, b)
 
@@ -1407,14 +1507,19 @@ class PyPardisoSolverBackend:
         if not self._slots:
             return False
         try:
-            csr = sparse.csr_matrix(matrix, copy=True)
+            csr = _owned_plain_csr(matrix)
             csr.sort_indices()
-            for mtype in _pardiso_mtype_candidates(matrix_class):
-                prepared = _pardiso_prepared_matrix(csr, mtype)
-                if any(slot.matches(prepared, mtype) for slot in self._slots):
-                    return True
         except Exception:
             return False
+        for mtype in _pardiso_mtype_candidates(matrix_class):
+            # Per mtype, as factorize tries them: a refusal of one mtype's
+            # preparation does not hide a reusable slot of a later mtype.
+            try:
+                prepared = _pardiso_prepared_matrix(csr, mtype)
+            except Exception:
+                continue
+            if any(slot.matches(prepared, mtype) for slot in self._slots):
+                return True
         return False
 
     @_serialized_pypardiso_call
@@ -1586,7 +1691,7 @@ class PyPardisoSolverBackend:
             # (which solves against its own matrix, possibly for a long time
             # under a lease) would otherwise see the caller's in-place edits,
             # and ``sort_indices`` would reorder the caller's arrays.
-            csr = sparse.csr_matrix(matrix, copy=True)
+            csr = _owned_plain_csr(matrix)
             csr.sort_indices()
         except Exception as exc:
             failure_reasons.append(str(exc))

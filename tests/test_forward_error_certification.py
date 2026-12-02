@@ -762,6 +762,344 @@ def test_float32_pardiso_is_unchanged_by_the_probe() -> None:
     assert "forward_error_probe" not in handle.metadata
 
 
+@requires_pypardiso
+@pytest.mark.parametrize("dtype", [np.float32, np.int64])
+def test_pardiso_slot_reuse_refuses_non_float64_data_of_a_cached_pattern(dtype) -> None:
+    """F6: a non-float64 matrix with a cached float64 pattern is never reused.
+
+    Phase-22 reuse skips pypardiso's ``_check_A`` (the only float64 check)
+    and hands ``A.data`` to MKL as ``double*``.  The slot match must refuse
+    the dtype, so no native call ever sees such data; the result is the same
+    typed refusal as a fresh factorization, and the cached slot is untouched.
+    """
+
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _ordinary_spd(60)
+        first = backend.factorize(matrix, MatrixClass.SPD)
+        assert first.status == "ok"
+        assert backend.retained_pattern_slots == 1
+        rhs = np.arange(1.0, 61.0)
+        expected = first.solve(rhs)
+
+        other = sparse.csr_matrix(matrix, copy=True)
+        other.sort_indices()
+        if dtype is np.float32:
+            other = other.astype(np.float32)
+        else:
+            other = sparse.csr_matrix(
+                (np.rint(other.data * 4.0).astype(np.int64), other.indices, other.indptr), shape=other.shape
+            )
+        # Pure-Python checks (no native call): the slot does not match.
+        assert not backend.has_compatible_pattern(other, MatrixClass.SPD)
+        for mtype in linalg._pardiso_mtype_candidates(MatrixClass.SPD):
+            prepared = linalg._pardiso_prepared_matrix(other, mtype)
+            assert not any(slot.matches(prepared, mtype) for slot in backend._slots)
+
+        refused = backend.factorize(other, MatrixClass.SPD)
+        assert refused.status == "failed"
+        assert "float64" in str(refused.failure_reason)
+        assert refused.metadata.get("pardiso_symbolic_reused") is not True
+        # The cached slot and the earlier handle are untouched.
+        assert backend.retained_pattern_slots == 1
+        assert np.array_equal(first.solve(rhs), expected)
+    finally:
+        backend.release_pattern_slots()
+
+
+class _DtypeLie(np.ndarray):
+    """An ndarray subclass that reports float64 whatever its real dtype."""
+
+    @property
+    def dtype(self):  # type: ignore[override]
+        return np.dtype(np.float64)
+
+
+def _hostile_csr(base: sparse.csr_matrix, data: np.ndarray) -> sparse.csr_matrix:
+    """A CSR subclass whose ``copy()`` returns caller-chosen data arrays."""
+
+    class _Hostile(sparse.csr_matrix):
+        def copy(self):
+            out = sparse.csr_matrix(base, copy=True)
+            out.data = data
+            return out
+
+    return _Hostile(base)
+
+
+def _spy_native_inputs(monkeypatch) -> list:
+    """Record what reaches the native PARDISO call; refuse anything MKL would misread."""
+
+    seen = []
+    original = linalg._pardiso_numeric_factorize
+
+    def spy(solver, prepared, phase, **kwargs):
+        seen.append(int(phase))  # recorded first: a refused entry is still visible
+        for array in (prepared.data, prepared.indices, prepared.indptr):
+            assert type(array) is np.ndarray and array.flags.c_contiguous
+        assert np.asarray(prepared.data).dtype == np.float64
+        assert np.diff(np.asarray(prepared.indptr)).all(), "empty row reached MKL"
+        return original(solver, prepared, phase, **kwargs)
+
+    monkeypatch.setattr(linalg, "_pardiso_numeric_factorize", spy)
+    return seen
+
+
+@requires_pypardiso
+@pytest.mark.parametrize("matrix_class", [MatrixClass.GENERAL, MatrixClass.SPD])
+def test_pardiso_refuses_a_copy_that_spoofs_float64(monkeypatch, matrix_class) -> None:
+    """F6 r1: float32 data reporting dtype float64 never reaches MKL (fresh or reuse)."""
+
+    seen = _spy_native_inputs(monkeypatch)
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _ordinary_spd(60)
+        assert backend.factorize(matrix, matrix_class).status == "ok"
+        lie = np.ascontiguousarray(matrix.data.astype(np.float32)).view(_DtypeLie)
+        hostile = _hostile_csr(matrix, lie)
+        assert not backend.has_compatible_pattern(hostile, matrix_class)
+        refused = backend.factorize(hostile, matrix_class)
+        assert refused.status == "failed"
+        assert "float64" in str(refused.failure_reason)
+        assert backend.retained_pattern_slots == 1
+        assert seen and all(phase == 12 for phase in seen)
+    finally:
+        backend.release_pattern_slots()
+
+
+@requires_pypardiso
+def test_pardiso_snapshots_strided_data_contiguously(monkeypatch) -> None:
+    """F6 r1: a reversed (negative-stride) data view is copied contiguously before MKL."""
+
+    seen = _spy_native_inputs(monkeypatch)
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _ordinary_spd(60)
+        assert backend.factorize(matrix, MatrixClass.GENERAL).status == "ok"
+        # Same values, but the array is a negative-stride view onto a reversed buffer.
+        strided = np.ascontiguousarray(matrix.data[::-1])[::-1]
+        assert not strided.flags.c_contiguous
+        handle = backend.factorize(_hostile_csr(matrix, strided), MatrixClass.GENERAL)
+        assert handle.status == "ok"
+        assert handle.metadata["pardiso_symbolic_reused"] is True
+        rhs = np.arange(1.0, 61.0)
+        assert np.allclose(matrix @ handle.solve(rhs), rhs, rtol=0.0, atol=1e-9)
+        assert seen == [12, 22]
+    finally:
+        backend.release_pattern_slots()
+
+
+class _EqualityLie(np.ndarray):
+    """An ndarray subclass for which ``np.array_equal`` always answers True."""
+
+    def __array_function__(self, func, types, args, kwargs):
+        if func is np.array_equal:
+            return True
+        return super().__array_function__(func, types, args, kwargs)
+
+
+def _bidiagonal(n: int = 40) -> sparse.csr_matrix:
+    """Row 0 holds only column 0; row i >= 1 holds columns i and i + 1 (sorted when merged)."""
+
+    dense = np.diag(np.full(n, 4.0)) + np.diag(np.ones(n - 1), 1)
+    dense[0, 1] = 0.0
+    out = sparse.csr_matrix(dense)
+    out.sort_indices()
+    return out
+
+
+def _hostile_with_arrays(base: sparse.csr_matrix, *, indptr=None, indices=None) -> sparse.csr_matrix:
+    class _Hostile(sparse.csr_matrix):
+        def copy(self):
+            out = sparse.csr_matrix(base, copy=True)
+            if indptr is not None:
+                out.indptr = indptr
+            if indices is not None:
+                out.indices = indices
+            return out
+
+    return _Hostile(base)
+
+
+@requires_pypardiso
+def test_pardiso_pattern_match_ignores_a_spoofed_array_equal(monkeypatch) -> None:
+    """F6 r2: an indptr whose array_equal lies cannot carry an empty row into phase 22."""
+
+    seen = _spy_native_inputs(monkeypatch)
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _bidiagonal()
+        assert backend.factorize(matrix, MatrixClass.GENERAL).status == "ok"
+        empty_row = np.array(matrix.indptr, copy=True)
+        empty_row[1] = 0  # row 0 empty; row 1 takes columns [0, 1, 2], still sorted
+        hostile = _hostile_with_arrays(matrix, indptr=empty_row.view(_EqualityLie))
+        assert not backend.has_compatible_pattern(hostile, MatrixClass.GENERAL)
+        refused = backend.factorize(hostile, MatrixClass.GENERAL)
+        assert refused.status == "failed"
+        assert 22 not in seen
+        assert backend.retained_pattern_slots == 1
+    finally:
+        backend.release_pattern_slots()
+
+
+@requires_pypardiso
+def test_pardiso_refuses_structurally_invalid_csr_before_any_native_call(monkeypatch) -> None:
+    """F6 r2: out-of-range row pointers and int32-narrowing indices never reach MKL."""
+
+    seen = _spy_native_inputs(monkeypatch)
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _bidiagonal()
+        assert backend.factorize(matrix, MatrixClass.GENERAL).status == "ok"
+        seen.clear()
+        bad_pointer = np.array(matrix.indptr, copy=True)
+        bad_pointer[5] = matrix.nnz + 1000  # interior pointer beyond the arrays; ends stay valid
+        wrapped = np.array(matrix.indices, dtype=np.int64, copy=True)
+        wrapped[3] += np.int64(2) ** 32  # low 32 bits still name a valid column
+        for hostile in (_hostile_with_arrays(matrix, indptr=bad_pointer),
+                        _hostile_with_arrays(matrix, indices=wrapped)):
+            assert not backend.has_compatible_pattern(hostile, MatrixClass.GENERAL)
+            refused = backend.factorize(hostile, MatrixClass.GENERAL)
+            assert refused.status == "failed"
+        assert seen == []
+        assert backend.retained_pattern_slots == 1
+    finally:
+        backend.release_pattern_slots()
+
+
+@requires_pypardiso
+def test_pardiso_sums_duplicate_entries_and_keeps_canonical_input_exact(monkeypatch) -> None:
+    """F6 closing round (owner option 1): duplicates are summed (scipy convention).
+
+    Results change only for inputs that hold duplicate entries; a canonical
+    matrix reaches MKL with exactly its own arrays.
+    """
+
+    seen_columns = []
+    original = linalg._pardiso_numeric_factorize
+
+    def spy(solver, prepared, phase, **kwargs):
+        for row in range(prepared.shape[0]):
+            columns = prepared.indices[prepared.indptr[row]:prepared.indptr[row + 1]]
+            seen_columns.append(bool(np.all(np.diff(columns) > 0)))
+        return original(solver, prepared, phase, **kwargs)
+
+    monkeypatch.setattr(linalg, "_pardiso_numeric_factorize", spy)
+    summed = _bidiagonal()
+    # The same operator with entry (2, 2) split into 1.5 + 2.5, stored twice in row 2.
+    coo = summed.tocoo()
+    rows, cols, vals = list(coo.row), list(coo.col), list(coo.data)
+    k = next(i for i in range(len(rows)) if rows[i] == 2 and cols[i] == 2)
+    vals[k] = 1.5
+    rows.append(2), cols.append(2), vals.append(2.5)
+    order = np.lexsort((cols, rows))
+    duplicated = sparse.csr_matrix(
+        (np.asarray(vals)[order], np.asarray(cols)[order],
+         np.searchsorted(np.asarray(rows)[order], np.arange(summed.shape[0] + 1))),
+        shape=summed.shape,
+    )
+    assert duplicated.nnz == summed.nnz + 1 and not duplicated.has_canonical_format
+    rhs = np.arange(1.0, summed.shape[0] + 1.0)
+    reference = PyPardisoSolverBackend()
+    candidate = PyPardisoSolverBackend()
+    try:
+        expected = reference.factorize(summed, MatrixClass.GENERAL)
+        handle = candidate.factorize(duplicated, MatrixClass.GENERAL)
+        assert expected.status == "ok" and handle.status == "ok"
+        assert np.array_equal(handle.solve(rhs), expected.solve(rhs))
+        assert seen_columns and all(seen_columns)
+    finally:
+        reference.release_pattern_slots()
+        candidate.release_pattern_slots()
+    # A canonical matrix is snapshotted with byte-identical arrays.
+    snap = linalg._owned_plain_csr(summed)
+    for mine, theirs in ((snap.data, summed.data), (snap.indices, summed.indices), (snap.indptr, summed.indptr)):
+        assert mine.dtype == theirs.dtype and mine.tobytes() == theirs.tobytes()
+
+
+@requires_pypardiso
+def test_pardiso_rhs_rank_is_checked_before_phase_33(monkeypatch) -> None:
+    """F6 closing round: pypardiso takes nrhs from axis 1; rank > 2 is refused."""
+
+    backend = PyPardisoSolverBackend()
+    try:
+        matrix = _bidiagonal()
+        n = matrix.shape[0]
+        handle = backend.factorize(matrix, MatrixClass.GENERAL)
+        assert handle.status == "ok"
+        calls = []
+        solver = handle._solver._slot.solver
+        original = solver._call_pardiso
+        monkeypatch.setattr(solver, "_call_pardiso", lambda A, b: calls.append(b.shape) or original(A, b))
+        with pytest.raises(ValueError, match="right-hand side"):
+            handle.solve(np.ones((n, 0, 3)))
+        with pytest.raises(ValueError, match="right-hand side"):
+            handle.solve(np.ones((n, 2, 1)))
+        with pytest.raises(ValueError, match="right-hand side"):
+            handle.solve(np.ones(n + 1))
+        assert calls == []
+        empty = handle.solve(np.ones((n, 0)))
+        assert empty.shape == (n, 0) and calls == []
+        both = handle.solve(np.stack([np.ones(n), np.arange(n, dtype=float)], axis=1))
+        assert both.shape == (n, 2) and calls == [(n, 2)]
+        assert np.array_equal(both[:, 0], handle.solve(np.ones(n)))
+    finally:
+        backend.release_pattern_slots()
+
+
+@requires_pypardiso
+def test_pardiso_refuses_empty_and_wrapping_pointer_inputs(monkeypatch) -> None:
+    """F6 closing round: 0x0 never reaches MKL; pointer order is compared, not subtracted."""
+
+    seen = _spy_native_inputs(monkeypatch)
+    backend = PyPardisoSolverBackend()
+    try:
+        empty = backend.factorize(sparse.csr_matrix((0, 0)), MatrixClass.GENERAL)
+        assert empty.status == "failed" and "non-empty" in str(empty.failure_reason)
+        matrix = _bidiagonal(4)
+        # int64 pointers whose subtraction wraps: [0, 2**63-1, -2, ...] decreases twice
+        wrapping = np.array(matrix.indptr, dtype=np.int64, copy=True)
+        wrapping[1] = np.iinfo(np.int64).max
+        wrapping[2] = np.iinfo(np.int64).min
+        with pytest.raises(ValueError, match="non-decreasing"):
+            linalg._check_pardiso_csr_structure(
+                sparse.csr_matrix((matrix.data, np.asarray(matrix.indices, np.int64), wrapping),
+                                  shape=matrix.shape, copy=False)
+            )
+        assert seen == []
+    finally:
+        backend.release_pattern_slots()
+
+
+def test_pardiso_prepared_nnz_limit_counts_missing_diagonals_before_insertion(monkeypatch) -> None:
+    """F6 closing round: the symmetric preparation may add diagonals; check its final nnz."""
+
+    monkeypatch.setattr(linalg, "_PARDISO_INDEX_LIMIT", 8)  # 6 entries pass; 10 after the diagonal
+    upper_without_diagonal = sparse.csr_matrix(np.triu(np.ones((4, 4)), k=1))  # 6 entries, no diagonal
+
+    def setdiag_reached(*_args, **_kwargs):
+        raise AssertionError("setdiag ran before the size check (r4 P2)")
+
+    monkeypatch.setattr(sparse.csr_matrix, "setdiag", setdiag_reached)
+    with pytest.raises(ValueError, match="int32"):
+        linalg._pardiso_prepared_matrix(upper_without_diagonal, 2)
+
+
+@requires_pypardiso
+def test_a_refused_symmetric_preparation_does_not_hide_a_general_slot(monkeypatch) -> None:
+    """F6 r4 P3: compatibility tries every mtype, as factorize does."""
+
+    monkeypatch.setattr(linalg, "_PARDISO_INDEX_LIMIT", 2)
+    swap = sparse.csr_matrix(np.array([[0.0, 1.0], [1.0, 0.0]]))  # nnz 2; triu + 2 diagonals = 3
+    backend = PyPardisoSolverBackend()
+    try:
+        handle = backend.factorize(swap, MatrixClass.SYMMETRIC_INDEFINITE)
+        assert handle.status == "ok" and handle.metadata["pardiso_mtype"] == 11
+        assert backend.has_compatible_pattern(swap, MatrixClass.SYMMETRIC_INDEFINITE)
+    finally:
+        backend.release_pattern_slots()
+
+
 def test_cache_hit_validates_the_probe_mode() -> None:
     """R1 #9: a non-string mode raises ValueError on a hit as on a miss."""
 
