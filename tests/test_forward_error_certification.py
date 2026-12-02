@@ -1681,3 +1681,40 @@ def test_cache_miss_executes_the_settings_it_keyed(monkeypatch) -> None:
     assert handle.status == "ok"
     assert handle.metadata["forward_error_probe_mode"] == "refuse"
 
+
+
+@requires_pypardiso
+def test_pardiso_general_retry_mirror_obeys_the_index_limit(monkeypatch) -> None:
+    """F2 r4 P1: the mirrored mtype 11 operator is larger than the checked snapshot."""
+
+    upper = sparse.csr_matrix(np.diag(np.ones(3), 1))  # nnz 3; mirrored 6; triu + diagonals 7
+    monkeypatch.setattr(linalg, "_PARDISO_INDEX_LIMIT", 5)
+    mirrored = linalg._symmetric_storage_operator(upper, MatrixClass.SYMMETRIC_INDEFINITE)
+    assert mirrored.nnz == 6
+    with pytest.raises(ValueError, match="int32"):
+        linalg._pardiso_prepared_matrix(mirrored, 11)
+    backend = PyPardisoSolverBackend()
+    calls = []
+    monkeypatch.setattr(backend, "_factorize_prepared", lambda *args: calls.append(args))
+    handle = backend.factorize(upper, MatrixClass.SYMMETRIC_INDEFINITE)
+    assert handle.status == "failed" and "int32" in str(handle.failure_reason)
+    assert calls == []
+
+
+@requires_pypardiso
+@pytest.mark.parametrize("dtype", [">f8", np.float32])
+def test_pardiso_general_retry_admits_the_same_dtypes_for_any_storage(monkeypatch, dtype) -> None:
+    """F2 r4 P3: mirroring must not turn a refused dtype into an admitted one."""
+
+    upper = sparse.csr_matrix(np.diag(np.ones(3), 1))
+    upper.data = upper.data.astype(dtype)
+    backend = PyPardisoSolverBackend()
+    calls = []
+
+    def record(prepared, mtype):
+        calls.append((prepared.dtype, mtype))
+        raise RuntimeError("no native call in this test")
+
+    monkeypatch.setattr(backend, "_factorize_prepared", record)
+    backend.factorize(upper, MatrixClass.SYMMETRIC_INDEFINITE)
+    assert [d for d, mtype in calls if mtype == 11] == [upper.data.dtype]

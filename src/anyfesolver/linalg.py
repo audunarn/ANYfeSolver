@@ -743,6 +743,9 @@ def _pardiso_prepared_matrix(csr: sparse.csr_matrix, mtype: int) -> sparse.csr_m
     """
 
     if mtype == 11:
+        # The mirrored operator (F2) is larger than the checked snapshot.
+        if int(csr.nnz) > _PARDISO_INDEX_LIMIT:
+            raise ValueError("PARDISO requires sizes and indices representable as one-based int32")
         return csr
     upper = sparse.triu(csr, format="csr")
     diagonal = upper.diagonal()
@@ -1516,7 +1519,7 @@ class PyPardisoSolverBackend:
             # Per mtype, as factorize tries them: a refusal of one mtype's
             # preparation does not hide a reusable slot of a later mtype.
             try:
-                source = _symmetric_storage_operator(csr, matrix_class) if mtype == 11 else csr
+                source = _pardiso_general_source(csr, matrix_class) if mtype == 11 else csr
                 prepared = _pardiso_prepared_matrix(source, mtype)
             except Exception:
                 continue
@@ -1710,7 +1713,7 @@ class PyPardisoSolverBackend:
                 try:
                     # The general retry reads the whole matrix: give it the
                     # operator the symmetric mtypes read (F2).
-                    source = _symmetric_storage_operator(csr, matrix_class) if mtype == 11 else csr
+                    source = _pardiso_general_source(csr, matrix_class) if mtype == 11 else csr
                     prepared = _pardiso_prepared_matrix(source, mtype)
                     wrapper, symbolic_reused, count = self._factorize_prepared(prepared, mtype)
                     used_mtype = int(mtype)
@@ -1860,6 +1863,19 @@ _SYMMETRIC_STORAGE_CLASSES = (
     MatrixClass.SYMMETRIC_SEMIDEFINITE,
     MatrixClass.SYMMETRIC_INDEFINITE,
 )
+
+
+def _pardiso_general_source(csr: sparse.csr_matrix, matrix_class: MatrixClass) -> sparse.csr_matrix:
+    """The matrix PARDISO's general mtype 11 reads for this class (F2).
+
+    Only float64 data is mirrored: the mirror converts other dtypes (including
+    non-native byte order), which the float64 check must keep refusing for
+    every storage layout.
+    """
+
+    if csr.dtype != np.float64:
+        return csr
+    return _symmetric_storage_operator(csr, matrix_class)
 
 
 def _symmetric_storage_operator(matrix: Any, matrix_class: MatrixClass) -> Any:
