@@ -656,14 +656,16 @@ def _owned_plain_csr(matrix: sparse.spmatrix) -> sparse.csr_matrix:
 
     PARDISO reads ``data``/``indices``/``indptr`` as raw C-contiguous memory,
     and every check on the way there (dtype, empty rows, pattern equality)
-    reads Python attributes.  ``csr_matrix(matrix, copy=True)`` goes through
+    reads Python attributes.  A scipy copy goes through
     the caller's ``copy()`` and can keep caller-chosen ndarray subclasses or
     strided views; rebuilding from base-class C-contiguous arrays makes the
     checks see the memory MKL will read (F6).  float64 data is copied
     unchanged; any other dtype is kept so the float64 check still refuses it.
     """
 
-    csr = sparse.csr_matrix(matrix, copy=True)
+    # An exact csr_matrix is read directly, so its arrays are copied once (by
+    # the rebuild below); other input is first converted by scipy.
+    csr = matrix if type(matrix) is sparse.csr_matrix else sparse.csr_matrix(matrix, copy=True)
     data = np.array(np.asarray(csr.data), copy=True, order="C")
     indices = np.array(np.asarray(csr.indices), copy=True, order="C")
     indptr = np.array(np.asarray(csr.indptr), copy=True, order="C")
