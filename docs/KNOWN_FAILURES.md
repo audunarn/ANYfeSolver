@@ -33,13 +33,20 @@ From the repository root, with the environment above:
 
 ```bash
 python scripts/run_known_failure_inventory.py /c/anyfesolver-run
-git show origin/main:tests/known_failures.tsv > /c/anyfesolver-run/base.tsv
-python scripts/known_failures.py --list tests/known_failures.tsv \
-  --base-list /c/anyfesolver-run/base.tsv /c/anyfesolver-run/junit.xml
 ```
 
-Leave `--base-list` out only when `origin/main` has no list yet. If the run is
-split over several processes, pass every JUnit file.
+The directory must be new. The script runs the whole inventory in one process
+and applies the gate against the list on `origin/main`; add `--first-list` only
+while `origin/main` has no list. This script has not yet been used for a full
+run.
+
+## What the gate does not check
+
+Matching is by test id. A listed id that starts failing for a different reason
+still passes.
+
+The inventory keeps the `--deselect` arguments of the portable CI command
+(`scripts/run_portable_ci.py`), so those ids are not covered by this gate.
 
 ## How the first list was built (2026-12-03)
 
@@ -56,6 +63,9 @@ Cross-check: the hosted `Tests` run 47088520920 on `b1fd37d28` is green. It
 does not cover the ids hosted CI skips. A failure that appeared between the two
 trees and only shows locally would not be in this list; the gate reports it as
 new.
+
+The 4 listed ids were run again on `b1fd37d28` with the final environment
+above (their module alone) and failed.
 
 ## Known intermittent tests, not listed
 

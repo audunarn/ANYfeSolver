@@ -26,10 +26,20 @@ def write_junit(path, **cases):
     return path
 
 
+MODULE = "tests/test_known_failures.py"
+
+
+def args(tmp_path, listed, base=None, modules=MODULE):
+    (tmp_path / "modules.txt").write_text(modules, encoding="utf-8")
+    argv = ["--list", str(write_list(tmp_path / "list.tsv", *listed)),
+            "--modules", str(tmp_path / "modules.txt")]
+    if base is None:
+        return argv + ["--first-list"]
+    return argv + ["--base-list", str(write_list(tmp_path / "base.tsv", *base))]
+
+
 def run(tmp_path, listed, base=None, **cases):
-    argv = ["--list", str(write_list(tmp_path / "list.tsv", *listed))]
-    if base is not None:
-        argv += ["--base-list", str(write_list(tmp_path / "base.tsv", *base))]
+    argv = args(tmp_path, listed, base)
     return gate.main(argv + [str(write_junit(tmp_path / "junit.xml", **cases))])
 
 
@@ -55,7 +65,7 @@ def test_list_may_only_shrink(tmp_path):
 
 
 def test_collection_error_has_the_file_as_id():
-    assert gate.node_id("", "tests.test_known_failures") == "tests/test_known_failures.py"
+    assert gate.node_id("", "tests.test_known_failures") == MODULE
 
 
 @pytest.mark.parametrize("text", [
@@ -63,17 +73,56 @@ def test_collection_error_has_the_file_as_id():
     HEADER + "a\tr\to\t2026-12-03\na\tr\to\t2026-12-03\n",
 ])
 def test_bad_list_is_refused(tmp_path, text):
-    path = tmp_path / "list.tsv"
+    path = tmp_path / "bad.tsv"
     path.write_text(text, encoding="utf-8")
     junit = write_junit(tmp_path / "junit.xml", test_a="passed")
-    assert gate.main(["--list", str(path), str(junit)]) == 2
+    argv = args(tmp_path, [])
+    argv[1] = str(path)
+    assert gate.main(argv + [str(junit)]) == 2
 
 
 @pytest.mark.parametrize("text", ["<testsuite></testsuite>", "<testsuite><testc"])
 def test_empty_or_truncated_results_are_refused(tmp_path, text):
     junit = tmp_path / "junit.xml"
     junit.write_text(text, encoding="utf-8")
-    assert gate.main(["--list", str(write_list(tmp_path / "list.tsv")), str(junit)]) == 2
+    assert gate.main(args(tmp_path, []) + [str(junit)]) == 2
+
+
+def test_a_module_without_results_is_refused(tmp_path):
+    junit = write_junit(tmp_path / "junit.xml", test_a="passed")
+    argv = args(tmp_path, [], modules=MODULE + "\ntests/test_other.py\n")
+    assert gate.main(argv + [str(junit)]) == 2
+
+
+def test_overlapping_files_are_refused(tmp_path):
+    old = write_junit(tmp_path / "old.xml", test_a="failed")
+    new = write_junit(tmp_path / "new.xml", test_a="passed")
+    assert gate.main(args(tmp_path, [LISTED]) + [str(old), str(new)]) == 2
+    assert gate.main(args(tmp_path, [LISTED]) + [str(old), str(old)]) == 2
+
+
+def test_strict_xpass_is_never_the_known_failure(tmp_path):
+    junit = tmp_path / "junit.xml"
+    junit.write_text('<testsuite><testcase classname="tests.test_known_failures" name="test_a">'
+                     '<failure message="[XPASS(strict)] now works"/></testcase></testsuite>',
+                     encoding="utf-8")
+    assert gate.main(args(tmp_path, [LISTED]) + [str(junit)]) == 1
+    assert gate.main(args(tmp_path, []) + [str(junit)]) == 1
+
+
+def test_base_list_must_be_a_different_file(tmp_path):
+    argv = args(tmp_path, [LISTED], base=[LISTED])
+    argv[-1] = argv[1]
+    junit = write_junit(tmp_path / "junit.xml", test_a="failed")
+    assert gate.main(argv + [str(junit)]) == 2
+
+
+def test_ambiguous_module_path_is_refused(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    (tmp_path / "a" / "B.py").write_text("", encoding="utf-8")
+    with pytest.raises(ValueError):
+        gate.node_id("a.B", "test_x", tmp_path)
 
 
 def test_recorded_list_is_well_formed():
