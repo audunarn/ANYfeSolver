@@ -1,0 +1,7 @@
+# ANYfeSolver known failures. Environment, commands and derivation: docs/KNOWN_FAILURES.md
+# This list may only shrink. Gate: python scripts/known_failures.py
+test_id	reason	owner	date
+tests/test_results_principal_output.py::test_derived_and_reader_nonfinite_or_floating_error_is_chained[ignore-1]	ModuleNotFoundError: the test imports test_derived_caching, which is in no tracked file; it runs only where anypost is installed (otherwise skipped)	Programme coordinator (provisional)	2026-12-03
+tests/test_results_principal_output.py::test_derived_and_reader_nonfinite_or_floating_error_is_chained[ignore-2]	ModuleNotFoundError: the test imports test_derived_caching, which is in no tracked file; it runs only where anypost is installed (otherwise skipped)	Programme coordinator (provisional)	2026-12-03
+tests/test_results_principal_output.py::test_derived_and_reader_nonfinite_or_floating_error_is_chained[raise-1]	ModuleNotFoundError: the test imports test_derived_caching, which is in no tracked file; it runs only where anypost is installed (otherwise skipped)	Programme coordinator (provisional)	2026-12-03
+tests/test_results_principal_output.py::test_derived_and_reader_nonfinite_or_floating_error_is_chained[raise-2]	ModuleNotFoundError: the test imports test_derived_caching, which is in no tracked file; it runs only where anypost is installed (otherwise skipped)	Programme coordinator (provisional)	2026-12-03
