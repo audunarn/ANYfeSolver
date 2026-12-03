@@ -1100,6 +1100,247 @@ def test_a_refused_symmetric_preparation_does_not_hide_a_general_slot(monkeypatc
         backend.release_pattern_slots()
 
 
+# --------------------------------------------------------------------------
+# F2 (2026-12-01): Auto's SuperLU routes read symmetric storage as PARDISO does
+# --------------------------------------------------------------------------
+
+
+def _spy_superlu_inputs(monkeypatch, auto) -> list:
+    seen = []
+    original = auto.scipy_backend.factorize
+
+    def spy(matrix, matrix_class, **kwargs):
+        seen.append(matrix)
+        return original(matrix, matrix_class, **kwargs)
+
+    monkeypatch.setattr(auto.scipy_backend, "factorize", spy)
+    return seen
+
+
+def _full_solution(full: sparse.csr_matrix, rhs: np.ndarray) -> np.ndarray:
+    return SparseSolverBackend().factorize(full, MatrixClass.GENERAL).solve(rhs)
+
+
+@pytest.mark.parametrize("matrix_class", [MatrixClass.SPD, MatrixClass.SYMMETRIC_INDEFINITE])
+def test_auto_small_path_reads_upper_only_storage_as_the_symmetric_matrix(matrix_class) -> None:
+    """F2: upper-only storage on Auto's small-matrix (SuperLU) path solves the full operator."""
+
+    full = _ordinary_spd(50)
+    upper = sparse.triu(full, format="csr")
+    rhs = np.arange(1.0, 51.0)
+    small = AutoSparseSolverBackend(pypardiso_min_dimension=10**9, pypardiso_min_nnz=10**12,
+                                    pypardiso_warm_min_dimension=10**9, pypardiso_warm_min_nnz=10**12)
+    handle = small.factorize(upper, matrix_class, options={"backend": "scipy"})
+    assert handle.status == "ok" and handle.metadata["auto_backend_policy"] == "scipy_small_matrix"
+    np.testing.assert_allclose(handle.solve(rhs), _full_solution(full, rhs), rtol=1e-12, atol=0.0)
+
+
+@requires_pypardiso
+def test_auto_fallback_after_a_pardiso_failure_reads_upper_only_storage(monkeypatch) -> None:
+    """F2: the SuperLU fallback after a PARDISO failure solves the operator PARDISO would have."""
+
+    auto = AutoSparseSolverBackend()
+    original = auto.pardiso_backend.factorize
+
+    def failing(matrix, matrix_class, **kwargs):
+        handle = original(matrix, matrix_class, **kwargs)
+        handle.status = "failed"
+        handle.failure_reason = "injected PARDISO failure"
+        handle.metadata["pardiso_failure_kind"] = "pardiso_error"
+        return handle
+
+    monkeypatch.setattr(auto.pardiso_backend, "factorize", failing)
+    full = _ordinary_spd(60)
+    rhs = np.arange(1.0, 61.0)
+    try:
+        handle = auto.factorize(sparse.triu(full, format="csr"), MatrixClass.SPD, options={"backend": "pypardiso"})
+        assert handle.status == "ok"
+        assert handle.metadata["auto_backend_policy"] == "scipy_after_pypardiso_failure"
+        np.testing.assert_allclose(handle.solve(rhs), _full_solution(full, rhs), rtol=1e-12, atol=0.0)
+    finally:
+        auto.pardiso_backend.release_pattern_slots()
+
+
+def test_auto_passes_full_and_general_storage_to_superlu_as_the_same_object(monkeypatch) -> None:
+    """F2 must not change valid inputs: they reach SuperLU as the caller's own object."""
+
+    auto = AutoSparseSolverBackend()
+    seen = _spy_superlu_inputs(monkeypatch, auto)
+    full = _ordinary_spd(40)
+    asymmetric = full.copy()
+    asymmetric.data = asymmetric.data * (1.0 + 1e-15 * np.arange(asymmetric.nnz) / asymmetric.nnz)
+    upper = sparse.triu(full, format="csr")
+    explicit_zero = upper + sparse.triu(full, k=1, format="csr").T
+    explicit_zero = sparse.csr_matrix(explicit_zero)
+    explicit_zero[0, 5] = 0.0  # an explicit upper zero without a lower partner
+    cases = [
+        (full, MatrixClass.SPD),
+        (full.tocsc(), MatrixClass.SPD),
+        (asymmetric, MatrixClass.SPD),  # rounding-level asymmetric assembly
+        (upper, MatrixClass.GENERAL),  # general classes are never mirrored
+        (explicit_zero, MatrixClass.SPD),
+    ]
+    for matrix, matrix_class in cases:
+        assert auto.factorize(matrix, matrix_class, options={"backend": "scipy"}).status == "ok"
+        assert seen[-1] is matrix
+    assert len(seen) == len(cases)
+
+
+def test_auto_mirrors_consistent_partly_lower_storage_only(monkeypatch) -> None:
+    """F2: a lower triangle that is incomplete but agrees with the upper one is mirrored;
+    one that disagrees is passed through unchanged (as before)."""
+
+    auto = AutoSparseSolverBackend()
+    seen = _spy_superlu_inputs(monkeypatch, auto)
+    full = _ordinary_spd(30)
+    rhs = np.arange(1.0, 31.0)
+    partly = sparse.lil_matrix(sparse.triu(full))
+    partly[2, 1] = full[2, 1]  # one consistent lower entry
+    partly = sparse.csr_matrix(partly)
+    handle = auto.factorize(partly, MatrixClass.SPD, options={"backend": "scipy"})
+    assert seen[-1] is not partly and (seen[-1] != full).nnz == 0
+    np.testing.assert_allclose(handle.solve(rhs), _full_solution(full, rhs), rtol=1e-12, atol=0.0)
+    inconsistent = sparse.lil_matrix(partly)
+    inconsistent[2, 1] = full[2, 1] + 0.5
+    inconsistent = sparse.csr_matrix(inconsistent)
+    auto.factorize(inconsistent, MatrixClass.SPD, options={"backend": "scipy"})
+    assert seen[-1] is inconsistent
+
+
+def _small_auto() -> AutoSparseSolverBackend:
+    return AutoSparseSolverBackend(pypardiso_min_dimension=10**9, pypardiso_min_nnz=10**12,
+                                   pypardiso_warm_min_dimension=10**9, pypardiso_warm_min_nnz=10**12)
+
+
+def test_auto_decides_on_distinct_coordinates_so_duplicate_storage_agrees() -> None:
+    """F2 r1 P1: duplicates are summed before deciding; COO-with-duplicates and its CSR agree."""
+
+    # diag 4; upper (0,1)=1, (1,2)=1; lower (1,0) stored twice as 0.5 (sums to 1); (2,1) missing.
+    rows = np.array([0, 1, 2, 0, 1, 1, 1])
+    cols = np.array([0, 1, 2, 1, 2, 0, 0])
+    vals = np.array([4.0, 4.0, 4.0, 1.0, 1.0, 0.5, 0.5])
+    duplicated = sparse.coo_matrix((vals, (rows, cols)), shape=(3, 3))
+    full = sparse.csr_matrix(np.array([[4.0, 1.0, 0.0], [1.0, 4.0, 1.0], [0.0, 1.0, 4.0]]))
+    rhs = np.array([1.0, 2.0, 3.0])
+    expected = _full_solution(full, rhs)
+    for matrix in (duplicated, duplicated.tocsr()):
+        handle = _small_auto().factorize(matrix, MatrixClass.SPD, options={"backend": "scipy"})
+        np.testing.assert_allclose(handle.solve(rhs), expected, rtol=1e-14, atol=0.0)
+    for matrix_class in (MatrixClass.SPD,):
+        assert linalg._symmetric_storage_operator(duplicated, matrix_class) is not duplicated
+
+
+def test_auto_identity_holds_with_nan_and_duplicated_full_storage(monkeypatch) -> None:
+    """F2 r1 P3: a NaN or a duplicated upper entry in full storage never triggers the mirror."""
+
+    auto = _small_auto()
+    seen = _spy_superlu_inputs(monkeypatch, auto)
+    full = _ordinary_spd(12).tocoo()
+    rows, cols, vals = list(full.row), list(full.col), list(full.data)
+    k = next(i for i in range(len(rows)) if rows[i] < cols[i])
+    vals[k] /= 2.0
+    rows.append(rows[k]), cols.append(cols[k]), vals.append(vals[k])  # (r,c) stored twice, sums back
+    vals[0] = np.nan if rows[0] == cols[0] else vals[0]
+    duplicated = sparse.coo_matrix((vals, (rows, cols)), shape=full.shape)
+    with_nan = _ordinary_spd(12).tolil()
+    with_nan[3, 3] = np.nan
+    with_nan = with_nan.tocsr()
+    for matrix in (duplicated, with_nan):
+        auto.factorize(matrix, MatrixClass.SPD, options={"backend": "scipy"})
+        assert seen[-1] is matrix
+
+
+@requires_pypardiso
+def test_pardiso_general_retry_reads_upper_only_storage_as_symmetric(monkeypatch) -> None:
+    """F2 r1 P2: PARDISO's mtype 11 retry of a symmetric class reads the mirrored operator,
+    and full storage reaches it unchanged."""
+
+    original = linalg.PyPardisoSolverBackend._factorize_prepared
+    prepared_seen = []
+
+    def symmetric_mtypes_fail(self, prepared, mtype):
+        if mtype != 11:
+            raise RuntimeError("injected symmetric-mtype failure")
+        prepared_seen.append(prepared)
+        return original(self, prepared, mtype)
+
+    monkeypatch.setattr(linalg.PyPardisoSolverBackend, "_factorize_prepared", symmetric_mtypes_fail)
+    full = _ordinary_spd(60)
+    rhs = np.arange(1.0, 61.0)
+    backend = PyPardisoSolverBackend()
+    try:
+        handle = backend.factorize(sparse.triu(full, format="csr"), MatrixClass.SPD)
+        assert handle.status == "ok" and handle.metadata["pardiso_mtype"] == 11
+        np.testing.assert_allclose(handle.solve(rhs), _full_solution(full, rhs), rtol=1e-10, atol=0.0)
+        backend.release_pattern_slots()
+        snapshot = sparse.csr_matrix(full, copy=True)
+        snapshot.sort_indices()
+        assert backend.factorize(full, MatrixClass.SPD).status == "ok"
+        last = prepared_seen[-1]
+        for mine, theirs in ((last.data, snapshot.data), (last.indices, snapshot.indices),
+                             (last.indptr, snapshot.indptr)):
+            assert mine.tobytes() == theirs.tobytes()
+    finally:
+        backend.release_pattern_slots()
+
+
+def test_symmetric_storage_does_not_trust_a_stale_canonical_flag() -> None:
+    """F2 r2 P1: duplicates written behind scipy's cached canonical flag are still summed."""
+
+    matrix = sparse.csr_matrix(np.array([[4.0, 1.0, 0.0], [0.5, 4.0, 1.0], [0.0, 0.0, 4.0]]))
+    assert matrix.has_canonical_format  # cached now
+    matrix.indices[2:5] = [0, 0, 2]  # row 1: (1,0) twice, (1,2); its diagonal moves out
+    matrix.data[2:5] = [0.5, 0.5, 1.0]  # (1,0) sums to 1 = its upper partner (0,1)
+    assert matrix.has_canonical_format  # stale
+    mirrored = linalg._symmetric_storage_operator(matrix, MatrixClass.SPD)
+    assert mirrored is not matrix
+    assert mirrored[2, 1] == 1.0 and mirrored[1, 0] == 1.0
+
+
+def test_symmetric_storage_ignores_spare_capacity() -> None:
+    """F2 r2 P2: only the active entries are read (indptr[-1] < len(indices))."""
+
+    spare = sparse.csr_matrix((np.array([4.0, 0.0, 4.0, 4.0]), np.array([0, 1, 1, 2]), np.array([0, 2, 3, 4])),
+                              shape=(3, 3))
+    transposed = spare.transpose(copy=False)  # shares the buffers
+    transposed.eliminate_zeros()  # shrinks the shared indptr; spare keeps one unused slot
+    assert spare.nnz == 3 and len(spare.indices) == 4
+    assert linalg._symmetric_storage_operator(spare, MatrixClass.SPD) is spare
+    assert _small_auto().factorize(spare, MatrixClass.SPD, options={"backend": "scipy"}).status == "ok"
+
+
+def test_symmetric_storage_treats_nan_partners_as_consistent() -> None:
+    """F2 r2 P3: a NaN lower entry equal (as NaN) to its upper partner is consistent."""
+
+    full = _ordinary_spd(8).tolil()
+    full[0, 1] = np.nan
+    full[1, 0] = np.nan
+    partly = sparse.lil_matrix(sparse.triu(full.tocsr()))
+    partly[1, 0] = np.nan  # the only stored lower entry, NaN like its partner
+    partly = partly.tocsr()
+    mirrored = linalg._symmetric_storage_operator(partly, MatrixClass.SPD)
+    assert mirrored is not partly
+    upper = sparse.triu(full.tocsr(), k=1).tocsr()
+    assert mirrored[3, 2] == upper[2, 3] and np.isnan(mirrored[1, 0])
+
+
+def test_symmetric_storage_classifies_non_native_byte_order(monkeypatch) -> None:
+    """F2 r3 P2: byte-swapped float64 full storage still reaches SuperLU as itself;
+    byte-swapped upper-only storage is mirrored."""
+
+    swapped = np.array([1.0, 4.0, 1.0, 3.0]).astype(">f8")
+    full = sparse.csr_matrix((swapped, np.array([1, 0, 0, 1]), np.array([0, 2, 4])), shape=(2, 2))
+    assert not full.has_sorted_indices
+    auto = _small_auto()
+    seen = _spy_superlu_inputs(monkeypatch, auto)
+    handle = auto.factorize(full, MatrixClass.SPD, options={"backend": "scipy"})
+    assert seen[-1] is full and handle.status == "ok"
+    upper = sparse.csr_matrix((np.array([4.0, 1.0, 3.0]).astype(">f8"), np.array([0, 1, 1]), np.array([0, 2, 3])),
+                              shape=(2, 2))
+    mirrored = linalg._symmetric_storage_operator(upper, MatrixClass.SPD)
+    assert mirrored is not upper and mirrored[1, 0] == 1.0
+
+
 def test_cache_hit_validates_the_probe_mode() -> None:
     """R1 #9: a non-string mode raises ValueError on a hit as on a miss."""
 
@@ -1440,3 +1681,40 @@ def test_cache_miss_executes_the_settings_it_keyed(monkeypatch) -> None:
     assert handle.status == "ok"
     assert handle.metadata["forward_error_probe_mode"] == "refuse"
 
+
+
+@requires_pypardiso
+def test_pardiso_general_retry_mirror_obeys_the_index_limit(monkeypatch) -> None:
+    """F2 r4 P1: the mirrored mtype 11 operator is larger than the checked snapshot."""
+
+    upper = sparse.csr_matrix(np.diag(np.ones(3), 1))  # nnz 3; mirrored 6; triu + diagonals 7
+    monkeypatch.setattr(linalg, "_PARDISO_INDEX_LIMIT", 5)
+    mirrored = linalg._symmetric_storage_operator(upper, MatrixClass.SYMMETRIC_INDEFINITE)
+    assert mirrored.nnz == 6
+    with pytest.raises(ValueError, match="int32"):
+        linalg._pardiso_prepared_matrix(mirrored, 11)
+    backend = PyPardisoSolverBackend()
+    calls = []
+    monkeypatch.setattr(backend, "_factorize_prepared", lambda *args: calls.append(args))
+    handle = backend.factorize(upper, MatrixClass.SYMMETRIC_INDEFINITE)
+    assert handle.status == "failed" and "int32" in str(handle.failure_reason)
+    assert calls == []
+
+
+@requires_pypardiso
+@pytest.mark.parametrize("dtype", [">f8", np.float32])
+def test_pardiso_general_retry_admits_the_same_dtypes_for_any_storage(monkeypatch, dtype) -> None:
+    """F2 r4 P3: mirroring must not turn a refused dtype into an admitted one."""
+
+    upper = sparse.csr_matrix(np.diag(np.ones(3), 1))
+    upper.data = upper.data.astype(dtype)
+    backend = PyPardisoSolverBackend()
+    calls = []
+
+    def record(prepared, mtype):
+        calls.append((prepared.dtype, mtype))
+        raise RuntimeError("no native call in this test")
+
+    monkeypatch.setattr(backend, "_factorize_prepared", record)
+    backend.factorize(upper, MatrixClass.SYMMETRIC_INDEFINITE)
+    assert [d for d, mtype in calls if mtype == 11] == [upper.data.dtype]

@@ -447,17 +447,18 @@ def _superlu_solve_dtype(csc: sparse.csc_matrix) -> Any:
 def _probe_matvec(csr: sparse.csr_matrix, prepared: sparse.csr_matrix, mtype: int) -> Any:
     """A z for exactly the operator PARDISO factorized.
 
-    mtype 11 factorizes ``csr``.  Symmetric mtypes 2/-2 factorize the
-    symmetric operator of the prepared upper triangle (whatever
-    :func:`_pardiso_prepared_matrix` passed to MKL), for every storage
-    layout of the input: full, upper or partly lower.  MKL ignores any
-    stored lower entry, so the probe ignores it too.  (On full-storage
-    matrices that are symmetric only to rounding the probe value can move
-    at rounding level; it is metadata, not a result.)
+    mtype 11 factorizes ``prepared`` (``csr`` itself, or for a symmetric
+    class stored upper-only or partly lower its mirrored operator, F2).
+    Symmetric mtypes 2/-2 factorize the symmetric operator of the prepared
+    upper triangle (whatever :func:`_pardiso_prepared_matrix` passed to
+    MKL), for every storage layout of the input: full, upper or partly
+    lower.  MKL ignores any stored lower entry, so the probe ignores it
+    too.  (On full-storage matrices that are symmetric only to rounding the
+    probe value can move at rounding level; it is metadata, not a result.)
     """
 
     if int(mtype) == 11:
-        return lambda z: csr @ z
+        return lambda z: prepared @ z
     return _symmetric_upper_matvec(prepared)
 
 
@@ -742,6 +743,9 @@ def _pardiso_prepared_matrix(csr: sparse.csr_matrix, mtype: int) -> sparse.csr_m
     """
 
     if mtype == 11:
+        # The mirrored operator (F2) is larger than the checked snapshot.
+        if int(csr.nnz) > _PARDISO_INDEX_LIMIT:
+            raise ValueError("PARDISO requires sizes and indices representable as one-based int32")
         return csr
     upper = sparse.triu(csr, format="csr")
     diagonal = upper.diagonal()
@@ -1515,7 +1519,8 @@ class PyPardisoSolverBackend:
             # Per mtype, as factorize tries them: a refusal of one mtype's
             # preparation does not hide a reusable slot of a later mtype.
             try:
-                prepared = _pardiso_prepared_matrix(csr, mtype)
+                source = _pardiso_general_source(csr, matrix_class) if mtype == 11 else csr
+                prepared = _pardiso_prepared_matrix(source, mtype)
             except Exception:
                 continue
             if any(slot.matches(prepared, mtype) for slot in self._slots):
@@ -1706,7 +1711,10 @@ class PyPardisoSolverBackend:
         if csr is not None:
             for mtype in _pardiso_mtype_candidates(matrix_class):
                 try:
-                    prepared = _pardiso_prepared_matrix(csr, mtype)
+                    # The general retry reads the whole matrix: give it the
+                    # operator the symmetric mtypes read (F2).
+                    source = _pardiso_general_source(csr, matrix_class) if mtype == 11 else csr
+                    prepared = _pardiso_prepared_matrix(source, mtype)
                     wrapper, symbolic_reused, count = self._factorize_prepared(prepared, mtype)
                     used_mtype = int(mtype)
                     perturbed_pivots[str(int(mtype))] = _reported_pivot_count(mtype, count)
@@ -1850,6 +1858,115 @@ class PyPardisoSolverBackend:
         return handle
 
 
+_SYMMETRIC_STORAGE_CLASSES = (
+    MatrixClass.SPD,
+    MatrixClass.SYMMETRIC_SEMIDEFINITE,
+    MatrixClass.SYMMETRIC_INDEFINITE,
+)
+
+
+def _pardiso_general_source(csr: sparse.csr_matrix, matrix_class: MatrixClass) -> sparse.csr_matrix:
+    """The matrix PARDISO's general mtype 11 reads for this class (F2).
+
+    Only float64 data is mirrored: the mirror converts other dtypes (including
+    non-native byte order), which the float64 check must keep refusing for
+    every storage layout.
+    """
+
+    if csr.dtype != np.float64:
+        return csr
+    return _symmetric_storage_operator(csr, matrix_class)
+
+
+def _symmetric_storage_operator(matrix: Any, matrix_class: MatrixClass) -> Any:
+    """The operator a backend that reads the whole matrix must factorize (F2).
+
+    For symmetric classes PARDISO's symmetric mtypes factorize the upper
+    triangle mirrored (:func:`_pardiso_prepared_matrix`), so upper-only or
+    partly-lower storage is a valid way to pass a symmetric matrix.  Routes
+    that read the stored matrix as a whole -- SuperLU (Auto's small-matrix
+    path and its fallback after a PARDISO failure) and PARDISO's general
+    mtype 11 retry -- must then factorize the mirrored operator, or they
+    silently solve the triangular system.
+
+    Decided on distinct coordinates (duplicates summed; stored explicit
+    zeros count as stored): the mirror is used only when the strictly-lower
+    triangle is a strict subset of the transposed upper one, every stored
+    lower value equals its upper partner exactly (NaN equal to NaN), and
+    some upper entry without a lower partner is nonzero.  Every other input
+    -- full storage including rounding-level asymmetric assemblies, general
+    classes, non-sparse input -- is returned as the caller's own object, so
+    its factorization is bit-identical.  Inconsistent partly-lower input is
+    returned unchanged, as before.  Formats whose conversion drops stored
+    zeros (e.g. DIA) are judged on what PARDISO also reads after conversion.
+
+    A successful mtype 11 retry retains the mirrored pattern, like any other
+    factorization of that pattern; a later matrix with the same pattern may
+    then take Auto's warm (history-dependent, by design) PARDISO selection.
+    """
+
+    if matrix_class not in _SYMMETRIC_STORAGE_CLASSES or not sparse.issparse(matrix):
+        return matrix
+    n = int(matrix.shape[0])
+    if n != int(matrix.shape[1]) or n < 2:
+        return matrix
+    if matrix.format in ("csr", "csc"):
+        # Fast exact pre-check without copying values: a strict subset needs
+        # fewer distinct lower than upper coordinates.  Canonical form is
+        # computed here, not taken from scipy's cached flag, and only the
+        # active entries (``indptr[-1]``) are read (spare capacity ignored).
+        indptr = np.asarray(matrix.indptr)
+        active = int(indptr[-1])
+        indices = np.asarray(matrix.indices)[:active]
+        counts = np.diff(indptr).astype(np.int64)
+        major = np.repeat(np.arange(n, dtype=np.int64), counts)
+        step = np.diff(indices.astype(np.int64))
+        row_start = np.zeros(max(active - 1, 0), dtype=bool)
+        starts = np.cumsum(counts)[:-1]
+        starts = starts[(starts > 0) & (starts < active)]
+        row_start[starts - 1] = True
+        if bool(np.all((step > 0) | row_start)):
+            below = int(np.count_nonzero(indices < major))
+            above = int(np.count_nonzero(indices > major))
+            n_lower, n_upper = (below, above) if matrix.format == "csr" else (above, below)
+            if n_upper == 0 or n_lower >= n_upper:
+                return matrix
+    source = matrix
+    if not source.dtype.isnative:
+        # Classification only: scipy's CSR copy rejects non-native byte order.
+        source = source.astype(source.dtype.newbyteorder("="))
+    canonical = sparse.csr_matrix(source, copy=True)
+    canonical.sum_duplicates()
+    coo = canonical.tocoo()
+    lower = coo.row > coo.col
+    upper = coo.row < coo.col
+    n_lower = int(np.count_nonzero(lower))
+    n_upper = int(np.count_nonzero(upper))
+    if n_upper == 0 or n_lower >= n_upper:
+        return matrix
+    upper_part = sparse.csr_matrix((coo.data[upper], (coo.row[upper], coo.col[upper])), shape=(n, n))
+    upper_mask = sparse.csr_matrix((np.ones(n_upper), (coo.col[upper], coo.row[upper])), shape=(n, n))
+    if n_lower:
+        lower_rows, lower_cols = coo.row[lower], coo.col[lower]
+        lower_mask = sparse.csr_matrix((np.ones(n_lower), (lower_rows, lower_cols)), shape=(n, n))
+        if lower_mask.multiply(upper_mask).nnz != n_lower:
+            return matrix  # a lower entry without an upper partner: not this storage form
+        partners = np.asarray(upper_part.T.tocsr()[lower_rows, lower_cols]).ravel()
+        if not np.array_equal(coo.data[lower], partners, equal_nan=True):
+            return matrix  # disagreeing halves: passed through as before
+        unpaired = upper_mask - lower_mask
+        unpaired.eliminate_zeros()
+        unpaired_values = np.asarray(upper_part.T.tocsr()[unpaired.nonzero()]).ravel()
+    else:
+        unpaired_values = coo.data[upper]
+    if not np.any(unpaired_values != 0.0):
+        # Only explicit zeros lack a lower partner: already the symmetric operator.
+        return matrix
+    diagonal = coo.row == coo.col
+    diag_part = sparse.csr_matrix((coo.data[diagonal], (coo.row[diagonal], coo.col[diagonal])), shape=(n, n))
+    return sparse.csr_matrix(diag_part + upper_part + upper_part.T)
+
+
 class AutoSparseSolverBackend:
     """Size-aware backend selector with SciPy fallback.
 
@@ -1965,7 +2082,12 @@ class AutoSparseSolverBackend:
             "pypardiso_retained_pattern_slots_before_selection": retained_pattern_slots,
         }
         if not self._use_pypardiso(matrix, options_dict, active_dimension, active_nnz):
-            handle = self.scipy_backend.factorize(matrix, matrix_class, signature=signature, options=options_dict)
+            handle = self.scipy_backend.factorize(
+                _symmetric_storage_operator(matrix, matrix_class),
+                matrix_class,
+                signature=signature,
+                options=options_dict,
+            )
             handle.metadata.setdefault("auto_backend_policy", "scipy_small_matrix")
             handle.metadata.setdefault("pypardiso_min_dimension", self.pypardiso_min_dimension)
             handle.metadata.setdefault("pypardiso_min_nnz", self.pypardiso_min_nnz)
@@ -2010,7 +2132,12 @@ class AutoSparseSolverBackend:
             # silently replaced by another backend's answer.
             return handle
 
-        fallback = self.scipy_backend.factorize(matrix, matrix_class, signature=signature, options=options_dict)
+        fallback = self.scipy_backend.factorize(
+            _symmetric_storage_operator(matrix, matrix_class),
+            matrix_class,
+            signature=signature,
+            options=options_dict,
+        )
         fallback.metadata["auto_backend_policy"] = "scipy_after_pypardiso_failure"
         fallback.metadata["pypardiso_min_dimension"] = self.pypardiso_min_dimension
         fallback.metadata["pypardiso_min_nnz"] = self.pypardiso_min_nnz
