@@ -46,7 +46,11 @@ Matching is by test id. A listed id that starts failing for a different reason
 still passes.
 
 The inventory keeps the `--deselect` arguments of the portable CI command
-(`scripts/run_portable_ci.py`), so those ids are not covered by this gate.
+(`scripts/run_portable_ci.py`), so those ids are not covered by this gate. Tests
+that skip unless explicitly enabled (for example the slow case in
+`tests/test_general_contact_enriched_path.py`) are not covered either. The
+standalone checker trusts its `--base-list` argument; use the run script, which
+takes it from the local `origin/main` (fetch first).
 
 ## How the first list was built (2026-12-03)
 

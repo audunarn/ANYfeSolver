@@ -30,7 +30,13 @@ def main(argv):
     out = Path(argv[0]).resolve()
     out.mkdir(parents=True)
     (out / "modules.txt").write_text("\n".join(expected_modules()) + "\n", encoding="utf-8")
+    subprocess.check_call(["git", "rev-parse", "--quiet", "--verify", "origin/main"], cwd=ROOT,
+                          stdout=subprocess.DEVNULL)
     if "--first-list" in argv:
+        if subprocess.run(["git", "cat-file", "-e", f"origin/main:{LIST}"], cwd=ROOT,
+                          stderr=subprocess.DEVNULL).returncode == 0:
+            print("REFUSED: origin/main already has the list; --first-list is not allowed")
+            return 2
         base = ["--first-list"]
     else:
         (out / "base.tsv").write_bytes(
@@ -42,7 +48,7 @@ def main(argv):
     arguments.write_text("\n".join(map(str, command[split:])) + "\n", encoding="utf-8")
     environment = portable._worker_environment(out)
     environment["RUNNER_TEMP"] = str(out)
-    code = subprocess.call([*command[:split], f"@{arguments}"], cwd=ROOT, env=environment)
+    code = subprocess.call([*command[:split], f"@{arguments}", "--maxfail=0"], cwd=ROOT, env=environment)
     if code not in (0, 1):
         print(f"REFUSED: pytest ended with exit {code}")
         return 2

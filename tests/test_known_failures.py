@@ -110,6 +110,28 @@ def test_strict_xpass_is_never_the_known_failure(tmp_path):
     assert gate.main(args(tmp_path, []) + [str(junit)]) == 1
 
 
+@pytest.mark.parametrize("rows", [
+    ['<failure message="worker &apos;gw1&apos; crashed while running x"/>'],
+    ["<failure/>", ""],
+    ["", "<error/>"],
+    ["<skipped/>", "<failure/>"],
+])
+def test_crash_or_mixed_rows_are_never_the_known_failure(tmp_path, rows):
+    junit = tmp_path / "junit.xml"
+    junit.write_text("<testsuite>" + "".join(
+        f'<testcase classname="tests.test_known_failures" name="test_a">{row}</testcase>' for row in rows)
+        + "</testsuite>", encoding="utf-8")
+    assert gate.main(args(tmp_path, [LISTED]) + [str(junit)]) == 1
+    assert gate.main(args(tmp_path, []) + [str(junit)]) == 1
+
+
+def test_dotted_test_file_name_is_refused(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.extra.py").write_text("", encoding="utf-8")
+    with pytest.raises(ValueError):
+        gate.outcomes([], tmp_path)
+
+
 def test_base_list_must_be_a_different_file(tmp_path):
     argv = args(tmp_path, [LISTED], base=[LISTED])
     argv[-1] = argv[1]

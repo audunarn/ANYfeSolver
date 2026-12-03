@@ -63,8 +63,11 @@ def node_id(classname, name, root=ROOT):
 
 
 def outcomes(paths, root=ROOT):
-    """Outcome per node id. Rows of one file merge to the worst; files may not overlap."""
-    rank = {"passed": 0, "skipped": 1, "failed": 2, "xpassed": 3}
+    """Outcome per node id. Rows of one id merge; only a plain "failed" can match the list."""
+    rank = {"passed": 0, "skipped": 1, "failed": 2, "mixed": 3, "xpassed": 4, "crashed": 5}
+    dotted = [p for p in (Path(root) / "tests").rglob("*.py") if "." in p.stem]
+    if dotted:
+        raise ValueError(f"dotted test file name makes ids ambiguous: {dotted[0]}")
     result = {}
     for path in paths:
         cases = list(ET.parse(path).getroot().iter("testcase"))
@@ -74,7 +77,10 @@ def outcomes(paths, root=ROOT):
         for case in cases:
             node = node_id(case.get("classname", ""), case.get("name", ""), root)
             problems = [child for child in case if child.tag in ("failure", "error")]
-            if any((child.get("message") or "").startswith("[XPASS(strict)]") for child in problems):
+            messages = [child.get("message") or "" for child in problems]
+            if any(m.startswith("worker '") and "crashed while running" in m for m in messages):
+                outcome = "crashed"
+            elif any(m.startswith("[XPASS(strict)]") for m in messages):
                 outcome = "xpassed"
             elif problems:
                 outcome = "failed"
@@ -82,8 +88,11 @@ def outcomes(paths, root=ROOT):
                 outcome = "skipped"
             else:
                 outcome = "passed"
-            if node not in here or rank[outcome] > rank[here[node]]:
-                here[node] = outcome
+            before = here.get(node, outcome)
+            if "failed" in (before, outcome) and {before, outcome} & {"passed", "skipped"}:
+                here[node] = "mixed"  # a failure must not hide a pass or skip of the same id
+            else:
+                here[node] = max(before, outcome, key=rank.get)
         again = sorted(set(here) & set(result))
         if again:
             raise ValueError(f"{path}: {len(again)} ids already reported by another file, e.g. {again[0]}")
@@ -99,7 +108,7 @@ def missing_modules(modules, results):
 def compare(listed, results, base=None):
     """Problems as text lines; empty means the gate passes."""
     problems = [f"NEW FAILURE: {node}" for node, outcome in sorted(results.items())
-                if outcome in ("failed", "xpassed") and node not in listed]
+                if outcome not in ("passed", "skipped") and node not in listed]
     for node in sorted(listed):
         outcome = results.get(node, "not run")
         if outcome != "failed":
