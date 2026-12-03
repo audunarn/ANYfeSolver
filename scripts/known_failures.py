@@ -1,34 +1,97 @@
-"""Gate a finished pytest run against the recorded known-failure list.
+"""Known-failure gate: a pytest plugin that records a run, and the check of that record.
 
-Usage::
+Record (``scripts`` on ``PYTHONPATH``)::
+
+    python -m pytest -p known_failures --known-failures-record=run.json ...
+
+Check::
 
     python scripts/known_failures.py --list tests/known_failures.tsv \
-        --modules modules.txt (--base-list base.tsv | --first-list) junit1.xml [...]
+        --modules modules.txt (--base-list base.tsv | --first-list) \
+        [--deselected ids.txt] run.json [...]
 
 Exit 0 only when the set of failing ids equals the listed set, 1 on a
-difference, 2 when the input cannot be trusted. A new failure fails the gate; so
-does a listed id that passed, strictly xpassed, was skipped or did not run, and
-a list that gained ids over ``--base-list``. ``--first-list`` is only for the
-commit that introduces the list. Every module in ``--modules`` must have a
-result, and no id may come from two files. Nothing is deselected, skipped or
-retried here: this only reads results.
+difference, 2 when the record cannot be trusted. A new failure fails the gate;
+so does a listed id that passed, xpassed, was skipped or did not run, and a list
+that gained ids over ``--base-list``. ``--first-list`` is only for the commit
+that introduces the list. Only a plain failure can match a listed id: a crashed
+worker, a strict XPASS, a failure combined with a skip, or a test without all
+its phases cannot. Every collected test must have been run, except ids named in
+``--deselected``, and every file in ``--modules`` must appear. Nothing is
+deselected, skipped or retried here.
 
-Matching is by test id, as the base-versus-head comparison is: a listed id that
-now fails for another reason still counts as the known failure. The checker
-cannot tell a stale JUnit file from a fresh one; use run_known_failure_inventory.py, which
-writes into a new directory and refuses an interrupted run.
+Matching is by test id: a listed id that now fails for another reason still
+counts as the known failure.
 """
 from __future__ import annotations
 
 import argparse
 import datetime
+import json
 from pathlib import Path
 import sys
-import xml.etree.ElementTree as ET
 
-ROOT = Path(__file__).resolve().parents[1]
 COLUMNS = ("test_id", "reason", "owner", "date")
+PHASES = ("setup", "call", "teardown")
 
+
+# --- pytest plugin -----------------------------------------------------------
+
+def _optional_hook(function):
+    """The xdist-only hook must not break a run without xdist."""
+    try:
+        import pytest
+    except ImportError:  # the check alone needs no pytest
+        return function
+    return pytest.hookimpl(optionalhook=True)(function)
+
+
+class Recorder:
+    """Collected ids and every outcome, gathered in the controlling process."""
+
+    def __init__(self, config, path):
+        self.config, self.path = config, path
+        self.collected, self.collect, self.reports = set(), [], []
+
+    def pytest_itemcollected(self, item):  # before any deselection
+        self.collected.add(item.nodeid)
+
+    def pytest_collectreport(self, report):
+        if report.outcome != "passed":
+            self.collect.append([report.nodeid, report.outcome])
+
+    def pytest_runtest_logreport(self, report):
+        strict = report.outcome == "failed" and str(report.longrepr).startswith("[XPASS(strict)]")
+        self.reports.append([report.nodeid, report.when, report.outcome,
+                             "Subtest" in type(report).__name__, strict])
+
+    @_optional_hook
+    def pytest_testnodedown(self, node, error):  # xdist: what one worker collected
+        output = getattr(node, "workeroutput", None) or {}
+        self.collected.update(output.get("known_failures_collected", ()))
+        self.collect.extend(output.get("known_failures_collect", ()))
+
+    def pytest_sessionfinish(self, session, exitstatus):
+        if hasattr(self.config, "workerinput"):  # an xdist worker: hand back, do not write
+            self.config.workeroutput["known_failures_collected"] = sorted(self.collected)
+            self.config.workeroutput["known_failures_collect"] = self.collect
+            return
+        Path(self.path).write_text(json.dumps(
+            {"exitstatus": int(exitstatus), "collected": sorted(self.collected),
+             "collect": self.collect, "reports": self.reports}), encoding="utf-8")
+
+
+def pytest_addoption(parser):
+    parser.addoption("--known-failures-record", default=None, help="write a run record for the gate")
+
+
+def pytest_configure(config):
+    path = config.getoption("--known-failures-record")
+    if path:
+        config.pluginmanager.register(Recorder(config, path), "known-failures-recorder")
+
+
+# --- check -------------------------------------------------------------------
 
 def load_list(path):
     """``{test_id: row}``; refuses anything incomplete or ambiguous."""
@@ -49,65 +112,60 @@ def load_list(path):
     return entries
 
 
-def node_id(classname, name, root=ROOT):
-    """Node id from a JUnit row; a module-level row (no classname) is its file path."""
-    parts = (classname or name).split(".")
-    found = [count for count in range(len(parts), 0, -1)
-             if (Path(root) / ("/".join(parts[:count]) + ".py")).is_file()]
-    if len(found) != 1:
-        raise ValueError(f"cannot map to one test file under {root}: {classname!r} {name!r}")
-    relative = "/".join(parts[:found[0]]) + ".py"
-    if not classname:
-        return relative
-    return "::".join([relative, *parts[found[0]:], name])
+def classify(reports):
+    """One outcome for ``[(when, outcome, subtest, strict_xpass), ...]`` of an id."""
+    if any(row[0] not in PHASES for row in reports):
+        return "crashed"  # xdist reports a dead worker with when="???"
+    if any(row[3] for row in reports):
+        return "xpassed"
+    own = [(when, outcome) for when, outcome, subtest, _ in reports if not subtest]
+    outcomes = dict(own)
+    if len(outcomes) != len(own):
+        return "mixed"  # one phase reported twice
+    if "setup" not in outcomes or "teardown" not in outcomes:
+        return "incomplete"
+    if outcomes["setup"] == "passed" and "call" not in outcomes:
+        return "incomplete"
+    failed = any(row[1] == "failed" for row in reports)
+    skipped = "skipped" in outcomes.values()
+    if failed:
+        return "mixed" if skipped else "failed"
+    if skipped or any(row[1] == "skipped" for row in reports):
+        return "skipped"
+    return "passed"
 
 
-def outcomes(paths, root=ROOT):
-    """Outcome per node id. Rows of one id merge; only a plain "failed" can match the list."""
-    rank = {"passed": 0, "skipped": 1, "failed": 2, "mixed": 3, "xpassed": 4, "crashed": 5}
-    dotted = [p for p in (Path(root) / "tests").rglob("*.py") if "." in p.stem]
-    if dotted:
-        raise ValueError(f"dotted test file name makes ids ambiguous: {dotted[0]}")
-    result = {}
-    for path in paths:
-        cases = list(ET.parse(path).getroot().iter("testcase"))
-        if not cases:
-            raise ValueError(f"{path}: no test cases")
-        here = {}
-        for case in cases:
-            node = node_id(case.get("classname", ""), case.get("name", ""), root)
-            problems = [child for child in case if child.tag in ("failure", "error")]
-            messages = [child.get("message") or "" for child in problems]
-            if any(m.startswith("worker '") and "crashed while running" in m for m in messages):
-                outcome = "crashed"
-            elif any(m.startswith("[XPASS(strict)]") for m in messages):
-                outcome = "xpassed"
-            elif problems:
-                outcome = "failed"
-            elif case.find("skipped") is not None:
-                outcome = "skipped"
-            else:
-                outcome = "passed"
-            before = here.get(node, outcome)
-            if "failed" in (before, outcome) and {before, outcome} & {"passed", "skipped"}:
-                here[node] = "mixed"  # a failure must not hide a pass or skip of the same id
-            else:
-                here[node] = max(before, outcome, key=rank.get)
-        again = sorted(set(here) & set(result))
-        if again:
-            raise ValueError(f"{path}: {len(again)} ids already reported by another file, e.g. {again[0]}")
-        result.update(here)
-    return result
-
-
-def missing_modules(modules, results):
-    """Expected test files with no result at all."""
-    return sorted(set(modules) - {node.split("::", 1)[0] for node in results})
+def read_record(path, deselected=()):
+    """``({id: outcome}, files seen)``; refuses an interrupted or partial run."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    try:
+        status, collected = data["exitstatus"], set(data["collected"])
+        by_id = {}
+        for node, when, outcome, subtest, strict in data["reports"]:
+            by_id.setdefault(node, []).append((when, outcome, subtest, strict))
+        results = {node: classify(rows) for node, rows in by_id.items()}
+        for node, outcome in data["collect"]:
+            if results.get(node) != "failed":
+                results[node] = outcome
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"{path}: not a run record ({error!r})") from None
+    if status not in (0, 1):
+        raise ValueError(f"{path}: pytest ended with exit status {status}")
+    if not results:
+        raise ValueError(f"{path}: no test results")
+    # Exact id, its parameters or its members: stricter than --deselect's plain prefix.
+    allowed = tuple(prefix + suffix for prefix in deselected for suffix in ("[", "::"))
+    unrun = sorted(node for node in collected - set(by_id)
+                   if node not in deselected and not node.startswith(allowed))
+    if unrun:
+        raise ValueError(f"{path}: {len(unrun)} collected tests did not run, e.g. {unrun[0]}")
+    files = {node.split("::", 1)[0] for node in collected | set(results)}
+    return results, files
 
 
 def compare(listed, results, base=None):
     """Problems as text lines; empty means the gate passes."""
-    problems = [f"NEW FAILURE: {node}" for node, outcome in sorted(results.items())
+    problems = [f"NEW {outcome.upper()}: {node}" for node, outcome in sorted(results.items())
                 if outcome not in ("passed", "skipped") and node not in listed]
     for node in sorted(listed):
         outcome = results.get(node, "not run")
@@ -124,23 +182,32 @@ def main(argv=None):
     base_group = parser.add_mutually_exclusive_group(required=True)
     base_group.add_argument("--base-list", help="the list as it is on the base branch")
     base_group.add_argument("--first-list", action="store_true", help="the base branch has no list yet")
-    parser.add_argument("--modules", required=True, help="file naming every test file that must report")
-    parser.add_argument("--root", default=str(ROOT), help="checkout that was tested")
-    parser.add_argument("junit", nargs="+")
+    parser.add_argument("--modules", required=True, help="file naming every test file that must appear")
+    parser.add_argument("--deselected", help="file of node ids allowed not to run")
+    parser.add_argument("records", nargs="+")
     options = parser.parse_args(argv)
     try:
         listed = load_list(options.known)
         base = load_list(options.base_list) if options.base_list else None
         if options.base_list and Path(options.base_list).resolve() == Path(options.known).resolve():
             raise ValueError("--base-list must be the base branch copy, not the list itself")
-        results = outcomes(options.junit, Path(options.root))
+        deselected = (Path(options.deselected).read_text(encoding="utf-8").split("\n")
+                      if options.deselected else [])
+        deselected = [line.strip() for line in deselected if line.strip()]
+        results, files = {}, set()
+        for path in options.records:
+            here, seen = read_record(path, deselected)
+            if set(here) & set(results):
+                raise ValueError(f"{path}: ids already reported by another record")
+            results.update(here)
+            files |= seen
         modules = Path(options.modules).read_text(encoding="utf-8").split()
         if not modules:
             raise ValueError("--modules names no test file")
-        absent = missing_modules(modules, results)
+        absent = sorted(set(modules) - files)
         if absent:
-            raise ValueError(f"incomplete run: {len(absent)} test files have no result, e.g. {absent[0]}")
-    except (OSError, ValueError, ET.ParseError) as error:
+            raise ValueError(f"incomplete run: {len(absent)} test files do not appear, e.g. {absent[0]}")
+    except (OSError, ValueError) as error:
         print(f"REFUSED: {error}")
         return 2
     problems = compare(listed, results, base)

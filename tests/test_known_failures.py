@@ -1,6 +1,10 @@
-"""The known-failure gate must fail closed."""
+"""The known-failure gate must fail closed, checked on real pytest runs."""
 import importlib.util
+import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -10,62 +14,142 @@ gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
 HEADER = "test_id\treason\towner\tdate\n"
-LISTED = "tests/test_known_failures.py::test_a"
+CASES = '''
+import pytest
+
+def test_pass(): pass
+def test_fail(): assert 0
+
+@pytest.fixture
+def skip_at_teardown():
+    yield
+    pytest.skip("late")
+
+def test_fail_then_skip(skip_at_teardown): assert 0
+
+@pytest.mark.xfail(strict=True)
+def test_strict_xpass(): pass
+
+def test_skip(): pytest.skip("no")
+
+def test_subtests(subtests):
+    with subtests.test("ok"):
+        pass
+    with subtests.test("bad"):
+        assert 0
+'''
+CRASH = "import os\n\ndef test_crash(): os._exit(3)\ndef test_after(): pass\n"
+CRASH_SETUP = ("import os, pytest\n\n@pytest.fixture\ndef boom(): os._exit(3)\n\n"
+               "def test_crash_setup(boom): pass\n")
 
 
-def write_list(path, *ids):
-    path.write_text(HEADER + "".join(f"{i}\tr\to\t2026-12-03\n" for i in ids), encoding="utf-8")
-    return path
+def project(tmp_path, *options, **files):
+    """Run pytest with the plugin on a small project; return the record path."""
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    for name, text in files.items():
+        (tmp_path / f"{name}.py").write_text(text, encoding="utf-8")
+    record = tmp_path / "record.json"
+    environment = dict(os.environ, PYTHONPATH=str(ROOT / "scripts"))
+    for name in ("PYTEST_ADDOPTS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD"):  # a portable CI worker sets both
+        environment.pop(name, None)
+    subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "known_failures",
+                    f"--known-failures-record={record}", f"--basetemp={tmp_path / 'bt'}", *options],
+                   cwd=tmp_path, env=environment, capture_output=True, timeout=300)
+    return record
 
 
-def write_junit(path, **cases):
-    body = {"failed": "<failure/>", "error": "<error/>", "skipped": "<skipped/>", "passed": ""}
-    path.write_text("<testsuite>" + "".join(
-        f'<testcase classname="tests.test_known_failures" name="{name}">{body[kind]}</testcase>'
-        for name, kind in cases.items()) + "</testsuite>", encoding="utf-8")
-    return path
+@pytest.mark.parametrize("options", [(), ("-n", "2")], ids=["serial", "xdist"])
+def test_real_outcomes(tmp_path, options):
+    if options:
+        pytest.importorskip("xdist")
+    record = project(tmp_path, *options, "--continue-on-collection-errors", test_cases=CASES,
+                     test_broken="import no_such_module\n",
+                     test_whole="import pytest\npytest.skip('x', allow_module_level=True)\n")
+    results, files = gate.read_record(record)
+    assert results == {
+        "test_cases.py::test_pass": "passed",
+        "test_cases.py::test_fail": "failed",
+        "test_cases.py::test_fail_then_skip": "mixed",
+        "test_cases.py::test_strict_xpass": "xpassed",
+        "test_cases.py::test_skip": "skipped",
+        "test_cases.py::test_subtests": "failed",
+        "test_broken.py": "failed",
+        "test_whole.py": "skipped",
+    }
+    assert files == {"test_cases.py", "test_broken.py", "test_whole.py"}
 
 
-MODULE = "tests/test_known_failures.py"
+@pytest.mark.parametrize("text, node", [(CRASH, "test_c.py::test_crash"),
+                                        (CRASH_SETUP, "test_c.py::test_crash_setup")])
+def test_crashed_worker_is_never_the_known_failure(tmp_path, text, node):
+    pytest.importorskip("xdist")
+    results, _ = gate.read_record(project(tmp_path, "-n", "2", test_c=text))
+    assert results[node] == "crashed"
+    assert gate.compare({node: {}}, results)
 
 
-def args(tmp_path, listed, base=None, modules=MODULE):
-    (tmp_path / "modules.txt").write_text(modules, encoding="utf-8")
-    argv = ["--list", str(write_list(tmp_path / "list.tsv", *listed)),
-            "--modules", str(tmp_path / "modules.txt")]
-    if base is None:
-        return argv + ["--first-list"]
-    return argv + ["--base-list", str(write_list(tmp_path / "base.tsv", *base))]
+@pytest.mark.parametrize("options", [("-k", "pass"), ("--deselect", "test_cases.py::test_fail"),
+                                     ("--maxfail", "1"), ("-n", "2", "-k", "pass")])
+def test_a_collected_test_that_did_not_run_is_refused(tmp_path, options):
+    if "-n" in options:
+        pytest.importorskip("xdist")
+    record = project(tmp_path, *options, test_cases=CASES)
+    with pytest.raises(ValueError):
+        gate.read_record(record)
 
 
-def run(tmp_path, listed, base=None, **cases):
-    argv = args(tmp_path, listed, base)
-    return gate.main(argv + [str(write_junit(tmp_path / "junit.xml", **cases))])
+def test_declared_deselection_is_accepted(tmp_path):
+    record = project(tmp_path, "--deselect", "test_cases.py::test_fail", test_cases=CASES)
+    results, _ = gate.read_record(record, ["test_cases.py::test_fail", "test_cases.py::test_fail_then_skip"])
+    assert "test_cases.py::test_fail" not in results
+
+
+def test_declared_deselection_is_not_a_plain_prefix(tmp_path):
+    record = project(tmp_path, "--deselect", "test_cases.py::test_fail", test_cases=CASES)
+    with pytest.raises(ValueError):  # test_fail_then_skip was dropped too
+        gate.read_record(record, ["test_cases.py::test_fail"])
+
+
+def write(path, text):
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def listing(path, *ids):
+    return write(path, HEADER + "".join(f"{i}\tr\to\t2026-12-03\n" for i in ids))
+
+
+def record(path, status=1, **outcomes):
+    nodes = {f"t.py::{name}": outcome for name, outcome in outcomes.items()}
+    reports = [[node, when, outcome if when == "call" else "passed", False, False]
+               for node, outcome in nodes.items() for when in gate.PHASES]
+    return write(path, json.dumps({"exitstatus": status, "collected": sorted(nodes),
+                                   "collect": [], "reports": reports}))
+
+
+def run(tmp_path, listed, base=None, modules="t.py", records=None, **outcomes):
+    argv = ["--list", listing(tmp_path / "list.tsv", *listed), "--modules", write(tmp_path / "m.txt", modules)]
+    argv += ["--first-list"] if base is None else ["--base-list", listing(tmp_path / "base.tsv", *base)]
+    return gate.main(argv + (records or [record(tmp_path / "r.json", **outcomes)]))
+
+
+A = "t.py::test_a"
 
 
 def test_exact_match_passes(tmp_path):
-    assert run(tmp_path, [LISTED], base=[LISTED], test_a="failed", test_b="passed") == 0
-    assert run(tmp_path, [LISTED], test_a="error") == 0
+    assert run(tmp_path, [A], base=[A], test_a="failed", test_b="passed") == 0
 
 
-@pytest.mark.parametrize("cases", [
-    {"test_a": "failed", "test_b": "failed"},
-    {"test_a": "failed", "test_b": "error"},
-    {"test_a": "passed"},
-    {"test_a": "skipped"},
-    {"test_b": "passed"},
+@pytest.mark.parametrize("outcomes", [
+    {"test_a": "failed", "test_b": "failed"}, {"test_a": "passed"}, {"test_a": "skipped"}, {"test_b": "passed"},
 ])
-def test_new_failure_or_stale_entry_fails(tmp_path, cases):
-    assert run(tmp_path, [LISTED], **cases) == 1
+def test_new_failure_or_stale_entry_fails(tmp_path, outcomes):
+    assert run(tmp_path, [A], **outcomes) == 1
 
 
 def test_list_may_only_shrink(tmp_path):
-    assert run(tmp_path, [LISTED], base=[], test_a="failed") == 1
-    assert run(tmp_path, [], base=[LISTED], test_a="passed") == 0
-
-
-def test_collection_error_has_the_file_as_id():
-    assert gate.node_id("", "tests.test_known_failures") == MODULE
+    assert run(tmp_path, [A], base=[], test_a="failed") == 1
+    assert run(tmp_path, [], base=[A], test_a="passed") == 0
 
 
 @pytest.mark.parametrize("text", [
@@ -73,78 +157,25 @@ def test_collection_error_has_the_file_as_id():
     HEADER + "a\tr\to\t2026-12-03\na\tr\to\t2026-12-03\n",
 ])
 def test_bad_list_is_refused(tmp_path, text):
-    path = tmp_path / "bad.tsv"
-    path.write_text(text, encoding="utf-8")
-    junit = write_junit(tmp_path / "junit.xml", test_a="passed")
-    argv = args(tmp_path, [])
-    argv[1] = str(path)
-    assert gate.main(argv + [str(junit)]) == 2
+    argv = ["--list", write(tmp_path / "bad.tsv", text), "--modules", write(tmp_path / "m.txt", "t.py"),
+            "--first-list", record(tmp_path / "r.json", test_a="passed")]
+    assert gate.main(argv) == 2
 
 
-@pytest.mark.parametrize("text", ["<testsuite></testsuite>", "<testsuite><testc"])
-def test_empty_or_truncated_results_are_refused(tmp_path, text):
-    junit = tmp_path / "junit.xml"
-    junit.write_text(text, encoding="utf-8")
-    assert gate.main(args(tmp_path, []) + [str(junit)]) == 2
-
-
-def test_a_module_without_results_is_refused(tmp_path):
-    junit = write_junit(tmp_path / "junit.xml", test_a="passed")
-    argv = args(tmp_path, [], modules=MODULE + "\ntests/test_other.py\n")
-    assert gate.main(argv + [str(junit)]) == 2
-
-
-def test_overlapping_files_are_refused(tmp_path):
-    old = write_junit(tmp_path / "old.xml", test_a="failed")
-    new = write_junit(tmp_path / "new.xml", test_a="passed")
-    assert gate.main(args(tmp_path, [LISTED]) + [str(old), str(new)]) == 2
-    assert gate.main(args(tmp_path, [LISTED]) + [str(old), str(old)]) == 2
-
-
-def test_strict_xpass_is_never_the_known_failure(tmp_path):
-    junit = tmp_path / "junit.xml"
-    junit.write_text('<testsuite><testcase classname="tests.test_known_failures" name="test_a">'
-                     '<failure message="[XPASS(strict)] now works"/></testcase></testsuite>',
-                     encoding="utf-8")
-    assert gate.main(args(tmp_path, [LISTED]) + [str(junit)]) == 1
-    assert gate.main(args(tmp_path, []) + [str(junit)]) == 1
-
-
-@pytest.mark.parametrize("rows", [
-    ['<failure message="worker &apos;gw1&apos; crashed while running x"/>'],
-    ["<failure/>", ""],
-    ["", "<error/>"],
-    ["<skipped/>", "<failure/>"],
-])
-def test_crash_or_mixed_rows_are_never_the_known_failure(tmp_path, rows):
-    junit = tmp_path / "junit.xml"
-    junit.write_text("<testsuite>" + "".join(
-        f'<testcase classname="tests.test_known_failures" name="test_a">{row}</testcase>' for row in rows)
-        + "</testsuite>", encoding="utf-8")
-    assert gate.main(args(tmp_path, [LISTED]) + [str(junit)]) == 1
-    assert gate.main(args(tmp_path, []) + [str(junit)]) == 1
-
-
-def test_dotted_test_file_name_is_refused(tmp_path):
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "test_a.extra.py").write_text("", encoding="utf-8")
-    with pytest.raises(ValueError):
-        gate.outcomes([], tmp_path)
+def test_untrustworthy_input_is_refused(tmp_path):
+    good = record(tmp_path / "good.json", test_a="passed")
+    assert run(tmp_path, [], records=[write(tmp_path / "cut.json", '{"exitstatus": 1')]) == 2
+    assert run(tmp_path, [], records=[write(tmp_path / "empty.json", "{}")]) == 2
+    assert run(tmp_path, [], records=[record(tmp_path / "int.json", status=2, test_a="passed")]) == 2
+    assert run(tmp_path, [], records=[good, good]) == 2
+    assert run(tmp_path, [], modules="t.py\nother.py", records=[good]) == 2
 
 
 def test_base_list_must_be_a_different_file(tmp_path):
-    argv = args(tmp_path, [LISTED], base=[LISTED])
-    argv[-1] = argv[1]
-    junit = write_junit(tmp_path / "junit.xml", test_a="failed")
-    assert gate.main(argv + [str(junit)]) == 2
-
-
-def test_ambiguous_module_path_is_refused(tmp_path):
-    (tmp_path / "a").mkdir()
-    (tmp_path / "a.py").write_text("", encoding="utf-8")
-    (tmp_path / "a" / "B.py").write_text("", encoding="utf-8")
-    with pytest.raises(ValueError):
-        gate.node_id("a.B", "test_x", tmp_path)
+    path = listing(tmp_path / "list.tsv", A)
+    argv = ["--list", path, "--modules", write(tmp_path / "m.txt", "t.py"), "--base-list", path,
+            record(tmp_path / "r.json", test_a="failed")]
+    assert gate.main(argv) == 2
 
 
 def test_recorded_list_is_well_formed():
