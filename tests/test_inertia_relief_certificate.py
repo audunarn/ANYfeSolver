@@ -749,3 +749,76 @@ def test_rf_six_dof_shortcut_checks_finite_inputs():
     K = sparse.csr_matrix(np.full((6, 6), np.nan))
     assert certify(K, np.eye(6), np.ones(6), None)["status"] != "resolved"
     assert certify(sparse.csr_matrix((6, 6)), np.eye(6), -np.ones(6), None)["status"] != "resolved"
+
+
+# --- class rule (Codex verification of 8567346f0): stage 2 only upgrades ----------
+
+def _stage1_main(K, R, scale):
+    return ir._lanczos_mechanism_check(K.copy(), R, scale, None, float("inf"))
+
+
+def test_rc_allowance_refusal_before_the_count_falls_back_to_mains_classifier(monkeypatch):
+    """Medium 1: cancelling duplicates exceed the allowance cap before any PARDISO step."""
+    _stage2_only(monkeypatch)
+    data = np.r_[[0.]*6, 2.**30, 1., -2.**30, 1.]
+    K = sparse.csr_matrix((data, np.r_[np.arange(6), 6, 6, 6, 7], np.r_[np.arange(7), 9, 10]), shape=(8, 8))
+    R, scale = np.eye(8, 6), np.ones(8)
+    assert "allowance" in certify(K, R, scale, None)["error"]
+    mechanism = ir._mechanism_check(K, R, scale, None)
+    assert mechanism["decided_by"] == "stage1_lanczos", mechanism
+    assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
+
+
+def test_rc_overflowing_formation_bound_falls_back_to_mains_classifier(monkeypatch):
+    """Medium 3: an in-range norm with a large split duplicate overflows delta_A."""
+    _stage2_only(monkeypatch)
+    data = np.r_[[0.]*6, 5e149, 5e149, 1e150]
+    K = sparse.csr_matrix((data, np.r_[np.arange(6), 6, 6, 7], np.r_[np.arange(7), 8, 9]), shape=(8, 8))
+    R, scale = np.eye(8, 6), np.ones(8)
+    assert certify(K, R, scale, None)["status"] == "unresolved"
+    mechanism = ir._mechanism_check(K, R, scale, None)
+    assert mechanism["decided_by"] == "stage1_lanczos", mechanism
+    assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
+
+
+def test_rc_release_failure_after_a_count_falls_back_to_mains_classifier(monkeypatch):
+    """Medium 4: a recorded release error is not a clean stage-2 verdict."""
+    if not linalg._HAS_PYPARDISO:
+        pytest.skip("PyPardiso is not installed")
+    _stage2_only(monkeypatch)
+    monkeypatch.setattr(linalg._MklSolverOwner, "release", lambda self: (True, OSError("injected release")))
+    K = sparse.diags([0.]*6+[1., 1.], format="csr")
+    mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    assert mechanism["decided_by"] == "stage1_lanczos", mechanism
+    assert "injected release" in mechanism["stage2_unavailable"]
+    assert mechanism["status"] == "resolved"
+
+
+def test_rc_missing_wrapper_leaves_no_mkl_effect_on_handover(monkeypatch):
+    """Medium 2: the wrapper import precedes the MKL environment and layer setter."""
+    import os
+    if not linalg._HAS_PYPARDISO:
+        pytest.skip("PyPardiso is not installed")
+    _stage2_only(monkeypatch)
+    monkeypatch.setitem(sys.modules, "pypardiso", None)  # import raises ImportError
+    monkeypatch.setattr(linalg, "_PYPARDISO_SOLVER_CLASS", None)
+    monkeypatch.setattr(linalg, "_MKL_RT_ENV_READY", False)
+    monkeypatch.delenv("PYPARDISO_MKL_RT", raising=False)
+    calls = []
+    monkeypatch.setattr(ir, "_mkl_interface_layer", lambda *a: calls.append(1) or 0)
+    K = sparse.diags([0.]*6+[1., 1.], format="csr")
+    mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    assert mechanism["decided_by"] == "stage1_lanczos", mechanism
+    assert not calls and "PYPARDISO_MKL_RT" not in os.environ
+
+
+def test_rc_d1_and_d2_refusals_stand(monkeypatch):
+    _stage2_only(monkeypatch)
+    K, R, scale = _spring_mechanism(1e-300)
+    assert certify(K, R, scale, None)["refusal"] == "D2_magnitude_range"
+    if linalg._HAS_PYPARDISO:  # without PARDISO main's classifier decides (no stage 2)
+        assert ir._mechanism_check(K, R, scale, None)["refusal"] == "D2_magnitude_range"
+        K = sparse.diags([0.]*6+[1.5e-12, 1.], format="csr")
+        mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+        assert mechanism["decided_by"] == "stage2_certificate"
+        assert mechanism["refusal"] == "D1_refused_band" and mechanism["status"] == "unresolved"

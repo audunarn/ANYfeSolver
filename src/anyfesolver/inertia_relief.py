@@ -299,6 +299,8 @@ _GATE_MARGIN = 2.**-40
 # is available but its factor is perturbed or rejected.
 _DENSE_INERTIA_LIMIT = 4000
 _MECHANISM_METHOD = "bordered_inertia_count_at_gate"
+# The only stage-2 refusals that stand (owner D1, D2); see _mechanism_check.
+_STAGE2_REFUSALS = ("D1_refused_band", "D2_magnitude_range")
 
 
 def _q(value: float) -> Fraction:
@@ -452,6 +454,12 @@ class _PardisoLDLT:
         from .threading_policy import current_solver_threads, native_thread_scope
         if (B != B.T).nnz:
             raise _InertiaUnavailable("matrix is not exactly symmetric")
+        # Import the wrapper before any MKL environment or interface-layer
+        # step: a missing or broken wrapper then leaves no process-wide effect
+        # (importing pypardiso loads no MKL library).
+        import importlib
+        if linalg._HAS_PYPARDISO:  # otherwise _pardiso_available reports it
+            importlib.import_module("pypardiso")
         available, reason = _pardiso_available(query_layer=True)
         if not available:
             raise _InertiaUnavailable(reason)
@@ -775,13 +783,13 @@ def _formed_scaled_stiffness(K: sparse.csr_matrix, scale: np.ndarray,
     raw = _infinity_norm(P)
     low, high = _STAGE2_MAGNITUDE_RANGE
     if not (np.all(np.isfinite(P.data)) and low <= raw <= high):
-        return None, {"scaled_stiffness_norm": raw,
+        return None, {"scaled_stiffness_norm": raw, "refusal": "D2_magnitude_range",
                       "error": f"Stiffness magnitude out of certified range: ||D K D||_inf = {raw:.3e} "
                                f"is outside [{low:.0e}, {high:.0e}]"}
     S = P if not (P != P.T).nnz else sparse.csr_matrix(P*.5 + P.T*.5)
     norm = _infinity_norm(S)
     if not low <= norm <= high:
-        return None, {"scaled_stiffness_norm": norm,
+        return None, {"scaled_stiffness_norm": norm, "refusal": "D2_magnitude_range",
                       "error": f"Stiffness magnitude out of certified range: symmetric part norm {norm:.3e}"}
     A = sparse.csr_matrix(S, copy=True)
     A.data = A.data/norm
@@ -987,7 +995,7 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
     if below < 0:
         return refuse(f"Inertia count {inertia['negative']} is below the six rigid border pivots")
     if below != 0:
-        return refuse(f"Inertia count: the factored bordered matrix has {below} more negative pivot(s) "
+        return refuse(refusal="D1_refused_band", error=f"Inertia count: the factored bordered matrix has {below} more negative pivot(s) "
                       f"than the six rigid ones at the shift {shift:.3e}; the smallest elastic "
                       f"eigenvalue is not proven above the gate {_ELASTIC_MARGIN:.0e} (it may lie in "
                       f"the refused band ({_ELASTIC_MARGIN:.0e}, {shift:.3e}] or lower, within the allowances)")
@@ -1096,8 +1104,10 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
     Any stage-1 verdict (pass or refusal) stands; only an exhausted budget
     reaches stage 2. Without a usable PARDISO (not installed, or a non-LP64
     MKL interface) stage 2 is unavailable and stage 1 runs without a budget,
-    exactly as on main; the same happens when stage 2 cannot count
-    (``inertia_count_unavailable``). ``decided_by`` names the deciding stage.
+    exactly as on main; the same happens whenever stage 2 does not decide:
+    only ``resolved`` and the D1/D2 refusals (``refusal``) from a clean stage
+    2 stand (a recorded PARDISO release failure is not clean). ``decided_by``
+    names the deciding stage.
     The caller's K is never modified: stage 1's abs(K) coalesces duplicate
     entries in place (main 4f15493 does the same), so a noncanonical K is
     copied for stage 1 (main's coalesced values, in a private copy) and
@@ -1117,11 +1127,18 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
         return {**first, "decided_by": "stage1_lanczos"}
     second = _certified_mechanism_check(preserved, R, scale, token)
     del preserved
-    if second.get("inertia_count_unavailable") or second.get("pardiso_unavailable"):
-        third = _lanczos_mechanism_check(K, R, scale, token, float("inf"))
-        return {**third, "decided_by": "stage1_lanczos", "stage1_application_budget": budget,
-                "stage2_unavailable": second.get("error") or "; ".join(second.get("inertia_backend_failures", []))}
-    return {**second, "decided_by": "stage2_certificate", "stage1_application_budget": budget}
+    # Stage 2 only ever upgrades to "resolved"; its only own refusals are the
+    # owner's D1 (refused band) and D2 (magnitude range). Every other outcome
+    # (an allowance, overflow or count it could not settle, an unavailable or
+    # unreleased PARDISO) is technical: main's classifier decides, unbudgeted.
+    clean = not (second.get("pardiso_unavailable") or second.get("inertia_release_error"))
+    if clean and (second["status"] == "resolved" or second.get("refusal") in _STAGE2_REFUSALS):
+        return {**second, "decided_by": "stage2_certificate", "stage1_application_budget": budget}
+    third = _lanczos_mechanism_check(K, R, scale, token, float("inf"))
+    reason = (second.get("error") or second.get("inertia_release_error")
+              or "; ".join(second.get("inertia_backend_failures", [])) or f"stage 2 status {second['status']}")
+    return {**third, "decided_by": "stage1_lanczos", "stage1_application_budget": budget,
+            "stage2_unavailable": reason}
 
 
 @dataclass

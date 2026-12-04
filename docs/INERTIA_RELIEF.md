@@ -108,11 +108,18 @@ GNU,LP64, which fixes it when still open and otherwise returns the fixed layer)
 only immediately before stage 2's first PARDISO call, which would fix the same
 layer; a case decided by stage 1 has no MKL side effect. Without a usable PARDISO
 stage 1 runs **without a budget**, exactly main's classifier (`decided_by`
-`stage1_lanczos`, reason in `stage2_unavailable`). The same happens when stage 2
-cannot count (PARDISO perturbed pivots or factor bound over its limit, and no dense
-count) and whenever PARDISO failed for a non-numerical reason (an ILP64 layer read
-back, a missing or broken wrapper, a failed release: `pardiso_unavailable`), even if
-a dense count was obtained. The caller's `K` is never modified: stage 1's `abs(K)`
+`stage1_lanczos`, reason in `stage2_unavailable`). One rule covers stage 2's other
+outcomes: stage 2 only ever upgrades to `resolved`; its only refusals that stand are
+owner D1 (`refusal` `D1_refused_band`: a successful count with more than six
+negative pivots) and D2 (`refusal` `D2_magnitude_range`). Every other outcome is
+technical and main's classifier decides without a budget: allowances over the cap
+or not finite (e.g. an overflowing formation bound), no count (PARDISO perturbed
+pivots or factor bound over its limit, and no dense count), a factor allowance that
+does not fit, a PARDISO failure for a non-numerical reason (an ILP64 layer read
+back, a missing or broken wrapper: `pardiso_unavailable`, even if a dense count was
+obtained) and a PARDISO release failure after a count (`inertia_release_error`).
+The wrapper is imported before any MKL environment or interface-layer step, so a
+missing or broken wrapper leaves no process-wide MKL effect. The caller's `K` is never modified: stage 1's `abs(K)`
 coalesces duplicate CSR entries in place (main 4f15493 does the same), so a
 noncanonical `K` is copied for stage 1 and, separately, for stage 2. Main's stage 1 is not
 bit-reproducible run to run (its operator-application count varies), so "as on
@@ -167,7 +174,8 @@ Procedure:
 4. One LDL^T count of `B = [[A - t I, V], [V.T, 0]]`: PARDISO Bunch-Kaufman with
    explicit settings and no perturbed pivot; otherwise a dense LAPACK LDL^T up to
    order 4000 with a proved factor bound (Lemma F); otherwise "Inertia count
-   unavailable" (`inertia_count_unavailable`, then stage 1 without budget). Each
+   unavailable" (`inertia_count_unavailable`; the dispatcher then runs stage 1
+   without budget, as for every stage-2 outcome other than `resolved`, D1, D2). Each
    backend's factor-error bound must be at most
    `factor_error_limit = allowance/kappa - (u (alpha + t) + eta)`. A pending
    cancellation is observed before each backend.
