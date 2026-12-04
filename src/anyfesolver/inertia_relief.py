@@ -296,8 +296,8 @@ _CERTIFICATE_ALLOWANCE_CAP = 1.0e-12
 # lower bound stays above the gate after rounding it down to a float.
 _GATE_MARGIN = 2.**-40
 _MECHANISM_METHOD = "bordered_inertia_count_at_gate"
-# The only stage-2 refusals that stand (owner D1, D2); see _mechanism_check.
-_STAGE2_REFUSALS = ("D1_refused_band", "D2_magnitude_range")
+# The only stage-2 refusals that stand (owner D1, D2, duplicates); see _mechanism_check.
+_STAGE2_REFUSALS = ("D1_refused_band", "D2_magnitude_range", "duplicate_cancellation")
 
 
 def _q(value: float) -> Fraction:
@@ -411,10 +411,10 @@ def _mkl_interface_layer(requested: int = 0) -> Optional[int]:
     return int(function(int(requested)))
 
 
-def _pardiso_available(query_layer: bool = False) -> tuple[bool, str]:
-    """Whether PyPardiso can be used. Without ``query_layer`` the check has no
-    side effect (installation and environment only); with it, the MKL layer in
-    effect is read back (see _mkl_interface_layer), right before PARDISO runs."""
+def _pardiso_available() -> tuple[bool, str]:
+    """Whether PyPardiso can be used: installed, not ILP64 by environment and
+    the MKL layer in effect LP64 (read back by _mkl_interface_layer). Called
+    only after stage 1 handed over."""
     import os
     from . import linalg as solver_linalg
     if not solver_linalg._HAS_PYPARDISO:
@@ -423,8 +423,6 @@ def _pardiso_available(query_layer: bool = False) -> tuple[bool, str]:
     if "ILP64" in setting:
         # PyPardiso passes 32-bit integers; an ILP64 mkl_rt would misread them.
         return False, "MKL_INTERFACE_LAYER selects ILP64; PyPardiso uses 32-bit integers"
-    if not query_layer:
-        return True, ""
     try:
         layer = _mkl_interface_layer(2 if "GNU" in setting else 0)
     except Exception as exc:  # unverifiable interface: fail closed
@@ -451,8 +449,7 @@ class _PardisoLDLT:
         from .threading_policy import current_solver_threads, native_thread_scope
         if (B != B.T).nnz:
             raise _InertiaUnavailable("matrix is not exactly symmetric")
-        # The wrapper was checked by _stage2_ineligibility before stage 1.
-        available, reason = _pardiso_available(query_layer=True)
+        available, reason = _pardiso_available()
         if not available:
             raise _InertiaUnavailable(reason)
         self._linalg, self._scope, self._threads = linalg, native_thread_scope, current_solver_threads()
@@ -609,28 +606,30 @@ def _is_canonical_csr(K: Any) -> bool:
 
 
 def _stage2_ineligibility(K: Any) -> Optional[str]:
-    """Why stage 2 cannot run (None when it can), decided before stage 1.
-
-    Stage 2 needs a canonical, finite CSR stiffness and a usable PyPardiso:
-    installed, not ILP64 by environment, importable and providing
-    PyPardisoSolver. The check writes no environment variable and calls no
-    MKL function (importing pypardiso may load mkl_rt, which fixes nothing);
-    the MKL interface layer is read only right before PARDISO runs.
-    """
-    import importlib
+    """Why stage 2 cannot certify K (None when it can): it needs a canonical,
+    finite CSR stiffness (stage 2 never sums duplicates)."""
     if not _is_canonical_csr(K):
         return "stiffness is not a canonical CSR matrix (sorted, without duplicate entries)"
     if not np.all(np.isfinite(K.data)):
         return "stiffness is not finite"
+    return None
+
+
+# Inertia (1, 1); stage 2 runs only when PARDISO counts it exactly.
+_PARDISO_REFERENCE = ((2., 1.), (1., -2.))
+
+
+def _pardiso_unusable() -> Optional[str]:
+    """Why PARDISO cannot be used (None when it can), decided at handover by
+    one count of a 2-by-2 reference: wrapper, MKL layer, factorization and
+    release must all work before any stage-2 verdict (D1, D2, duplicate
+    refusal) can stand. An exception propagates (the caller falls back)."""
     available, reason = _pardiso_available()
     if not available:
         return reason
-    try:
-        module = importlib.import_module("pypardiso")
-    except Exception as exc:
-        return f"pypardiso is not importable: {type(exc).__name__}: {exc}"
-    if not callable(getattr(module, "PyPardisoSolver", None)):
-        return "pypardiso provides no PyPardisoSolver"
+    count = _pardiso_inertia(sparse.csr_matrix(np.array(_PARDISO_REFERENCE)))
+    if (count["positive"], count["negative"]) != (1, 1):
+        return f"PARDISO counts the reference as ({count['positive']}, {count['negative']}), not (1, 1)"
     return None
 
 
@@ -768,38 +767,11 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
 
     if R.shape != (n, 6) or scale.shape != (n,):
         return refuse("Rigid columns or scales do not match the stiffness")
-    if n == 6:
-        # The elastic complement is {0}: resolved iff the rigid columns are
-        # proven to span the whole space (finite inputs only).
-        if not (np.all(np.isfinite(sparse.csr_matrix(K).data)) and np.all(np.isfinite(scale))
-                and np.all(scale > 0.) and np.all(np.isfinite(R))):
-            return refuse("Nonfinite stiffness, rigid columns or nonpositive length scale")
-        V, rigid = _rigid_border(R, scale)
-        common.update({key: value for key, value in rigid.items() if key != "error"})
-        if V is None:
-            return refuse(rigid["error"])
-        return {"status": "resolved", **common}
+    if n <= 6:  # stage 1 settles n == 6 before any handover
+        return refuse("No elastic complement")
     if not _is_canonical_csr(K):  # never sum duplicates here (see _stage2_ineligibility)
         return refuse("Stiffness is not a canonical CSR matrix")
-    modes = R / scale[:, None]
-    modes /= np.linalg.norm(modes, axis=0)
-    U, _ = np.linalg.qr(modes, mode="reduced")
-    rows = np.asarray(abs(K).sum(axis=1)).ravel()
-    empty = np.flatnonzero(rows == 0.)
-    if empty.size:
-        # An MPC can make a single independent coordinate an entire rigid
-        # translation. A zero row is an extra mechanism only outside span(U).
-        # More than six independent zero rows cannot fit a rank-six space.
-        extra = empty.tolist() if empty.size > 6 else []
-        if empty.size <= 6:
-            for index in empty:
-                residual = -U @ U[index, :]
-                residual[index] += 1.
-                if np.linalg.norm(residual) > _ERROR_LIMIT:
-                    extra.append(int(index))
-        if extra:
-            return {"status": "mechanism", "zero_stiffness_reduced_dofs": extra}
-
+    # Zero rows outside the rigid span are reported by stage 1 before any handover.
     cancellation_safe_point(token, "inertia_relief.mechanism_factorization")
     A, formed = _formed_scaled_stiffness(K, scale)
     if A is None:
@@ -976,89 +948,82 @@ def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndar
 def _duplicate_cancellation(K: sparse.spmatrix, scale: np.ndarray) -> Optional[str]:
     """Reason to refuse a noncanonical K whose duplicate summation is not trustworthy.
 
-    Compares the floating sums (scipy ``sum_duplicates`` on a copy, the values
-    stage 1 classifies) with the exactly rounded sums. Refused when the
-    scaled summation error exceeds the gate relative to the scaled norm of the
-    exact matrix, ``max row or column sum of D |float - exact| D > 1e-12 N``,
-    and (fail closed) whenever that comparison cannot be established in
-    floating point: a floating or exact sum that overflows, a nonfinite
-    scaled norm, or a nonzero error that underflows in the scaled norm.
+    Compares the floating sums (``sum_duplicates`` of K's own format on a
+    copy: the values main's classifier uses) with the exact sums of the
+    stored entries (read without summation, whatever the format). Refused
+    when the exact scaled summation error exceeds the gate relative to a
+    certified lower bound of the scaled norm of the exactly summed matrix,
+    ``max row or column sum of D |float - exact| D > 1e-12 N``, and (fail
+    closed) when an exact sum or that norm is not finite in floating point.
     Without overflow two duplicates are one rounding and cannot reach the
     gate, so only entries stored three or more times are summed exactly.
     Never modifies K.
     """
     scale = np.asarray(scale, dtype=float)
     n = K.shape[0]
-    if _is_canonical_csr(K):
+    if not sparse.issparse(K) or _is_canonical_csr(K):
         return None
-    K = sparse.csr_matrix(K)
+    raw = K.tocoo(copy=True)  # stored entries, duplicates kept
     if scale.shape != (n,) or not (
-            np.all(np.isfinite(K.data)) and np.all(np.isfinite(scale)) and np.all(scale > 0.)):
-        return None  # other inputs keep their existing handling
+            np.all(np.isfinite(raw.data)) and np.all(np.isfinite(scale)) and np.all(scale > 0.)):
+        return None  # other inputs keep main's handling
     unestablished = ("Noncanonical stiffness: the exact sum of duplicate entries cannot be compared with "
                      "floating summation ({}); pass a matrix with summed duplicates")
-    rows = np.repeat(np.arange(n), np.diff(K.indptr))
-    columns = np.asarray(K.indices)[:rows.size]
-    order = np.lexsort((columns, rows))
-    rows, columns, data = rows[order], columns[order], np.asarray(K.data, dtype=float)[:order.size][order]
+    order = np.lexsort((raw.col, raw.row))
+    rows, columns, data = raw.row[order], raw.col[order], np.asarray(raw.data, dtype=float)[order]
     starts = np.flatnonzero(np.r_[True, (rows[1:] != rows[:-1]) | (columns[1:] != columns[:-1])])
     ends = np.r_[starts[1:], rows.size]
     summed = K.copy()
     with np.errstate(over="ignore", invalid="ignore"):
         summed.sum_duplicates()
-    # Both orderings are by (row, column), one entry per group.
-    values = np.asarray(summed.data, dtype=float)
+    summed = summed.tocoo()
+    key = np.lexsort((summed.col, summed.row))
+    values = np.asarray(summed.data, dtype=float)[key]
+    if values.size != starts.size or not (np.array_equal(summed.row[key], rows[starts])
+                                          and np.array_equal(summed.col[key], columns[starts])):
+        return unestablished.format("floating summation does not keep one entry per position")
     if not np.all(np.isfinite(values)):
         return unestablished.format("floating summation overflows")
-    repeated = np.flatnonzero(ends-starts > 2)
-    if not repeated.size:
-        return None
-    error = np.zeros(values.size)
-    for group in repeated:
-        terms = data[starts[group]:ends[group]].tolist()
-        terms.append(-float(values[group]))
-        try:
-            error[group] = -math.fsum(terms)  # float sum minus exact sum
-        except (OverflowError, ValueError):
-            return unestablished.format("the exact sum overflows")
-    if not np.any(error):
+    exact_values, errors = values.copy(), {}
+    for group in np.flatnonzero(ends-starts > 2):
+        exact = sum((Fraction(t) for t in data[starts[group]:ends[group]].tolist()), Fraction(0))
+        if exact != Fraction(float(values[group])):
+            errors[int(group)] = abs(Fraction(float(values[group])) - exact)
+            try:
+                exact_values[group] = float(exact)
+            except OverflowError:
+                return unestablished.format("the exact sum overflows")
+    if not errors:
         return None
     r, c = rows[starts], columns[starts]
+    by_row: dict[int, Fraction] = {}
+    by_column: dict[int, Fraction] = {}
+    for group, error in errors.items():
+        scaled = _q(scale[r[group]])*error*_q(scale[c[group]])
+        by_row[r[group]] = by_row.get(r[group], Fraction(0)) + scaled
+        by_column[c[group]] = by_column.get(c[group], Fraction(0)) + scaled
+    discrepancy = max(max(by_row.values()), max(by_column.values()))
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        def largest_sum(entries: np.ndarray) -> float:
-            scaled = np.abs((scale[r]*entries)*scale[c])
-            return float(max(np.max(np.bincount(r, scaled, n)), np.max(np.bincount(c, scaled, n))))
-        discrepancy = largest_sum(error)
-        norm = largest_sum(values-error)
-    if not (np.isfinite(discrepancy) and np.isfinite(norm) and discrepancy > 0.):
-        return unestablished.format(f"scaled discrepancy {discrepancy:.3e}, scaled norm {norm:.3e}")
-    if discrepancy <= _ELASTIC_MARGIN*norm:
+        scaled = np.abs((scale[r]*exact_values)*scale[c])
+        norm = float(max(np.max(np.bincount(r, scaled, n)), np.max(np.bincount(c, scaled, n))))
+    if not np.isfinite(norm):
+        return unestablished.format(f"scaled norm {norm:.3e}")
+    # Each scaled term: three roundings (exact sum, two products) plus the row sum.
+    terms = int(max(np.max(np.bincount(r, minlength=n)), np.max(np.bincount(c, minlength=n))))
+    lower = _lower(norm, terms+3, roundings=3*rows.size+terms)
+    if discrepancy <= _q(_ELASTIC_MARGIN)*_q(lower):
         return None
     return (f"Noncanonical stiffness: duplicate entries cancel so that floating summation differs from the "
-            f"exact sum by {discrepancy:.3e} in the scaled norm (exact norm {norm:.3e}, gate "
+            f"exact sum by {float(discrepancy):.3e} in the scaled norm (exact norm {norm:.3e}, gate "
             f"{_ELASTIC_MARGIN:.0e} relative); pass a matrix with summed duplicates")
 
 
-def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
-                     token: Any) -> dict[str, Any]:
-    """Two stages: main's classifier under a budget, then the certificate.
-
-    1. Admission, on every route: a noncanonical K whose duplicate summation
-       is materially wrong, or cannot be compared exactly, is refused
-       (``refusal`` ``duplicate_cancellation``, ``decided_by``
-       ``input_admission``); main reports such a mechanism as resolved.
-    2. Eligibility (``_stage2_ineligibility``), before stage 1: a canonical,
-       finite CSR K and a usable PyPardiso. Otherwise stage 1 runs without a
-       budget, exactly as on main (``stage2_unavailable`` gives the reason).
-    3. Stage 1 under the budget; any verdict within it stands.
-    4. Stage 2. Only ``resolved`` and the owner's D1/D2 refusals stand, and
-       only from a run that raised nothing; every other outcome (an
-       exception, a PARDISO or release failure, an allowance or count it could
-       not settle) hands the decision to main's classifier, unbudgeted.
-    ``decided_by`` names the deciding stage. The caller's K is never modified:
-    stage 1's abs(K) coalesces a noncanonical K in place (main 4f15493 does
-    too), so stage 1 gets a private copy of it.
-    """
+def _stage2(K: Any, R: np.ndarray, scale: np.ndarray, token: Any) -> dict[str, Any]:
+    """Everything after the handover, in order: PARDISO usability, admission
+    of duplicate entries, eligibility, the certificate."""
+    unusable = _pardiso_unusable()
+    if unusable is not None:
+        return {"status": "unresolved", "error": unusable}
     cancellation = _duplicate_cancellation(K, scale)
     if cancellation is not None:
         return {"status": "unresolved", "refusal": "duplicate_cancellation", "error": cancellation,
@@ -1066,23 +1031,44 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                 "operator_applications": 0, "decided_by": "input_admission"}
     ineligible = _stage2_ineligibility(K)
     if ineligible is not None:
-        private = K if _is_canonical_csr(K) else K.copy()
-        first = _lanczos_mechanism_check(private, R, scale, token, float("inf"))
-        return {**first, "decided_by": "stage1_lanczos", "stage2_unavailable": ineligible}
+        return {"status": "unresolved", "error": ineligible}
+    return _certified_mechanism_check(K, R, scale, token)
+
+
+def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
+                     token: Any) -> dict[str, Any]:
+    """Two stages: main's classifier under a budget, then the certificate.
+
+    1. Stage 1 (main's classifier) under the operator-application budget,
+       before anything else: a verdict within it is main's, with no import,
+       environment write or warning added. scipy's abs(K) coalesces a K
+       without its canonical flag in place (main 4f15493 does too); such a K
+       is copied for stage 1, so the caller's arrays stay as passed.
+    2. After the handover (``_stage2``): PARDISO must count a reference
+       exactly; then a noncanonical K whose duplicate summation is materially
+       wrong is refused (``duplicate_cancellation``), a canonical finite CSR
+       K gets the certificate. Only ``resolved``, the D1/D2 refusals and the
+       duplicate refusal stand, and only from a run that raised nothing.
+    3. Every other outcome (PARDISO unavailable or unusable, an exception, an
+       ineligible K, a count or allowance stage 2 could not settle) reruns
+       stage 1 without a budget: main's result.
+    ``decided_by`` names the deciding stage.
+    """
+    stage1 = K if getattr(K, "has_canonical_format", False) else K.copy()
     budget = int(_STAGE1_APPLICATION_BUDGET)
-    first = _lanczos_mechanism_check(K, R, scale, token, budget)
+    first = _lanczos_mechanism_check(stage1, R, scale, token, budget)
     if first is not None:
         return {**first, "decided_by": "stage1_lanczos"}
     try:
-        second = _certified_mechanism_check(K, R, scale, token)
+        second = _stage2(K, R, scale, token)
     except Exception as exc:
         from .control import SolveCancelled
         if isinstance(exc, SolveCancelled):
             raise
         second = {"status": "unresolved", "error": f"stage 2 raised {type(exc).__name__}: {exc}"}
     if second["status"] == "resolved" or second.get("refusal") in _STAGE2_REFUSALS:
-        return {**second, "decided_by": "stage2_certificate", "stage1_application_budget": budget}
-    third = _lanczos_mechanism_check(K, R, scale, token, float("inf"))
+        return {"decided_by": "stage2_certificate", **second, "stage1_application_budget": budget}
+    third = _lanczos_mechanism_check(stage1, R, scale, token, float("inf"))
     return {**third, "decided_by": "stage1_lanczos", "stage1_application_budget": budget,
             "stage2_unavailable": second.get("error") or f"stage 2 status {second['status']}"}
 

@@ -183,7 +183,8 @@ def test_without_an_unperturbed_pardiso_factor_no_new_refusal(monkeypatch, route
     if route == "no_pardiso" or not linalg._HAS_PYPARDISO:
         assert "pypardiso" in mechanism["stage2_unavailable"]
     else:
-        assert "Inertia count unavailable" in mechanism["stage2_unavailable"]
+        # the handover's reference count meets the perturbation first
+        assert "PardisoPerturbedPivotError" in mechanism["stage2_unavailable"]
 
 
 def test_unavailable_count_falls_back_to_mains_classifier(monkeypatch):
@@ -198,7 +199,7 @@ def test_unavailable_count_falls_back_to_mains_classifier(monkeypatch):
     assert result.converged, result.to_dict()
     mechanism = result.diagnostics["mechanism"]
     assert mechanism["decided_by"] == "stage1_lanczos"
-    assert "Inertia count unavailable" in mechanism["stage2_unavailable"]
+    assert "PardisoPerturbedPivotError" in mechanism["stage2_unavailable"]
     # the certificate itself refuses typed
     assert "Inertia count unavailable" in certify(*_mechanism_inputs(folded_thin_plate(4)), None)["error"]
 
@@ -533,7 +534,7 @@ def test_rb_h4_programmatic_ilp64_interface_is_refused(monkeypatch):
         pytest.skip("PyPardiso is not installed")
     monkeypatch.delenv("MKL_INTERFACE_LAYER", raising=False)
     monkeypatch.setattr(ir, "_mkl_interface_layer", lambda *a: 1)
-    assert not ir._pardiso_available(query_layer=True)[0]
+    assert not ir._pardiso_available()[0]
 
 
 def _exact_leading_minors_positive(M):
@@ -577,9 +578,13 @@ def test_rb_m2_positive_definiteness_uses_the_exact_shift():
     assert disagreed_with_rounded  # the case exercises the rounding of the shift
 
 
-def test_rb_m4_six_dof_certificate_checks_the_rigid_rank():
-    assert certify(sparse.csr_matrix((6, 6)), np.zeros((6, 6)), np.ones(6), None)["status"] != "resolved"
-    assert certify(sparse.csr_matrix((6, 6)), np.eye(6), np.ones(6), None)["status"] == "resolved"
+def test_rb_m4_six_dof_is_settled_by_stage1(monkeypatch):
+    """Stage 1 decides n == 6 before any handover (main's verdict); the
+    certificate itself never resolves an empty elastic complement."""
+    _stage2_only(monkeypatch)
+    assert certify(sparse.csr_matrix((6, 6)), np.eye(6), np.ones(6), None)["status"] != "resolved"
+    mechanism = ir._mechanism_check(sparse.csr_matrix((6, 6)), np.eye(6), np.ones(6), None)
+    assert mechanism["decided_by"] == "stage1_lanczos" and mechanism["status"] == "resolved"
 
 
 def test_rb_without_pardiso_stage1_runs_as_on_main(monkeypatch):
@@ -593,7 +598,7 @@ def test_rb_without_pardiso_stage1_runs_as_on_main(monkeypatch):
     # the route, fields and verdict, not the iteration count.
     assert mechanism["decided_by"] == "stage1_lanczos"
     assert mechanism["operator_applications"] > 50  # no budget
-    assert set(mechanism) == set(main) | {"decided_by", "stage2_unavailable"}
+    assert set(mechanism) == set(main) | {"decided_by", "stage2_unavailable", "stage1_application_budget"}
     assert mechanism["status"] == main["status"] == "resolved"
     assert mechanism["method"] == main["method"] == "scaled_projected_lanczos"
 
@@ -620,21 +625,31 @@ def test_rf_caller_matrix_is_never_mutated_by_either_stage(monkeypatch):
     for kept, now in zip(before, (K.data, K.indices, K.indptr)):
         np.testing.assert_array_equal(kept, now)
     for result in results:
-        assert result["status"] == "unresolved", result
-        assert result["refusal"] == "duplicate_cancellation", result
+        if linalg._HAS_PYPARDISO:
+            assert result["status"] == "unresolved", result
+            assert result["refusal"] == "duplicate_cancellation", result
+        else:  # no usable PARDISO at the handover: main's verdict
+            assert result["decided_by"] == "stage1_lanczos" and "refusal" not in result, result
 
 
 @pytest.mark.parametrize("pardiso", [True, False])
 @pytest.mark.parametrize("budget", [0, 8000])
-def test_dup_cancelling_duplicates_are_refused_on_every_route(monkeypatch, pardiso, budget):
+def test_dup_cancelling_duplicates_are_refused_after_handover(monkeypatch, pardiso, budget):
+    """Owner contract 2026-12-05: the duplicate refusal applies only after the
+    handover with a usable PARDISO; a case stage 1 decides within its budget,
+    or any case without PARDISO, keeps main's verdict (here main resolves)."""
     if not pardiso:
         _no_pardiso(monkeypatch)
     monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
     K = _duplicate_mechanism()
     before = K.data.copy()
     result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
-    assert (result["status"], result.get("refusal")) == ("unresolved", "duplicate_cancellation")
     np.testing.assert_array_equal(K.data, before)
+    if budget == 0 and pardiso and linalg._HAS_PYPARDISO:
+        assert (result["status"], result.get("refusal")) == ("unresolved", "duplicate_cancellation")
+    else:
+        assert result["decided_by"] == "stage1_lanczos" and "refusal" not in result
+        assert result["status"] == _stage1_main(K, np.eye(8, 6), np.ones(8))["status"]
 
 
 def _split_diagonal(first, second):
@@ -659,6 +674,9 @@ def test_dup_ordinary_matrices_are_not_refused(monkeypatch, pardiso, K):
     result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
     assert result["status"] == "resolved" and "refusal" not in result, result
     assert result["decided_by"] == "stage1_lanczos"
+    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", 0)  # after a handover too
+    result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    assert result["status"] == "resolved" and "refusal" not in result, result
 
 
 def test_rf_broken_pardiso_wrapper_falls_back_to_mains_classifier(monkeypatch):
@@ -747,22 +765,18 @@ def test_rc_release_failure_after_a_count_falls_back_to_mains_classifier(monkeyp
     assert mechanism["status"] == "resolved"
 
 
-def test_rc_missing_wrapper_leaves_no_mkl_effect_on_handover(monkeypatch):
-    """Medium 2: the wrapper import precedes the MKL environment and layer setter."""
-    import os
+def test_rc_missing_wrapper_on_handover_gives_mains_verdict(monkeypatch):
+    """After the handover side effects of loading PARDISO are accepted (owner
+    2026-12-05); a missing wrapper must give main's verdict."""
     if not linalg._HAS_PYPARDISO:
         pytest.skip("PyPardiso is not installed")
     _stage2_only(monkeypatch)
     monkeypatch.setitem(sys.modules, "pypardiso", None)  # import raises ImportError
     monkeypatch.setattr(linalg, "_PYPARDISO_SOLVER_CLASS", None)
-    monkeypatch.setattr(linalg, "_MKL_RT_ENV_READY", False)
-    monkeypatch.delenv("PYPARDISO_MKL_RT", raising=False)
-    calls = []
-    monkeypatch.setattr(ir, "_mkl_interface_layer", lambda *a: calls.append(1) or 0)
     K = sparse.diags([0.]*6+[1., 1.], format="csr")
     mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
     assert mechanism["decided_by"] == "stage1_lanczos", mechanism
-    assert not calls and "PYPARDISO_MKL_RT" not in os.environ
+    assert mechanism["status"] == _stage1_main(K, np.eye(8, 6), np.ones(8))["status"] == "resolved"
 
 
 def test_rc_d1_and_d2_refusals_stand(monkeypatch):
@@ -789,30 +803,25 @@ def test_sc_unusable_wrapper_is_checked_before_any_stage2_verdict(monkeypatch):
     """Medium 1: a blocked wrapper (import fails) made stage 2 return D2 before the count."""
     R, scale = _forced_handover(monkeypatch)
     monkeypatch.setitem(sys.modules, "pypardiso", None)
+    monkeypatch.setattr(linalg, "_PYPARDISO_SOLVER_CLASS", None)
     K = sparse.diags([0.]*6+[1e250, 1e250], format="csr")
     mechanism = ir._mechanism_check(K, R, scale, None)
     assert mechanism["decided_by"] == "stage1_lanczos", mechanism
-    assert "pypardiso" in mechanism["stage2_unavailable"]
     assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
 
 
 @needs_pardiso
-def test_sc_wrapper_without_solver_class_leaves_no_environment_change(monkeypatch):
-    """Medium 2: an importable pypardiso without PyPardisoSolver set PYPARDISO_MKL_RT."""
-    import os
+def test_sc_wrapper_without_solver_class_gives_mains_verdict(monkeypatch):
+    """An importable pypardiso without PyPardisoSolver: main's verdict (the
+    environment it leaves after the handover is accepted, owner 2026-12-05)."""
     import types
     R, scale = _forced_handover(monkeypatch)
     monkeypatch.setitem(sys.modules, "pypardiso", types.ModuleType("pypardiso"))
     monkeypatch.setattr(linalg, "_PYPARDISO_SOLVER_CLASS", None)
-    monkeypatch.setattr(linalg, "_MKL_RT_ENV_READY", False)
-    monkeypatch.delenv("PYPARDISO_MKL_RT", raising=False)
-    calls = []
-    monkeypatch.setattr(ir, "_mkl_interface_layer", lambda *a: calls.append(1) or 0)
     K = sparse.diags([0.]*6+[1., 1.], format="csr")
     mechanism = ir._mechanism_check(K, R, scale, None)
     assert mechanism["decided_by"] == "stage1_lanczos", mechanism
-    assert "PyPardisoSolver" in mechanism["stage2_unavailable"]
-    assert not calls and "PYPARDISO_MKL_RT" not in os.environ
+    assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
 
 
 @needs_pardiso
@@ -845,17 +854,27 @@ def test_sc_unestablished_exact_duplicate_sum_is_refused(monkeypatch, pardiso, b
     before = K.data.copy()
     scale = np.r_[np.ones(6), 2.**-485, 2.**-485]
     result = ir._mechanism_check(K, np.eye(8, 6), scale, None)
-    assert (result["status"], result.get("refusal")) == ("unresolved", "duplicate_cancellation"), result
     np.testing.assert_array_equal(K.data, before)
+    if budget == 0 and pardiso and linalg._HAS_PYPARDISO:
+        assert (result["status"], result.get("refusal")) == ("unresolved", "duplicate_cancellation"), result
+    else:  # stage 1 decided within its budget, or no PARDISO: main's verdict
+        assert result["decided_by"] == "stage1_lanczos" and "refusal" not in result, result
+        assert result["status"] == _stage1_main(K, np.eye(8, 6), scale)["status"]
 
 
-def test_sc_overflowing_floating_duplicate_sum_is_refused():
+def test_sc_overflowing_floating_duplicate_sum_is_never_resolved(monkeypatch):
+    """Stage 1 refuses it before any operator application (main's verdict);
+    the admission's own refusal is checked directly."""
+    _stage2_only(monkeypatch)
     K = _split_diagonal([1e308, 1e308], [1.])
     result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
-    assert result.get("refusal") == "duplicate_cancellation", result
+    assert (result["decided_by"], result["status"]) == ("stage1_lanczos", "unresolved"), result
+    assert "overflows" in ir._duplicate_cancellation(K, np.ones(8))
 
 
-def test_sc_forged_canonical_flag_does_not_skip_admission():
+@needs_pardiso
+def test_sc_forged_canonical_flag_does_not_skip_admission(monkeypatch):
+    _stage2_only(monkeypatch)
     K = _duplicate_mechanism()
     K.has_canonical_format = True  # scipy trusts the flag; the admission must not
     result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
@@ -870,7 +889,7 @@ def test_sc_exactly_summed_duplicates_never_reach_stage2(monkeypatch):
     R, scale = np.eye(7, 6), np.ones(7)
     mechanism = ir._mechanism_check(K, R, scale, None)
     assert mechanism["decided_by"] == "stage1_lanczos", mechanism
-    assert "canonical" in mechanism["stage2_unavailable"]
+    assert ("canonical" if linalg._HAS_PYPARDISO else "pypardiso") in mechanism["stage2_unavailable"]
     assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
 
 
@@ -901,3 +920,117 @@ def test_sc_budgeted_stage1_never_decides_after_the_budget(monkeypatch):
     mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
     assert mechanism["decided_by"] == "stage2_certificate", mechanism
     assert mechanism["refusal"] == "D1_refused_band"
+
+
+# --- stage 1 first (owner contract 2026-12-05; Astra verification of d431df0c0) ---------
+
+def _unusable_solver_class(monkeypatch):
+    import types
+    module = types.ModuleType("pypardiso")
+    module.PyPardisoSolver = object
+    monkeypatch.setitem(sys.modules, "pypardiso", module)
+    monkeypatch.setattr(linalg, "_PYPARDISO_SOLVER_CLASS", None)
+
+
+def _ilp64_layer(monkeypatch):
+    monkeypatch.setattr(ir, "_mkl_interface_layer", lambda *a: 1)
+
+
+@needs_pardiso
+@pytest.mark.parametrize("unusable", [_unusable_solver_class, _ilp64_layer], ids=["object_solver", "ilp64"])
+def test_sf_unusable_pardiso_at_handover_gives_mains_verdict_not_d2(monkeypatch, unusable):
+    """Medium: PyPardisoSolver=object (or an ILP64 layer) gave D2 before any usability check."""
+    R, scale = _forced_handover(monkeypatch)
+    unusable(monkeypatch)
+    K = sparse.diags([0.]*6+[1e250, 1e250], format="csr")
+    mechanism = ir._mechanism_check(K, R, scale, None)
+    assert mechanism["decided_by"] == "stage1_lanczos" and "refusal" not in mechanism, mechanism
+    assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
+
+
+class _RaisingModule:
+    def __getattr__(self, name):
+        if name == "PyPardisoSolver":
+            raise OSError("injected wrapper failure")
+        raise AttributeError(name)
+
+
+@pytest.mark.parametrize("budget", [0, 8000])
+def test_sf_wrapper_raising_on_attribute_access_never_escapes(monkeypatch, budget):
+    """Medium: a pypardiso whose attribute access raises OSError escaped the classifier."""
+    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
+    monkeypatch.setitem(sys.modules, "pypardiso", _RaisingModule())
+    monkeypatch.setattr(linalg, "_PYPARDISO_SOLVER_CLASS", None)
+    K = sparse.diags([0.]*6+[1., 1.], format="csr")
+    mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    assert mechanism["decided_by"] == "stage1_lanczos", mechanism
+    assert mechanism["status"] == _stage1_main(K, np.eye(8, 6), np.ones(8))["status"] == "resolved"
+
+
+def test_sf_nothing_of_stage2_runs_when_stage1_decides(monkeypatch):
+    """Medium: the eligibility check imported pypardiso (loading MKL) and the
+    admission ran on cases stage 1 decides. Main's result, no environment
+    write and the same warnings as main."""
+    import os
+    import warnings
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("stage-2 code ran before the budget was exhausted")
+    for name in ("_pardiso_available", "_pardiso_unusable", "_duplicate_cancellation",
+                 "_stage2_ineligibility", "_mkl_interface_layer", "_certified_mechanism_check"):
+        if hasattr(ir, name):
+            monkeypatch.setattr(ir, name, forbidden)
+    K, R, scale = sparse.diags([0.]*6+[1., 1.], format="csr"), np.eye(8, 6), np.ones(8)
+    environment = dict(os.environ)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        mechanism = ir._mechanism_check(K, R, scale, None)
+    assert dict(os.environ) == environment and not caught
+    main = _stage1_main(K, R, scale)
+    assert {**main, "decided_by": "stage1_lanczos"} == mechanism
+
+
+def test_sf_tiny_positive_duplicates_are_not_refused(monkeypatch):
+    """Medium: all-positive (1, 2^-1074, 2^-1074) with scale 0.5 was refused as
+    unestablished (the scaled discrepancy 2^-1075 underflowed); main resolves."""
+    data = np.r_[1., 2.**-1074, 2.**-1074, 1.]
+    K = sparse.csr_matrix((data, np.r_[6, 6, 6, 7], np.r_[[0]*7, 3, 4]), shape=(8, 8))
+    R, scale = np.eye(8, 6), np.r_[np.ones(6), .5, 1.]
+    assert ir._duplicate_cancellation(K, scale) is None
+    for budget in ([0, 8000] if linalg._HAS_PYPARDISO else [8000]):
+        monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
+        mechanism = ir._mechanism_check(K, R, scale, None)
+        assert mechanism["status"] == "resolved" and "refusal" not in mechanism, (budget, mechanism)
+
+
+def _coo_cancelling():
+    """(6, 6) stored in COO as (1, 2^56, -1, -2^56): exactly 0, COO's floating sum 1."""
+    rows = np.r_[6, 6, 6, 6, 7]
+    data = np.r_[1., 2.**56, -1., -2.**56, 1.]
+    return sparse.coo_matrix((data, (rows, rows)), shape=(8, 8))
+
+
+def test_sf_coo_duplicates_are_admitted_from_the_stored_entries(monkeypatch):
+    """Medium: conversion to CSR summed the COO duplicates before the admission saw them."""
+    K = _coo_cancelling()
+    assert "cancel" in ir._duplicate_cancellation(K, np.ones(8))
+    mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)  # stage 1 decides: main's
+    assert mechanism["decided_by"] == "stage1_lanczos" and "refusal" not in mechanism
+    if linalg._HAS_PYPARDISO:
+        _stage2_only(monkeypatch)
+        K = _coo_cancelling()
+        mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+        assert (mechanism["status"], mechanism.get("refusal")) == ("unresolved", "duplicate_cancellation")
+
+
+@pytest.mark.parametrize("budget", [0, 8000])
+def test_sf_caller_arrays_are_kept_when_scipy_would_coalesce(monkeypatch, budget):
+    """Medium: with has_canonical_format=False on sorted data stage 1's abs(K)
+    replaced the caller's data and indices arrays; stage 1 now gets a copy."""
+    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
+    K = sparse.diags([0.]*6+[1., 1.], format="csr")
+    K.has_canonical_format = False
+    arrays = (K.data, K.indices, K.indptr)
+    mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    assert all(a is b for a, b in zip(arrays, (K.data, K.indices, K.indptr)))
+    assert mechanism["status"] == "resolved"

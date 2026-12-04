@@ -101,52 +101,72 @@ Stage 2 (`stage2_certificate`, method `bordered_inertia_count_at_gate`,
 the gate predicate directly with one inertia count; it computes no eigenvalue,
 eigenpair or Lanczos iteration (`operator_applications` 0).
 
-Eligibility (programme coordinator, 2026-12-04: no new refusal without PARDISO),
-decided once, before stage 1 (`_stage2_ineligibility`): `K` is a CSR matrix in
-canonical form, checked from its arrays (sorted column indices, no duplicate
-entries; scipy's settable `has_canonical_format` flag is not trusted), finite, and
-PyPardiso is usable: installed, `MKL_INTERFACE_LAYER` not ILP64, `pypardiso`
-importable and providing `PyPardisoSolver`. The check writes no environment
-variable and calls no MKL function (importing `pypardiso` loads `mkl_rt`, which
-fixes nothing). When not eligible, stage 1 runs **without a budget**, exactly main's
-classifier (`decided_by` `stage1_lanczos`, reason in `stage2_unavailable`), with no
-environment or MKL step of stage 2. Stage 2 never sums duplicates.
+Order (owner contract, 2026-12-05). Stage 1 runs first and nothing of stage 2 runs
+until its budget is exhausted: no eligibility check, no import of `pypardiso`, no
+duplicate admission, no copy for stage 2, no environment write, no MKL call. Every
+case stage 1 decides within the budget is main's result exactly (same verdict and
+fields plus `decided_by`, no added import, environment change or warning). Stage 1's
+`abs(K)` coalesces a `K` whose scipy `has_canonical_format` flag is not set in place
+(main 4f15493 does the same); such a `K` is copied for stage 1 (identical values), so
+the caller's arrays, and what the admission, stage 2 and a rerun see, stay as passed.
+A `K` whose flag is set is used directly, as main does (scipy then sums nothing; the
+flag cache that the getter writes on first use is main's too).
 
-The MKL interface layer has no side-effect-free query, so it is read back from
-`mkl_rt` (`MKL_Set_Interface_Layer` with the layer the environment selects, LP64 or
-GNU,LP64, which fixes it when still open and otherwise returns the fixed layer) only
-immediately before stage 2's first PARDISO call, which would fix the same layer; a
-case decided by stage 1 has no MKL side effect.
+After the handover (`_stage2`), in this order:
 
-One rule covers stage 2's outcomes: only `resolved` and the owner's D1 (`refusal`
-`D1_refused_band`: a successful count with more than six negative pivots) and D2
-(`refusal` `D2_magnitude_range`) stand, and only from a run that raised nothing.
-Everything else hands the decision to main's classifier without a budget: any
-exception, allowances over the cap or not finite, a PARDISO failure of any kind
-(interface layer read back as ILP64, perturbed pivots, a failed check solve, a factor
-bound over its limit) and a failed release of PARDISO's native memory. There is one
-count and no retry (no other backend). The caller's `K` is never modified: stage 1's
-`abs(K)` coalesces duplicate CSR entries in place (main 4f15493 does the same), so a
-noncanonical `K` is copied for stage 1. Main's stage 1 is not
-bit-reproducible run to run (its operator-application count varies), so "as on
-main" means the same code path and gates, not identical counts.
+1. PARDISO must be usable: installed, `MKL_INTERFACE_LAYER` not ILP64, the MKL layer
+   read back as LP64, and one count of the 2-by-2 reference `[[2, 1], [1, -2]]`
+   returning exactly (1, 1) with a clean release. This exercises the wrapper,
+   layer, factorization, check solve and release before any stage-2 verdict can
+   stand (so a wrapper without a working `PyPardisoSolver`, a raising wrapper or an
+   ILP64 layer never yields D2 or the duplicate refusal).
+2. Duplicate admission (below) for a noncanonical `K`.
+3. Eligibility: a canonical (checked from its arrays; the settable flag is not
+   trusted), finite CSR `K`. Stage 2 never sums duplicates.
+4. The certificate.
 
-Deliberate new refusal (duplicate cancellation; a defect in main). Main 4f15493
-classifies the floating sum of duplicate CSR entries. With cancelling duplicates
-that sum can differ materially from the exact sum: entry `(6, 6)` stored as
-`2^56, -1, -2^56, 1` is exactly 0 (a mechanism), main sums it as 1 and reports
-`resolved` (`tests/reproducers/main_duplicate_cancellation.py`). Before either
-stage, with or without PyPardiso, a noncanonical `K` is now `unresolved` with
-`refusal` `duplicate_cancellation` (`decided_by` `input_admission`) when the
-largest row or column sum of `D |float sum - exact sum| D` exceeds `1e-12` times
-that of the exact matrix. The exact sum is the exactly rounded one
-(`math.fsum`). The admission fails closed: when that comparison cannot be
-established in binary64 (a floating duplicate sum that overflows, an exact sum that
-`math.fsum` cannot represent, a nonfinite scaled norm, or a nonzero difference that
-underflows in the scaled norm) the matrix is refused the same way. This is the only
-exception to the "as on main" statements above. Canonical matrices, entries stored
-at most twice without overflow, exactly summed duplicates and roundoff-level
-differences are unaffected. The caller's `K` is not modified.
+One rule covers these outcomes: only `resolved`, the owner's D1 (`refusal`
+`D1_refused_band`: a successful count with more than six negative pivots), D2
+(`refusal` `D2_magnitude_range`) and the duplicate refusal stand, and only from a run
+that raised nothing. Everything else reruns stage 1 **without a budget** (main's
+result, `decided_by` `stage1_lanczos`, the reason in `stage2_unavailable`): PARDISO
+unavailable or unusable, any exception (including one from the admission), an
+ineligible `K`, allowances over the cap or not finite, a PARDISO failure of any kind
+(perturbed pivots, a failed check solve, a factor bound over its limit) and a failed
+release of PARDISO's native memory. There is one count and no retry (no other
+backend). Main's stage 1 is not bit-reproducible run to run (its
+operator-application count varies), so "as on main" means the same code path and
+gates, not identical counts.
+
+Side effects accepted after the handover (owner, 2026-12-05; only verdicts are
+judged): importing `pypardiso` and loading `mkl_rt`; `PYPARDISO_MKL_RT` set by
+`linalg._ensure_mkl_rt_env` (left set when stage 2 then falls back);
+`MKL_Set_Interface_Layer` fixing the process-wide MKL interface layer (LP64 or
+GNU,LP64, the one the environment selects); MKL's own thread pool and native
+memory, including MKL threads beyond `solver_threads` when MKL is loaded inside the
+first count; NumPy floating-point warnings (for example underflow under
+`np.errstate(under="warn")`) from forming the certified matrix; and the stage-1
+rerun's own effects (main's).
+
+Deliberate new refusal (duplicate cancellation; a defect in main), now only after the
+handover with a usable PARDISO. Main 4f15493 classifies the floating sum of duplicate
+entries. With cancelling duplicates that sum can differ materially from the exact
+sum: entry `(6, 6)` stored as `2^56, -1, -2^56, 1` is exactly 0 (a mechanism), main
+sums it as 1 and reports `resolved` (`tests/reproducers/main_duplicate_cancellation.py`).
+After the handover a noncanonical `K` (any sparse format; the stored entries are read
+without summation, the floating sums are those of `sum_duplicates` in `K`'s own
+format, as main's `abs(K)` computes them) is `unresolved` with `refusal`
+`duplicate_cancellation` (`decided_by` `input_admission`) when the exact largest row or
+column sum of `D |float sum - exact sum| D` exceeds `1e-12` times a certified lower
+bound of that of the exactly summed matrix. Exact sums are rational. It fails
+closed when the floating sum overflows, an exact sum is beyond binary64 or the scaled
+norm is not finite. What this means: a case stage 1 resolves within its budget keeps
+main's verdict, even with materially cancelling duplicates (as the reproducer above,
+8 DOFs, does), and so does every case without a usable PARDISO; the refusal can only
+replace main's verdict for models large or hard enough to exhaust the budget.
+Canonical matrices, entries stored at most twice without overflow, exactly summed
+duplicates and roundoff-level differences are never refused. The caller's `K` is not
+modified.
 
 Notation: `K` the stored reduced stiffness (canonical CSR in stage 2), `D = diag(scale)`, `R` the stored rigid columns,
 `W = D^-1 R` (the rigid span), `N` the computed largest absolute row sum of the
@@ -184,8 +204,8 @@ Procedure:
 1. Admission (D2). Finite `K`, finite positive `scale`; the largest absolute row
    sum of `D K D` and of its symmetric part must lie in `[1e-200, 1e200]`, else
    `unresolved` ("Stiffness magnitude out of certified range"). Stage 1 is
-   unchanged and still has no such admission. `n = 6`: resolved iff the rigid
-   columns are proven to span the space (Lemma R), otherwise refused.
+   unchanged and still has no such admission. `n = 6` and zero rows outside the
+   rigid span are settled by stage 1 before any handover (stage 2 refuses `n <= 6`).
 2. Form `A` entry by entry (Lemma A) and the border `V` (Lemma R).
 3. Allowances: formation `delta_A`, rigid span `delta_R`; the factor allowance is
    what is left of the cap, `cap - delta_A - delta_R` (cap `1e-12`,
@@ -282,8 +302,9 @@ about 1e-24) now refuse (D1); `||D K D||_inf` outside `[1e-200, 1e200]` now refu
 in stage 2 (D2; for example `diag(1e308, 5e307)` and subnormal-range stiffness,
 which the previous stage 2 resolved); the subnormal-range false pass of the
 previous stage 2 (2-DOF mechanism with `c = 1e-315`) is now refused, as are the
-review's mixed-scale underflow and duplicate-cancellation cases. Without PARDISO,
-for a noncanonical or nonfinite `K`, and with PARDISO but no clean count (for
+review's mixed-scale underflow and duplicate-cancellation cases. Within the stage-1
+budget, without a usable PARDISO, for a noncanonical (not materially cancelling) or
+nonfinite `K`, and with PARDISO but no clean count (for
 example perturbed pivots at 3,078 DOFs) stage 1 without a budget decides as on main.
 
 Diagnostics (stage 2): `status`, `method`, `elastic_dimension`, `eigenvalue_gate`,
