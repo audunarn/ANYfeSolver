@@ -4,7 +4,9 @@ r2 on 433bd3512) and the two-stage contract.
 Probes call the stage-2 certificate ``_certified_mechanism_check`` directly, or
 force stage 2 with a zero stage-1 budget. A certificate must never be
 ``resolved`` when the smallest elastic eigenvalue is not proven above the gate;
-it may refuse (``unresolved``).
+it may refuse (``unresolved``). Since design B (owner, 2026-12-04) stage 2 is one
+bordered inertia count at the gate: no Lanczos, Ritz pairs or residual bounds;
+tests of those deleted parts were replaced by tests of the count and allowances.
 """
 import sys
 from pathlib import Path
@@ -116,35 +118,38 @@ def test_h3_lower_margin_includes_rounding():
     assert certify(K, np.eye(9, 6), np.ones(9), None)["status"] == "unresolved"
 
 
-def test_h4_rigid_or_rank_deficient_ritz_basis_is_not_certified(monkeypatch):
-    U = np.eye(8, 6)
+def test_stage2_never_calls_lanczos(monkeypatch):
+    monkeypatch.setattr(ir, "eigsh", lambda *a, **k: (_ for _ in ()).throw(AssertionError("Lanczos in stage 2")))
     K = sparse.diags([0.]*6+[-1., 1.], format="csr")
-    monkeypatch.setattr(ir, "eigsh", lambda *args, **kwargs: (np.ones(2), U[:, :2].copy()))
-    assert certify(K, U, np.ones(8), None)["status"] == "unresolved"
+    assert certify(K, np.eye(8, 6), np.ones(8), None)["status"] == "unresolved"
+    K = sparse.diags([0.]*6+[1., 1.], format="csr")
+    assert certify(K, np.eye(8, 6), np.ones(8), None)["status"] == "resolved"
 
 
 def test_ninefold_minimum_is_certified_as_on_main():
     K = sparse.diags([0.]*6+[1.]*9, format="csr")
     result = certify(K, np.eye(15, 6), np.ones(15), None)
     assert result["status"] == "resolved", result
-    np.testing.assert_allclose(result["minimum_eigenvalue"], 1., rtol=1e-12)
-    assert result["certified_group_size"] == 9
+    assert result["inertia_eigenvalues_below_shift"] == 0
+    assert 1e-12 < result["certified_lower_bound"] <= 2e-12
 
 
 @pytest.mark.parametrize("make", [lambda: bar(), lambda: bar(n=64), lambda: folded_thin_plate(4)])
-def test_reported_residual_is_never_looser_than_the_pair_residual(monkeypatch, make):
+def test_stage2_resolves_mains_regression_models(monkeypatch, make):
     _stage2_only(monkeypatch)
-    mechanism = solve_inertia_relief(make()).diagnostics["mechanism"]
-    assert mechanism["status"] == "resolved"
-    assert mechanism["eigenpair_residual"] >= mechanism["ritz_residuals"][0]
-    assert mechanism["eigenvalue_lower_margin"] == mechanism["minimum_eigenvalue"]-mechanism["eigenpair_residual"]
+    model = make()
+    mechanism = solve_inertia_relief(model).diagnostics["mechanism"]
+    assert mechanism["status"] == "resolved", mechanism
+    assert mechanism["decided_by"] == "stage2_certificate"
+    assert mechanism["method"] == "bordered_inertia_count_at_gate"
+    assert mechanism["certified_lower_bound"] <= _dense_elastic_spectrum(model)[0]
 
 
 @pytest.mark.parametrize("route", ["no_pardiso", "perturbed_pivots"])
 @pytest.mark.parametrize("make", [lambda: bar(), lambda: bar(n=4, consistent=False), lambda: bar(n=512),
                                   lambda: folded_thin_plate(4)])
-def test_superlu_and_dense_route_certifies_what_main_certifies(monkeypatch, route, make):
-    """Without an unperturbed PARDISO factor: SuperLU solves and a dense LDL^T count."""
+def test_dense_route_certifies_what_main_certifies(monkeypatch, route, make):
+    """Without an unperturbed PARDISO factor: a dense LDL^T count with a proved factor bound."""
     _stage2_only(monkeypatch)
     if route == "no_pardiso":
         _no_pardiso(monkeypatch)
@@ -154,12 +159,17 @@ def test_superlu_and_dense_route_certifies_what_main_certifies(monkeypatch, rout
         monkeypatch.setattr(linalg, "_pardiso_full_factorize", perturbed)
     model = make()
     result = solve_inertia_relief(model)
-    assert result.converged, result.to_dict()
     mechanism = result.diagnostics["mechanism"]
-    assert mechanism["factorization_backend"] == "scipy_superlu"
+    if model.mesh.dof_manager.total_dofs > 600 and not result.converged:
+        # The proved dense bound grows with the factor's row length (gamma_k):
+        # at 3,078 DOFs it exceeds the allowance, a typed refusal (review: refuse where unproven).
+        assert mechanism["status"] == "unresolved" and "factor backward error bound" in mechanism["error"]
+        return
+    assert result.converged, result.to_dict()
     assert mechanism["inertia_backend"] == "dense"
+    assert mechanism["factor_error_bound_kind"] == "proved_dense_ldlt"
     if model.mesh.dof_manager.total_dofs <= 600:
-        np.testing.assert_allclose(mechanism["minimum_eigenvalue"], _dense_elastic_spectrum(model)[0], rtol=1e-6)
+        assert mechanism["certified_lower_bound"] <= _dense_elastic_spectrum(model)[0]
 
 
 def test_large_model_without_any_inertia_backend_refuses_typed(monkeypatch):
@@ -209,7 +219,7 @@ def test_r2_dense_count_checks_the_counted_factor(monkeypatch):
     Q = np.linalg.qr(U/np.linalg.norm(U, axis=0))[0]
     B = ir._bordered(sparse.csr_matrix(K/np.max(np.asarray(abs(K).sum(axis=1)).ravel())), Q, 4e-9)
     with pytest.raises(ir._InertiaUnavailable, match="backward error"):
-        ir._symmetric_inertia(B, backends=("dense",))
+        ir._symmetric_inertia(B, backends=("dense",), factor_error_limit=1e-12)
 
 
 def test_r2_unrelated_dense_row_does_not_inflate_the_bound():
@@ -224,10 +234,13 @@ def test_r2_unrelated_dense_row_does_not_inflate_the_bound():
 
 
 def test_r2_symmetrization_does_not_overflow():
+    """Owner D2: beyond 1e200 stage 2 refuses (typed); just inside, it certifies."""
     K = sparse.diags([0.]*6+[1e308, 5e307], format="csr")
     result = certify(K, np.eye(8, 6), np.ones(8), None)
+    assert result["status"] == "unresolved" and "magnitude" in result["error"], result
+    K = sparse.csr_matrix(block_diag(np.zeros((6, 6)), 1e199*np.array([[2., .5], [.25, 1.]])))
+    result = certify(K, np.eye(8, 6), np.ones(8), None)
     assert result["status"] == "resolved", result
-    np.testing.assert_allclose(result["minimum_eigenvalue"], .5, rtol=1e-12)
 
 
 def test_r2_ilp64_interface_never_reaches_pardiso(monkeypatch):
@@ -248,17 +261,17 @@ def test_r2_ilp64_interface_never_reaches_pardiso(monkeypatch):
     K = sparse.diags([0.]*6+list(np.linspace(1e-6, 1., n)), format="csr")
     mechanism = ir._mechanism_check(K, np.eye(n+6, 6), np.ones(n+6), None)
     assert mechanism["status"] == "resolved", mechanism
-    assert mechanism["factorization_backend"] == "scipy_superlu"
     assert mechanism["inertia_backend"] == "dense"
     assert not reached
 
-def test_r2_failed_solve_inside_lanczos_refuses(monkeypatch):
+def test_r2_failed_check_solve_refuses(monkeypatch):
+    if not linalg._HAS_PYPARDISO:
+        pytest.skip("PyPardiso is not installed")
+
     def fail(self, rhs):
         raise RuntimeError("injected solve failure")
-    if linalg._HAS_PYPARDISO:
-        monkeypatch.setattr(ir._PardisoLDLT, "solve", fail)
-    else:
-        monkeypatch.setattr(linalg.FactorizationHandle, "solve", fail)
+    monkeypatch.setattr(ir._PardisoLDLT, "solve", fail)
+    monkeypatch.setattr(ir, "_DENSE_INERTIA_LIMIT", 10)
     _stage2_only(monkeypatch)
     mechanism = solve_inertia_relief(folded_thin_plate(4)).diagnostics["mechanism"]
     assert mechanism["status"] == "unresolved"
@@ -297,12 +310,12 @@ def test_r2_cancellation_after_failed_factorization_is_not_delayed(monkeypatch):
 
 # --- round 3 (owner-approved extra round) --------------------------------------
 
-def test_r3_exactly_symmetric_subnormal_stiffness_is_used_unchanged():
+def test_r3_exactly_symmetric_subnormal_stiffness_refuses():
+    """Owner D2 (was: used unchanged): subnormal-range stiffness is out of the certified range."""
     tiny = 5e-324
     K = sparse.csr_matrix(block_diag(np.zeros((6, 6)), tiny*np.array([[3., 1.], [1., 3.]])))
     result = certify(K, np.eye(8, 6), np.ones(8), None)
-    # Exact: eigenvalues (2, 4) tiny, normalized by the row sum 4 tiny -> 0.5.
-    np.testing.assert_allclose(result["minimum_eigenvalue"], .5, rtol=1e-12)
+    assert result["status"] == "unresolved" and "magnitude" in result["error"], result
 
 
 def test_r3_nonsymmetric_subnormal_stiffness_refuses():
@@ -310,7 +323,7 @@ def test_r3_nonsymmetric_subnormal_stiffness_refuses():
     K = sparse.csr_matrix(block_diag(np.zeros((6, 6)), tiny*np.array([[3., 1.], [3., 3.]])))
     result = certify(K, np.eye(8, 6), np.ones(8), None)
     assert result["status"] == "unresolved"
-    assert "symmetric part" in result["error"]
+    assert "magnitude" in result["error"]
 
 
 def test_r3_pending_cancellation_at_the_budget_is_observed_in_stage1(monkeypatch):
@@ -335,51 +348,163 @@ def test_r3_pending_cancellation_at_the_budget_is_observed_in_stage1(monkeypatch
     assert not started
 
 
-def _exact_residual_norms(A, U, X, theta, lift):
-    """||H x_j - theta_j x_j|| in exact rational arithmetic on the float inputs."""
-    from fractions import Fraction
-    import math
-    n, m = X.shape
-    Af = [[Fraction(float(v)) for v in row] for row in A.toarray()]
-    Uf = [[Fraction(float(v)) for v in row] for row in U]
-    norms = []
-    for j in range(m):
-        x = [Fraction(float(v)) for v in X[:, j]]
-        c = [sum(Uf[i][k]*x[i] for i in range(n)) for k in range(6)]
-        p = [x[i]-sum(Uf[i][k]*c[k] for k in range(6)) for i in range(n)]
-        a = [sum(Af[i][l]*p[l] for l in range(n) if Af[i][l]) for i in range(n)]
-        b = [sum(Uf[i][k]*a[i] for i in range(n)) for k in range(6)]
-        t = Fraction(float(theta[j]))
-        r = [a[i]-sum(Uf[i][k]*b[k] for k in range(6))+lift*sum(Uf[i][k]*c[k] for k in range(6))-t*x[i]
-             for i in range(n)]
-        norms.append(r)
-    return norms
+# --- design B: inertia count at the gate (owner-approved, 2026-12-04) --------------
+
+def _spring_mechanism(c):
+    """Six rigid unit DOFs plus a free spring pair: a true mechanism (null vector (1, 1))."""
+    K = sparse.csr_matrix(block_diag(np.zeros((6, 6)), c*np.array([[1., -1.], [-1., 1.]])))
+    return K, np.eye(8, 6), np.r_[np.ones(6), 3.7, 1.3]
 
 
-def test_r3_residual_rounding_bound_dominates_the_exact_residual_error():
-    rng = np.random.default_rng(7)
-    n, m = 48, 4
-    dense = rng.normal(size=(n, n))*(rng.uniform(size=(n, n)) < .3)*np.logspace(0, -9, n)[None, :]
-    dense = dense+dense.T
-    A = sparse.csr_matrix(dense/np.max(np.abs(dense).sum(axis=1)))
-    U = np.linalg.qr(rng.normal(size=(n, 6)))[0]
-    X = np.linalg.qr(rng.normal(size=(n, m)) - U @ (U.T @ rng.normal(size=(n, m))))[0]
-    theta = rng.uniform(1e-10, 1e-3, m)
-    row_length = np.diff(A.indptr).astype(float)
-    computed, direct, extra = ir._certified_residual(A, U, X, theta, row_length)
-    rounding = np.linalg.norm(direct, axis=0)+extra
-    exact = _exact_residual_norms(A, U, X, theta, ir._RIGID_LIFT)
-    from fractions import Fraction
-    for j in range(m):
-        error = float(sum((e-Fraction(float(c)))**2 for e, c in zip(exact[j], computed[:, j])))**.5
-        assert error <= rounding[j], (j, error, rounding[j])
+@pytest.mark.parametrize("c", [1e-315, 1e-310, 1e-300, 1e300])
+def test_b_extreme_stiffness_magnitude_never_certifies_a_mechanism(c):
+    """Design review 2a: fl(D K D) in the subnormal range is not D K D (false pass at 1e-315)."""
+    K, R, scale = _spring_mechanism(c)
+    result = certify(K, R, scale, None)
+    assert result["status"] == "unresolved", result
 
 
-def test_r3_reported_residual_is_never_looser_than_mains_pair_residual(monkeypatch):
+@pytest.mark.parametrize("smallest", [0., -1e-14, 5e-13, 1e-12, 1.5e-12, 2e-12])
+def test_b_smallest_at_or_near_the_gate_is_never_certified(smallest):
+    """Owner D1: (1e-12, 2e-12] is the refused band (main resolved 1.5e-12 and 2e-12)."""
+    K = sparse.diags([0.]*6+[smallest, 1.], format="csr")
+    result = certify(K, np.eye(8, 6), np.ones(8), None)
+    assert result["status"] != "resolved", result
+    if smallest != 0.:  # zero is caught earlier as a zero-stiffness mechanism
+        assert "refused band" in result["error"]
+        assert result["inertia_eigenvalues_below_shift"] == 1
+
+
+def test_b_three_times_the_gate_is_certified():
+    K = sparse.diags([0.]*6+[3e-12, 1.], format="csr")
+    result = certify(K, np.eye(8, 6), np.ones(8), None)
+    assert result["status"] == "resolved", result
+
+
+def test_b_pardiso_factor_error_is_compared_with_the_allowance(monkeypatch):
+    """Design review 2c: a PARDISO solve backward error that cannot fit the allowance refuses."""
+    if not linalg._HAS_PYPARDISO:
+        pytest.skip("PyPardiso is not installed")
+    monkeypatch.setattr(ir, "_solve_backward_error", lambda B, solve: 5e-13)
+    monkeypatch.setattr(ir, "_DENSE_INERTIA_LIMIT", 10)
     _stage2_only(monkeypatch)
-    for model in (bar(n=64), folded_thin_plate(4)):
-        mechanism = solve_inertia_relief(model).diagnostics["mechanism"]
-        group = mechanism["certified_group_size"]
-        plain = mechanism["ritz_computed_residuals"][:group]
-        assert mechanism["eigenpair_residual"] >= max(plain)
-        assert all(b >= p for b, p in zip(mechanism["ritz_residuals"], mechanism["ritz_computed_residuals"]))
+    mechanism = ir._mechanism_check(*_mechanism_inputs(bar()), None)
+    assert mechanism["decided_by"] == "stage2_certificate"
+    assert mechanism["status"] == "unresolved", mechanism
+
+
+def _mechanism_inputs(model):
+    """K_red, rigid columns and scale exactly as the solver passes them to the classifier."""
+    captured = {}
+    real = ir._mechanism_check
+
+    def capture(K, R, scale, token):
+        captured.update(K=K, R=R, scale=scale)
+        return real(K, R, scale, token)
+    mp = pytest.MonkeyPatch()
+    mp.setattr(ir, "_mechanism_check", capture)
+    try:
+        solve_inertia_relief(model)
+    finally:
+        mp.undo()
+    return captured["K"], captured["R"], captured["scale"]
+
+
+def _exact_inertia(M):
+    """Exact inertia of a symmetric float matrix (rational LDL^T with 1x1/2x2 pivots)."""
+    from fractions import Fraction
+    a = [[Fraction(float(x)) for x in row] for row in M]
+    positive = negative = 0
+    while a:
+        k = next((i for i in range(len(a)) if a[i][i] != 0), None)
+        if k is not None:
+            p = a[k][k]
+            positive, negative = positive+(p > 0), negative+(p < 0)
+            rest = [i for i in range(len(a)) if i != k]
+            a = [[a[i][j]-a[i][k]*a[k][j]/p for j in rest] for i in rest]
+            continue
+        pair = next(((i, j) for i in range(len(a)) for j in range(i+1, len(a)) if a[i][j] != 0), None)
+        if pair is None:
+            return positive, negative, len(a)
+        i, j = pair
+        b = a[i][j]  # pivot [[0, b], [b, 0]]: one positive, one negative
+        positive, negative = positive+1, negative+1
+        rest = [r for r in range(len(a)) if r not in pair]
+        # inverse of [[0, b], [b, 0]] is [[0, 1/b], [1/b, 0]]
+        a = [[a[r][c]-(a[r][i]*a[j][c]+a[r][j]*a[i][c])/b for c in rest] for r in rest]
+    return positive, negative, 0
+
+
+def test_b_dense_factor_bound_covers_the_exact_backward_error():
+    """Lemma F: the reported dense bound dominates ||L d L.T - B||_inf in exact arithmetic,
+    including under pivot growth where the computed product hides part of E."""
+    from fractions import Fraction
+    K, U, _ = _pivot_growth_case()
+    Q = np.linalg.qr(U/np.linalg.norm(U, axis=0))[0]
+    A = K/np.max(np.asarray(abs(K).sum(axis=1)).ravel())
+    B = ir._bordered(sparse.csr_matrix(A), Q, 4e-9)
+    counted = ir._dense_inertia(B)
+    lower, d, _ = ir.linalg.ldl(B.toarray(), lower=True, hermitian=True)
+    L = [[Fraction(float(x)) for x in row] for row in lower]
+    D = [[Fraction(float(x)) for x in row] for row in d]
+    dense = B.toarray()
+    order = len(L)
+    LD = [[sum(L[i][k]*D[k][j] for k in range(order) if D[k][j]) for j in range(order)] for i in range(order)]
+    exact = max(float(sum(abs(sum(LD[i][k]*L[j][k] for k in range(order))-Fraction(float(dense[i, j])))
+                          for j in range(order))) for i in range(order))
+    assert exact <= counted["factor_error_bound"], (exact, counted["factor_error_bound"])
+    assert counted["factor_error_bound_kind"] == "proved_dense_ldlt"
+    assert (counted["positive"], counted["negative"]) == _exact_inertia(dense)[:2]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_b_congruence_lemma_never_loses_a_negative_eigenvalue(seed):
+    """Lemma E: if the compression has an eigenvalue <= t - delta, every symmetric E with
+    ||E||_2 < delta/kappa leaves at least seven negative eigenvalues (exact inertia)."""
+    rng = np.random.default_rng(seed)
+    n = 9
+    M = rng.normal(size=(n, n))
+    A = M+M.T
+    A /= np.max(np.abs(A).sum(axis=1))
+    V = rng.normal(size=(n, 6))
+    V /= np.linalg.norm(V, axis=0)
+    Z = np.linalg.svd(V, full_matrices=True)[0][:, 6:]
+    smallest = np.linalg.eigvalsh(Z.T @ A @ Z)[0]
+    delta = 1e-3
+    shift = smallest+delta
+    alpha = np.max(np.abs(A).sum(axis=1))*(1+1e-12)
+    sigma = min(1., np.linalg.svd(V, compute_uv=False)[-1])
+    kappa = (.5*(alpha+np.sqrt(alpha**2+4.)))**2/sigma**2
+    B = np.block([[A-shift*np.eye(n), V], [V.T, np.zeros((6, 6))]])
+    size = .99*delta/kappa
+    perturbations = [size*np.eye(n+6)]
+    for _ in range(3):
+        X = rng.normal(size=(n+6, n+6))
+        X = X+X.T
+        perturbations.append(size*X/np.linalg.norm(X, 2)/(1+1e-9))
+    for E in perturbations:
+        positive, negative, zero = _exact_inertia(B+E)
+        assert negative >= 7, (seed, negative)
+
+
+def test_b_formation_bound_covers_the_exact_formation_error():
+    """Lemma A: ||A - sym(D K D)/N||_inf (exact rationals) <= delta_A, near both range ends."""
+    from fractions import Fraction
+    rng = np.random.default_rng(3)
+    for magnitude in (1e-199, 1., 1e198):
+        n = 12
+        M = rng.normal(size=(n, n))*(rng.uniform(size=(n, n)) < .5)*np.logspace(0, -120, n)[None, :]
+        K = sparse.csr_matrix(magnitude*(M+.3*M.T))
+        scale = rng.uniform(.2, 5., n)
+        A, formed = ir._formed_scaled_stiffness(K, scale)
+        assert A is not None, formed
+        N = Fraction(formed["stiffness_scale"])
+        Kd, Ad = K.toarray(), A.toarray()
+        d = [Fraction(float(x)) for x in scale]
+        worst = 0.
+        for i in range(n):
+            row = sum(abs(Fraction(float(Ad[i, j])) - (d[i]*Fraction(float(Kd[i, j]))*d[j]
+                                                       + d[j]*Fraction(float(Kd[j, i]))*d[i])/2/N)
+                      for j in range(n))
+            worst = max(worst, float(row))
+        assert worst <= formed["delta_A"], (magnitude, worst, formed["delta_A"])

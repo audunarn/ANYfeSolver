@@ -276,22 +276,41 @@ class _InertiaUnavailable(RuntimeError):
     """No trustworthy symmetric inertia; the certificate fails closed."""
 
 
+# Stage-2 floating-point model (docs/INERTIA_RELIEF.md, "Stage 2 lemmas"):
+# IEEE double, round to nearest, fl(x op y) = (x op y)(1 + d) + e with
+# |d| <= u, |e| <= _ETA (gradual underflow), d e = 0, in any summation order.
 _EPS = float(np.finfo(float).eps)
-# Rigid lift of the certificate operator: ||A|| <= 1, so every elastic
-# eigenvalue is at most 1 and the six lifted ones sit apart at 3.
-_RIGID_LIFT = 3.
-# Ritz pairs per Lanczos attempt (a cluster larger than the first count
-# retries with the next), the smallest distance of the inertia shift from any
-# Ritz enclosure, and the ARPACK tolerance. None is an acceptance gate.
-_MECHANISM_RITZ_PAIRS = (8, 32, 128)
-_INERTIA_SEPARATION = 1.0e-12
-_MECHANISM_LANCZOS_TOL = 1.0e-12
+_U = _EPS/2.
+_ETA = 2.**-1075
+# Stage-2 magnitude range (owner D2): the largest absolute row sum of the
+# scaled stiffness D K D must lie in it, so underflow in forming the
+# certified matrix is negligible against its norm.
+_STAGE2_MAGNITUDE_RANGE = (1.0e-200, 1.0e200)
+# Total of the three allowances (formation, rigid span, factor error) above
+# the gate (owner D1): eigenvalues in (gate, gate + cap] may be refused.
+_CERTIFICATE_ALLOWANCE_CAP = 1.0e-12
 # Largest bordered order for the dense Bunch-Kaufman count used without an
 # unperturbed PARDISO factor; larger models then refuse (typed).
 _DENSE_INERTIA_LIMIT = 4000
-# Accepted normwise backward error of one solve with the counting factor.
-_INERTIA_SOLVE_BACKWARD_ERROR = 1.0e-12
-_MECHANISM_METHOD = "shift_invert_lanczos_with_inertia_count"
+_MECHANISM_METHOD = "bordered_inertia_count_at_gate"
+
+
+def _up(value: float) -> float:
+    """Upper bound of an exact nonnegative quantity from its round-to-nearest evaluation.
+
+    Lemma U: a formula of at most 10^6 operations on nonnegative operands
+    (sums, products, square roots, quotients by numbers >= 1e-200), evaluated
+    without overflow, is at least its exact value times (1 - u)^(10^6)
+    > 1 - 2^-20/(1 + 2^-20), less at most 10^6 underflow terms each amplified
+    by at most 1e200 * 1e10 (< 1e-100 in total). Padding covers both.
+    """
+    return float(value)*(1.+2.**-20) + 1e-100
+
+
+def _down(value: float) -> float:
+    """A value at most ``value`` - |value| 2^-40, for reporting lower bounds."""
+    value = float(value)
+    return value - abs(value)*2.**-40 - 1e-100
 
 
 def _bordered(A: sparse.csr_matrix, U: np.ndarray, shift: float) -> sparse.csr_matrix:
@@ -321,8 +340,7 @@ class _PardisoLDLT:
     Bunch-Kaufman pivoting. A perturbed pivot (iparm[13] > 0) raises, so the
     factor is that of B itself; scaling and matching are congruences, so the
     reported inertia (iparm[21]/[22]) is that of B. The library defaults
-    (perturbation 1e-8) perturb pivots of thin-shell operators, and the
-    generic backend then falls back to a sequential SuperLU factorization.
+    (perturbation 1e-8) perturb pivots of thin-shell operators.
     The full upper triangle is factorized: B must be exactly symmetric.
     """
 
@@ -370,64 +388,122 @@ class _PardisoLDLT:
             self.release_error = f"{type(error).__name__}: {error}"
 
 
+def _infinity_norm(B: sparse.spmatrix) -> float:
+    return float(np.max(np.asarray(abs(B).sum(axis=1)).ravel(), initial=0.))
+
+
 def _solve_backward_error(B: sparse.csr_matrix, solve: Any) -> float:
     """Normwise backward error of one solve with a fixed right-hand side."""
     rhs = np.random.default_rng(31337).normal(size=B.shape[0])
     x = np.asarray(solve(rhs), dtype=float).ravel()
-    norm = float(np.max(np.asarray(abs(B).sum(axis=1)).ravel()))
-    denominator = norm*float(np.max(np.abs(x)))+float(np.max(np.abs(rhs)))
+    denominator = _infinity_norm(B)*float(np.max(np.abs(x)))+float(np.max(np.abs(rhs)))
     value = float(np.max(np.abs(B @ x-rhs)))/denominator
     return value if np.isfinite(value) else float("inf")
 
 
 def _pardiso_inertia(B: sparse.csr_matrix) -> dict[str, Any]:
+    """PARDISO count; the factor's backward error is ASSUMED (owner D4) to be at
+    most one solve's normwise backward error times ||B||_inf."""
     factor = _PardisoLDLT(B)
     try:
         error = _solve_backward_error(B, factor.solve)
     finally:
         factor.release()
     return {"positive": factor.positive, "negative": factor.negative, "solve_backward_error": error,
+            "factor_error_bound": _up(error*_infinity_norm(B)) if np.isfinite(error) else float("inf"),
+            "factor_error_bound_kind": "assumed_from_solve_backward_error",
             "release_error": factor.release_error}
 
 
-def _dense_inertia(B: sparse.csr_matrix) -> dict[str, Any]:
-    """Dense Bunch-Kaufman LDL^T (LAPACK sytrf): inertia from the 1x1/2x2 blocks."""
-    if B.shape[0] > _DENSE_INERTIA_LIMIT:
-        raise _InertiaUnavailable(f"order {B.shape[0]} exceeds the dense limit {_DENSE_INERTIA_LIMIT}")
-    dense = B.toarray()
-    if not np.array_equal(dense, dense.T):
-        raise _InertiaUnavailable("matrix is not exactly symmetric")
-    # dense = lower @ d @ lower.T with d block diagonal (1x1 and 2x2 pivots).
-    lower, d, _ = linalg.ldl(dense, lower=True, hermitian=True)
-    # Backward error of the very factor whose pivots are counted: the count is
-    # Sylvester-exact for dense + E with this E.
-    factor_error = float(np.max(np.abs(lower @ d @ lower.T - dense)))*dense.shape[0]
-    pivots, i = [], 0
-    while i < d.shape[0]:
-        if i+1 < d.shape[0] and d[i+1, i] != 0.:
-            pivots.extend(np.linalg.eigvalsh(d[i:i+2, i:i+2]))
+def _block_inertia(d: np.ndarray) -> tuple[int, int]:
+    """Exact inertia of a block-diagonal (1x1/2x2) float matrix; zero pivots refuse."""
+    from fractions import Fraction
+    positive = negative = 0
+    i, order = 0, d.shape[0]
+    while i < order:
+        if i+1 < order and (d[i+1, i] != 0. or d[i, i+1] != 0.):
+            if d[i+1, i] != d[i, i+1]:
+                raise _InertiaUnavailable("dense LDL^T returned a nonsymmetric 2x2 pivot")
+            a, b, c = (Fraction(float(x)) for x in (d[i, i], d[i+1, i], d[i+1, i+1]))
+            determinant = a*c-b*b
+            if determinant < 0:
+                positive, negative = positive+1, negative+1
+            elif determinant > 0:
+                if a > 0:
+                    positive += 2
+                else:
+                    negative += 2
+            else:
+                raise _InertiaUnavailable("dense LDL^T has a singular 2x2 pivot")
             i += 2
         else:
-            pivots.append(d[i, i])
+            if d[i, i] > 0.:
+                positive += 1
+            elif d[i, i] < 0.:
+                negative += 1
+            else:
+                raise _InertiaUnavailable("dense LDL^T has a zero pivot")
             i += 1
-    pivots = np.asarray(pivots)
-    if not np.all(np.isfinite(pivots)):
-        raise _InertiaUnavailable("dense LDL^T produced nonfinite pivots")
-    # ||E||_2 <= order * max|E|, relative to ||B||_inf.
-    error = factor_error/float(np.max(np.abs(dense).sum(axis=1)))
-    return {"positive": int(np.count_nonzero(pivots > 0.)), "negative": int(np.count_nonzero(pivots < 0.)),
-            "solve_backward_error": error if np.isfinite(error) else float("inf"),
-            "factor_backward_error_bound": factor_error, "release_error": None}
+    return positive, negative
+
+
+def _dense_inertia(B: sparse.csr_matrix) -> dict[str, Any]:
+    """Dense Bunch-Kaufman LDL^T (LAPACK sytrf) with a proved bound of its backward error.
+
+    Lemma F: for the returned floats L (row-permuted unit lower triangular,
+    checked) and block-diagonal d, In(L d L.T) = In(d) exactly (Sylvester), and
+    E = L d L.T - B satisfies, entrywise, |E| <= F with
+    F_ij = 1.01 gamma_{k_ij} (|L| |d| |L.T|)_ij + 1.01 (|fl(fl(L d) L.T) - B|_ij + eta)
+           + 1.01 n eta (2 + 2 max col sum |L|),
+    k_ij = 2 + the number of structurally nonzero terms of entry ij of
+    (L d) L.T (exactly zero products add exactly; d has at most two nonzeros
+    per column, so L d has at most two terms; Higham Thm 3.5 for the two
+    products, plus the subtraction's rounding). With F symmetrized by max,
+    ||E||_2 <= || |E| ||_2 <= ||F||_2 = rho(F) <= max_i (F x)_i / x_i for any
+    positive x (Collatz-Wielandt); x is a few power steps, floored at 1e-30.
+    """
+    order = B.shape[0]
+    if order > _DENSE_INERTIA_LIMIT:
+        raise _InertiaUnavailable(f"order {order} exceeds the dense limit {_DENSE_INERTIA_LIMIT}")
+    dense = B.toarray()
+    if not (np.array_equal(dense, dense.T) and np.all(np.isfinite(dense))):
+        raise _InertiaUnavailable("matrix is not finite and exactly symmetric")
+    lower, d, perm = linalg.ldl(dense, lower=True, hermitian=True)
+    triangular = lower[perm]
+    if not (np.all(np.diag(triangular) == 1.) and not np.any(np.triu(triangular, 1))
+            and np.array_equal(d, d.T) and np.all(np.isfinite(lower)) and np.all(np.isfinite(d))):
+        raise _InertiaUnavailable("dense LDL^T factor is not a finite unit triangular congruence")
+    positive, negative = _block_inertia(d)
+    product = (lower @ d) @ lower.T
+    pattern = (lower != 0.).astype(float)
+    terms = (((pattern @ (d != 0.).astype(float)) > 0.).astype(float) @ pattern.T) + 2.
+    gamma = terms*_U/(1.-terms*_U)
+    del pattern, terms
+    absL = np.abs(lower)
+    bound = 1.01*gamma*((absL @ np.abs(d)) @ absL.T)
+    del gamma
+    bound += 1.01*(np.abs(product-dense)+_ETA) + 1.01*order*_ETA*(2.+2.*float(np.max(absL.sum(axis=0))))
+    del product, absL
+    bound = np.maximum(bound, bound.T)
+    vector = np.ones(order)
+    for _ in range(20):
+        vector = bound @ vector
+        vector = vector/np.max(vector) + 1e-30
+    factor_error = _up(float(np.max((bound @ vector)/vector)))
+    if not np.isfinite(factor_error):
+        factor_error = float("inf")
+    return {"positive": positive, "negative": negative, "factor_error_bound": factor_error,
+            "factor_error_bound_kind": "proved_dense_ldlt", "release_error": None}
 
 
 def _symmetric_inertia(B: sparse.csr_matrix, backends: tuple = ("pardiso", "dense"),
-                       separation: Optional[float] = None) -> dict[str, Any]:
-    """Sylvester inertia of a nonsingular symmetric matrix from an LDL^T factor.
+                       factor_error_limit: Optional[float] = None) -> dict[str, Any]:
+    """Sylvester inertia of a symmetric matrix from an LDL^T factor.
 
-    The count is that of B + E for the factor's backward error E. PARDISO
-    exposes no factor, so one solve's backward error stands in for E (the
-    stated assumption); the dense factor's E is measured directly and must
-    stay below a quarter of the shift ``separation`` when one is given.
+    The count is exact for B + E with E the factor's backward error; each
+    backend reports a bound of ||E||_2 (dense: proved; PARDISO: assumed from
+    one solve, owner D4). A bound above ``factor_error_limit`` (when given)
+    or a nonfinite one rejects that backend; the next one is tried.
     """
     failures = []
     for name in backends:
@@ -443,14 +519,10 @@ def _symmetric_inertia(B: sparse.csr_matrix, backends: tuple = ("pardiso", "dens
         if positive < 0 or negative < 0 or positive+negative != B.shape[0]:
             failures.append(f"{name}: inertia ({positive}, {negative}) does not cover {B.shape[0]} pivots")
             continue
-        if not counted["solve_backward_error"] <= _INERTIA_SOLVE_BACKWARD_ERROR:
-            failures.append(f"{name}: solve backward error {counted['solve_backward_error']:.3e} "
-                            f"exceeds {_INERTIA_SOLVE_BACKWARD_ERROR:.0e}")
-            continue
-        bound = counted.get("factor_backward_error_bound")
-        if separation is not None and bound is not None and not bound <= .25*separation:
-            failures.append(f"{name}: factor backward error {bound:.3e} exceeds a quarter of the "
-                            f"shift separation {separation:.3e}")
+        bound = counted["factor_error_bound"]
+        if not np.isfinite(bound) or (factor_error_limit is not None and not bound <= factor_error_limit):
+            failures.append(f"{name}: factor backward error bound {bound:.3e} exceeds the limit "
+                            f"{factor_error_limit if factor_error_limit is not None else float('nan'):.3e}")
             continue
         return {**counted, "backend": name, "failures": failures}
     raise _InertiaUnavailable("; ".join(failures) or "no inertia backend")
@@ -463,88 +535,124 @@ def _accurate_dot(U: np.ndarray, X: np.ndarray) -> np.ndarray:
                      for i in range(U.shape[1])], dtype=float).reshape(U.shape[1], X.shape[1])
 
 
-def _spectral_norm_bound(M: np.ndarray) -> float:
-    """Upper bound of ||M||_2: min(||M||_F, sqrt(lambda_max(fl(M.T M)) + gamma_{n+2} ||M||_F^2))."""
-    M = np.asarray(M, dtype=float)
-    if M.size == 0:
-        return 0.
-    frobenius = float(np.linalg.norm(M))*(1.+_EPS*M.size)
-    if not np.isfinite(frobenius):
-        return float("inf")
-    if frobenius == 0.:
-        return 0.
-    scaled = M/frobenius  # avoids subnormal Gram entries
-    k = M.shape[0]+2
-    gram = float(np.max(np.linalg.eigvalsh(scaled.T @ scaled)))
-    spectral = np.sqrt(max(gram, 0.) + k*_EPS/(1.-k*_EPS) + 4.*M.shape[1]*_EPS)*frobenius
-    return float(min(frobenius, spectral*(1.+1e-12)))
+def _exactly_positive_definite(M: np.ndarray) -> bool:
+    """Exact (rational) test that a small float matrix is symmetric positive definite."""
+    from fractions import Fraction
+    if not np.array_equal(M, M.T) or not np.all(np.isfinite(M)):
+        return False
+    rows = [[Fraction(float(x)) for x in row] for row in M]
+    order = len(rows)
+    for k in range(order):
+        pivot = rows[k][k]
+        if pivot <= 0:
+            return False
+        for i in range(k+1, order):
+            factor = rows[i][k]/pivot
+            for j in range(k+1, order):
+                rows[i][j] -= factor*rows[k][j]
+    return True
 
 
-def _certified_residual(A: sparse.csr_matrix, U: np.ndarray, X: np.ndarray, theta: np.ndarray,
-                        row_length: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Residual columns of the lifted operator and bounds of their rounding.
+def _formed_scaled_stiffness(K: sparse.csr_matrix, scale: np.ndarray) -> tuple[Optional[sparse.csr_matrix], dict]:
+    """The certified matrix A and the bound delta_A of its formation (Lemma A).
 
-    H = P A P + lift U U.T with P = I - U U.T, applied to the stored X with the
-    stored A and U. Returns the computed residual R, an elementwise bound D
-    (|R - R_exact| <= D entrywise, so ||R - R_exact||_2 <= ||D||_2) for the
-    direct roundings, and per-column norm bounds ``extra`` for the propagated
-    ones. Standard bounds with u = eps/2 and gamma_k = k u / (1 - k u)
-    (Higham, Accuracy and Stability, Thm 3.1): a length-k product in any
-    order errs by at most gamma_k |a|.|b|; an exactly rounded sum of rounded
-    products (math.fsum) by u |s| + u sum |a_i b_i|; one operation by u |result|.
-    Row i of the sparse product has ``row_length[i]`` terms.
+    A* = sym(D K D)/N in exact arithmetic, with N the computed (float) largest
+    absolute row sum of the formed symmetric matrix; the gate is relative to
+    that N. Formed here entry by entry: p_ij = fl(fl(d_i k_ij) d_j); s = p when
+    exactly symmetric, else fl(fl(p/2) + fl(p.T/2)); a = fl(s/N). Then
+    |a_ij - a*_ij| <= 5u h_ij/N + (eta (10 + 2 max d))/N + eta with
+    h_ij = (|p_ij| + |p_ji|)/2, nonzero only on the pattern of K + K.T, and
+    ||A - A*||_2 <= max_i sum_j of that bound (A - A* is symmetric).
     """
-    u = _EPS/2.
+    K = sparse.csr_matrix(K, dtype=float, copy=True)
+    K.sum_duplicates()
+    K.sort_indices()
+    n = K.shape[0]
+    if not (np.all(np.isfinite(K.data)) and np.all(np.isfinite(scale)) and np.all(scale > 0.)):
+        return None, {"error": "Nonfinite stiffness or nonpositive length scale"}
+    rows = np.repeat(np.arange(n), np.diff(K.indptr))
+    P = K.copy()
+    with np.errstate(over="ignore", under="ignore"):
+        P.data = (scale[rows]*K.data)*scale[K.indices]
+    raw = _infinity_norm(P)
+    low, high = _STAGE2_MAGNITUDE_RANGE
+    if not (np.all(np.isfinite(P.data)) and low <= raw <= high):
+        return None, {"scaled_stiffness_norm": raw,
+                      "error": f"Stiffness magnitude out of certified range: ||D K D||_inf = {raw:.3e} "
+                               f"is outside [{low:.0e}, {high:.0e}]"}
+    S = P if not (P != P.T).nnz else sparse.csr_matrix(P*.5 + P.T*.5)
+    norm = _infinity_norm(S)
+    if not low <= norm <= high:
+        return None, {"scaled_stiffness_norm": norm,
+                      "error": f"Stiffness magnitude out of certified range: symmetric part norm {norm:.3e}"}
+    A = sparse.csr_matrix(S, copy=True)
+    A.data = A.data/norm
+    A.sort_indices()
+    if (A != A.T).nnz:
+        return None, {"error": "Formed stiffness is not exactly symmetric"}
+    absP = abs(P)
+    h = .5*(np.asarray(absP.sum(axis=1)).ravel()+np.asarray(absP.sum(axis=0)).ravel())
+    pattern = K.copy()
+    pattern.data = np.ones_like(pattern.data)
+    pattern = sparse.csr_matrix(pattern+pattern.T)
+    count = np.diff(pattern.indptr).astype(float)
+    absolute = _ETA*(10.+2.*float(np.max(scale)))/norm + _ETA
+    delta_A = _up(float(np.max(5.*_U*h/norm + count*absolute, initial=0.)))
+    alpha = _up(_infinity_norm(A))  # ||A||_2 <= ||A||_inf for symmetric A
+    return A, {"stiffness_scale": norm, "delta_A": delta_A, "alpha": alpha}
 
-    def gamma(k: Any) -> Any:
-        return k*u/(1.-k*u)
-    coefficients = _accurate_dot(U, X)
-    projected = X - U @ coefficients
-    action = A @ projected
-    back = _accurate_dot(U, action)
-    residual = action - U @ back + _RIGID_LIFT*(U @ coefficients) - X*theta
-    absU, absA = np.abs(U), abs(A)
-    Uc, Ub = absU @ np.abs(coefficients), absU @ np.abs(back)
-    # Direct roundings: the sparse product, the two U products in the final
-    # expression and its three additions and two multiplications.
-    direct = (gamma(row_length)[:, None]*(absA @ np.abs(projected))
-              + (1.+gamma(5))*gamma(6)*(Ub + _RIGID_LIFT*Uc)
-              + gamma(5)*(np.abs(action) + Ub + _RIGID_LIFT*Uc + np.abs(X)*np.abs(theta)))
-    # Propagated roundings: the coefficient sums and the projection x - U c
-    # enter through A (||A||_2 <= max row sum of |A|) and the lift; the back
-    # projection sum enters through U. ||U||_2 <= ||U||_F.
-    norm_A = float(np.max(np.asarray(absA.sum(axis=1)).ravel()))*(1.+gamma(int(np.max(row_length, initial=1))))
-    norm_U = float(np.linalg.norm(U))
-    error_c = u*(np.abs(coefficients) + absU.T @ np.abs(X))
-    error_p = np.linalg.norm(u*np.abs(projected) + (1.+u)*gamma(6)*Uc + absU @ error_c, axis=0)
-    error_b = np.linalg.norm(u*(np.abs(back) + absU.T @ np.abs(action)), axis=0)
-    extra = (norm_A*error_p + norm_U*error_b + _RIGID_LIFT*norm_U*np.linalg.norm(error_c, axis=0))*(1.+gamma(8))
-    return residual, direct, extra
+
+def _rigid_border(R: np.ndarray, scale: np.ndarray) -> tuple[Optional[np.ndarray], dict]:
+    """Border V (normalized R/scale columns) and the rigid-span allowance inputs (Lemma R).
+
+    W = D^-1 R diag(c) exactly, V = fl(fl(R/d) c): ||V - W||_2 <= f with
+    f = 2.01u ||V||_F + sqrt(6n) 1.01 eta (2 + max c). sigma_min(V) >= sigma_V
+    from an exact rational positive-definiteness check of G_c - tau I (G_c the
+    exactly rounded Gram matrix) less the Gram rounding
+    |G_c - V.T V| <= 1.01u (1.01 sqrt(G_ii G_jj) + |G_c|) + 2n eta.
+    sin(span W, span V) <= s = f/(sigma_V - f).
+    """
+    n = R.shape[0]
+    with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
+        v = R/scale[:, None]
+        norms = np.linalg.norm(v, axis=0)
+        c = 1./norms
+        V = v*c[None, :]
+    if not (np.all(np.isfinite(V)) and np.all(np.isfinite(c)) and np.all(norms > 0.)):
+        return None, {"error": "Nonfinite rigid modes"}
+    f = _up(2.01*_U*float(np.linalg.norm(V)) + np.sqrt(6.*n)*1.01*_ETA*(2.+float(np.max(c))))
+    G = _accurate_dot(V, V)
+    diagonal = np.sqrt(np.abs(np.diag(G)))
+    gram_error = _up(float(np.linalg.norm(1.01*_U*(1.01*np.outer(diagonal, diagonal)+np.abs(G)) + 2.*n*_ETA)))
+    estimate = float(np.linalg.eigvalsh(G)[0])
+    tau = None
+    for fraction in (.999, .5, .1):
+        trial = fraction*estimate
+        if trial > 0. and _exactly_positive_definite(G - trial*np.eye(6)):
+            tau = trial
+            break
+    sigma = _down(np.sqrt(max(_down(tau - gram_error), 0.))) if tau is not None else 0.
+    info = {"rigid_sigma_min_bound": max(sigma, 0.), "rigid_perturbation_bound": f}
+    if not sigma > 2.*f:
+        return None, {**info, "error": "Rigid modes are numerically dependent; their span is not determined"}
+    s = _up(f/_down(sigma-f))
+    if not s < .5:
+        return None, {**info, "rigid_subspace_sine_bound": s,
+                      "error": "Rigid modes are numerically dependent; their span is not determined"}
+    return V, {**info, "rigid_subspace_sine_bound": s}
 
 
 def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                                token: Any) -> dict[str, Any]:
-    """Stage 2: certified smallest eigenvalue of the scaled elastic complement.
+    """Stage 2: certified lambda_min(C) > gate by one bordered inertia count.
 
-    A is the scaled, exactly symmetrized stiffness normalized to ||A||_inf=1;
-    C is A compressed to the complement of span(U). H = P A P + 3 U U.T has
-    the spectrum of C (all at most 1) and three six times. U is n-by-six; no
-    full complement or full dense stiffness is formed. The lift belongs solely
-    to this numerical classification, not the solve.
-
-    Shift-invert Lanczos at zero applies C^-1 through one factorization of
-    [[A, U], [U.T, 0]]. Rayleigh-Ritz with H on a rank-checked orthonormal
-    basis of the elastic part of the Krylov vectors gives Ritz pairs; their
-    residuals are bounded including rounding, U's and the basis' departure
-    from orthonormality. The first group of overlapping enclosures (m values,
-    bound rho) needs a gap above it holding the shift s and must lie below 2,
-    so its eigenvalues are elastic. By Kahan's theorem m distinct eigenvalues
-    of C lie within rho of the group; the inertia of [[A - s I, U], [U.T, 0]]
-    counts every eigenvalue of C below s, negative ones included. A count of
-    exactly m proves these are all, so min eig C lies in [theta_1 - rho,
-    theta_1 + rho]. The count is exact for the factor's backward error, which
-    is assumed below the shift separation and checked by one solve. Any
-    other outcome is unresolved.
+    C is A* compressed to the complement of the rigid span W = D^-1 R. With
+    the border V and the formed A, one LDL^T count of
+    B = [[A - t I, V], [V.T, 0]] at t = gate (1 + 2^-20) + delta_A + delta_R
+    + delta_E_allowed proves lambda_min(C) >= t - delta_E - delta_R - delta_A
+    > gate when its negative count is exactly 6 (Lemmas A, R, E in
+    docs/INERTIA_RELIEF.md). Any other outcome is unresolved. No Lanczos, no
+    Ritz pair, no eigenvalue is computed; only the certified lower bound.
     """
     n = K.shape[0]
     if n == 6:
@@ -568,245 +676,82 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
                     extra.append(int(index))
         if extra:
             return {"status": "mechanism", "zero_stiffness_reduced_dofs": extra}
-    if not (np.all(np.isfinite(modes)) and np.all(np.isfinite(U))):
-        return {"status": "unresolved", "method": _MECHANISM_METHOD, "error": "Nonfinite rigid modes"}
-    # One Gram correction U G^-1/2 (same span, exactly rounded G) removes
-    # most of the QR rounding from U's orthonormality, which enters the bound.
-    for _ in range(2):
-        gram_values, gram_vectors = np.linalg.eigh(_accurate_dot(U, U))
-        U = U @ (gram_vectors @ np.diag(gram_values**-.5) @ gram_vectors.T)
-    # The rigid space is span(modes): bound the angle between it and span(U).
-    # sin(angle) <= ||(I - U U.T) modes|| / sigma_min(modes), plus the rounding
-    # of forming modes (2 eps / sigma_min). Nearly dependent rigid columns make
-    # the rigid space numerically undetermined and the bound large.
-    # Exactly rounded Gram entries err by at most u (|G| + 1) each: at most
-    # 4 eps in the 2-norm for six unit columns.
-    mode_gram = np.linalg.eigvalsh(_accurate_dot(modes, modes))
-    mode_sigma = float(np.sqrt(max(mode_gram[0]-4.*_EPS, 0.)))
-    mode_coefficients = _accurate_dot(U, modes)
-    # dist(span(modes), span(U)) <= ||modes - U c||_2 for any c; the computed
-    # difference errs entrywise by u |difference| + (1+u) gamma_6 |U| |c|.
-    difference = modes - U @ mode_coefficients
-    u6 = 3.*_EPS/(1.-3.*_EPS)
-    outside = float(np.linalg.norm(difference, 2)) + float(np.linalg.norm(
-        _EPS/2.*np.abs(difference) + (1.+_EPS)*u6*(np.abs(U) @ np.abs(mode_coefficients))))
-    # Forming modes = (R / scale) / ||.|| errs by at most 2 eps per entry.
-    outside += 2.*_EPS*float(np.linalg.norm(modes))
-    rigid_angle = outside/mode_sigma if mode_sigma > 0. else float("inf")
-    if not rigid_angle < 1e-6:
-        return {"status": "unresolved", "method": _MECHANISM_METHOD, "rigid_subspace_angle_bound": rigid_angle,
-                "error": "Rigid modes are numerically dependent; their span is not determined"}
-    A = sparse.csr_matrix(sparse.diags(scale) @ K @ sparse.diags(scale))
-    # Factor, count and residual all use one exactly symmetric matrix. An
-    # exactly symmetric matrix is used unchanged; otherwise its symmetric part
-    # A/2 + A.T/2 (halves first, so it cannot overflow) is correctly rounded
-    # only without subnormal entries, whose halving is inexact.
-    if (A != A.T).nnz:
-        magnitudes = np.abs(A.data)
-        if np.any((magnitudes > 0.) & (magnitudes < 2.*np.finfo(float).tiny)):
-            return {"status": "unresolved", "method": _MECHANISM_METHOD,
-                    "error": "Nonsymmetric stiffness with subnormal entries: its symmetric part "
-                             "is not representable"}
-        A = sparse.csr_matrix(A*.5 + A.T*.5)
-    norm = float(np.max(np.asarray(abs(A).sum(axis=1)).ravel()))
-    if not np.isfinite(norm) or norm <= 0:
-        return {"status": "unresolved", "method": _MECHANISM_METHOD, "error": "No finite positive stiffness scale"}
-    # Entrywise division (SciPy's A / s multiplies by 1/s, which overflows for
-    # a subnormal scale); equal entries stay equal, so A stays symmetric.
-    A = sparse.csr_matrix(A, copy=True)
-    A.data = A.data / norm
-    A.sort_indices()
-    row_length = np.diff(A.indptr).astype(float)
-    calls = 0
-
-    def multiply(vector: np.ndarray) -> np.ndarray:
-        nonlocal calls
-        calls += 1
-        cancellation_safe_point(token, "inertia_relief.mechanism_iteration")
-        rigid = U.T @ vector
-        action = A @ (vector - U @ rigid)
-        return action - U @ (U.T @ action) + _RIGID_LIFT*(U @ rigid)
-
-    from .assembly import nullspace_augmented_factorization_options
-    from .control import SolveCancelled
-    from .linalg import MatrixClass, factorize
-    common = {"elastic_dimension": n-6, "max_iterations": 2000, "stiffness_scale": norm,
-              "eigenvalue_gate": _ELASTIC_MARGIN, "residual_gate": _EIGENPAIR_LIMIT,
-              "rigid_lift": _RIGID_LIFT, "method": _MECHANISM_METHOD}
+    common: dict[str, Any] = {"elastic_dimension": n-6, "method": _MECHANISM_METHOD,
+                              "eigenvalue_gate": _ELASTIC_MARGIN, "operator_applications": 0,
+                              "allowance_cap": _CERTIFICATE_ALLOWANCE_CAP}
 
     def refuse(error: str, **extra: Any) -> dict[str, Any]:
-        return {"status": "unresolved", **common, "operator_applications": calls, **extra, "error": error}
+        return {"status": "unresolved", **common, **extra, "error": error}
 
     cancellation_safe_point(token, "inertia_relief.mechanism_factorization")
-    bordered = _bordered(A, U, 0.)
-    try:
-        handle = _PardisoLDLT(bordered)
-        common["factorization_backend"] = "pardiso_ldlt"
-    except Exception as exc:  # no unperturbed PARDISO factor: generic backend
-        if isinstance(exc, SolveCancelled):
-            raise
-        common["factorization_backend_failures"] = [f"pardiso_ldlt: {type(exc).__name__}: {exc}"]
-        cancellation_safe_point(token, "inertia_relief.mechanism_factorization")
-        options = nullspace_augmented_factorization_options(n)
-        if not _pardiso_available()[0]:
-            # Never let the generic selector reach PyPardiso under an
-            # incompatible (ILP64) MKL interface.
-            options["backend"] = "scipy_superlu"
-        try:
-            handle = factorize(bordered, MatrixClass.SYMMETRIC_INDEFINITE, options=options)
-        except Exception as exc:
-            if isinstance(exc, SolveCancelled):
-                raise
-            return refuse(f"Bordered elastic factorization failed: {type(exc).__name__}: {exc}")
-        if handle.status != "ok":
-            return refuse(f"Bordered elastic factorization failed: {handle.failure_reason}",
-                          factorization=handle.diagnostics())
-        common["factorization_backend"] = handle.backend_name
-    del bordered
-    cancellation_safe_point(token, "inertia_relief.mechanism_factorization_done")
-    zeros = np.zeros(6)
-
-    def inverse(vector: np.ndarray) -> np.ndarray:
-        # H^-1 = C^-1 on the complement and 1/lift on span(U).
-        nonlocal calls
-        calls += 1
-        cancellation_safe_point(token, "inertia_relief.mechanism_iteration")
-        vector = np.asarray(vector, dtype=float).ravel()
-        rigid = U.T @ vector
-        solution = np.asarray(handle.solve(np.r_[vector - U @ rigid, zeros]), dtype=float)[:n]
-        return solution - U @ (U.T @ solution) + U @ rigid/_RIGID_LIFT
-
-    # Orthonormality of U, from exactly rounded inner products.
-    gram_error = float(np.linalg.norm(_accurate_dot(U, U)-np.eye(6), 2)) + 4.*_EPS
-    operator = LinearOperator((n, n), matvec=multiply, dtype=float)
-    inverse_operator = LinearOperator((n, n), matvec=inverse, dtype=float)
-    start = np.random.default_rng(80613).normal(size=n)
-    attempts = sorted({min(n-6, k) for k in _MECHANISM_RITZ_PAIRS})
-    try:
-        for k in attempts:
-            ncv = min(n, max(2*k+1, 20))
-            common.update(krylov_dimension=ncv, ritz_pairs_requested=k)
-            try:
-                values, vectors = eigsh(operator, k=k, sigma=0., which="LM", OPinv=inverse_operator,
-                                        tol=_MECHANISM_LANCZOS_TOL, maxiter=2000, ncv=ncv,
-                                        v0=start - U @ (U.T @ start))
-            except (ArpackNoConvergence, ArpackError) as exc:
-                if n-6 > 40:
-                    return refuse("Lanczos did not converge" if isinstance(exc, ArpackNoConvergence)
-                                  else str(exc))
-                # A tiny elastic space (ARPACK breaks down on its invariant
-                # subspace): its whole complement basis serves as the Ritz basis.
-                vectors = np.linalg.svd(U, full_matrices=True)[0][:, 6:]
-                common["ritz_basis_source"] = "complement_basis"
-            except Exception as exc:  # a failed solve or operator never certifies
-                if isinstance(exc, SolveCancelled):
-                    raise
-                return refuse(f"Shift-invert Lanczos failed: {type(exc).__name__}: {exc}")
-            cancellation_safe_point(token, "inertia_relief.mechanism_ritz")
-            vectors = np.asarray(vectors, dtype=float)
-            if vectors.ndim != 2 or vectors.shape[0] != n or vectors.shape[1] == 0 \
-                    or not np.all(np.isfinite(vectors)):
-                return refuse("Lanczos returned no finite Ritz vectors")
-            # Elastic part of the Krylov vectors; its numerical rank decides
-            # the basis, so rigid or repeated vectors cannot pose as Ritz pairs.
-            elastic = vectors - U @ (U.T @ vectors)
-            left, singular, _ = np.linalg.svd(elastic, full_matrices=False)
-            reference = float(np.max(np.linalg.norm(vectors, axis=0)))
-            rank = int(np.count_nonzero(singular > 1e-6*reference))
-            if rank == 0:
-                return refuse("Lanczos vectors have no elastic component")
-            basis = left[:, :rank]
-            basis -= U @ (U.T @ basis)
-            basis = np.linalg.qr(basis, mode="reduced")[0]
-            applied = np.column_stack([multiply(basis[:, j]) for j in range(rank)])
-            theta, rotation = np.linalg.eigh(.5*(basis.T @ applied+(basis.T @ applied).T))
-            ritz = basis @ rotation
-            residual_block, direct, extra = _certified_residual(A, U, ritz, theta, row_length)
-            computed_residuals = np.linalg.norm(residual_block, axis=0)
-            residuals = computed_residuals*(1.+1e-12) + np.linalg.norm(direct, axis=0)*(1.+1e-12) + extra
-            ritz_gram = ritz.T @ ritz
-            orthogonality = float(np.linalg.norm(ritz_gram-np.eye(rank))) + 2.*n*_EPS*rank
-
-            def bound(m: int) -> float:
-                # Kahan on Q = X G^-1/2 with M = diag(theta): ||R|| / sqrt(1-e)
-                # plus the commutator term, plus U's departure from orthonormality.
-                if orthogonality >= .5:
-                    return float("inf")
-                # ||R_exact||_2 <= ||R||_2 + ||D||_2 + ||extra||_2 (spectral norms
-                # of the computed residual and the entrywise rounding bound).
-                block = _spectral_norm_bound(residual_block[:, :m])
-                block += _spectral_norm_bound(direct[:, :m])
-                block += float(np.linalg.norm(extra[:m]))
-                spread = float(theta[m-1]-theta[0])
-                return (block/np.sqrt(1.-orthogonality) + 1.02*np.sqrt(1.+orthogonality)*spread*orthogonality
-                        # ||H_U - H_orthonormal|| <= (2 + lift) e (1 + e) for
-                        # ||U.T U - I||_2 <= e; compressions of A (||A|| <= 1)
-                        # onto complements at angle phi differ by at most
-                        # 2 sqrt(2) sin(phi).
-                        + (2.+_RIGID_LIFT)*gram_error*(1.+gram_error)*1.01 + 2.9*rigid_angle)
-
-            group, shift, separation = None, None, None
-            for m in range(1, rank+1):
-                rho = bound(m)
-                upper = float(theta[m-1]) + rho
-                if not np.isfinite(upper) or upper >= 2.:
-                    break
-                if m < rank:
-                    following = float(theta[m] - residuals[m])
-                    if following-upper > 2.*_INERTIA_SEPARATION:
-                        group, shift = m, .5*(upper+min(following, 2.))
-                        separation = shift-upper
-                        break
-                elif rank == n-6:  # every elastic eigenvalue is enclosed
-                    group, shift = m, min(upper+max(_INERTIA_SEPARATION, .5*abs(upper)), .5*(upper+2.))
-                    separation = shift-upper
-            if group is not None or k == attempts[-1]:
-                break
-    finally:
-        if isinstance(handle, _PardisoLDLT):
-            handle.release()
-            if handle.release_error:
-                common["factorization_release_error"] = handle.release_error
-        del handle
-    value = float(theta[0])
-    spectrum = {"ritz_values": theta.tolist(), "ritz_residuals": residuals.tolist(),
-                "ritz_computed_residuals": computed_residuals.tolist(),
-                "ritz_basis_rank": rank, "ritz_orthogonality_bound": orthogonality,
-                "rigid_basis_orthogonality_bound": gram_error, "rigid_subspace_angle_bound": rigid_angle}
-    if group is None:
-        return refuse("No spectral gap among the computed Ritz values for an inertia count",
-                      minimum_eigenvalue=value, **spectrum)
-    rho = bound(group)
-    # The reported residual bounds the true one; the subtraction is safe.
-    residual = rho + 4.*_EPS*(abs(value)+rho)
-    lower = value - residual
-    result = {**common, "minimum_eigenvalue": value, "eigenpair_residual": residual,
-              "eigenvalue_lower_margin": lower, "operator_applications": calls, **spectrum,
-              "certified_group_size": group, "inertia_shift": shift,
-              "residual_bound_terms": {
-                  "computed_block": float(np.linalg.norm(residual_block[:, :group], 2)),
-                  "entrywise_rounding": float(np.linalg.norm(direct[:, :group], 2)),
-                  "propagated_rounding": float(np.linalg.norm(extra[:group])),
-                  "rigid_basis": (2.+_RIGID_LIFT)*gram_error*(1.+gram_error)*1.01,
-                  "rigid_span": 2.9*rigid_angle}}
-    if not (np.isfinite(value) and residual <= _EIGENPAIR_LIMIT and lower > _ELASTIC_MARGIN*(1.+4.*_EPS)):
-        return {"status": "unresolved", **result}
+    A, formed = _formed_scaled_stiffness(K, np.asarray(scale, dtype=float))
+    if A is None:
+        return refuse(formed.pop("error"), **formed)
+    common.update(stiffness_scale=formed["stiffness_scale"])
+    V, rigid = _rigid_border(np.asarray(R, dtype=float), np.asarray(scale, dtype=float))
+    common.update({key: value for key, value in rigid.items() if key != "error"})
+    if V is None:
+        return refuse(rigid["error"])
+    alpha, s = formed["alpha"], rigid["rigid_subspace_sine_bound"]
+    delta_A = formed["delta_A"]
+    delta_R = _up(2.*alpha*s/_down(1.-s))
+    allowed = _down(_CERTIFICATE_ALLOWANCE_CAP - delta_A - delta_R)
+    common["allowances"] = {"formation": delta_A, "rigid_span": delta_R}
+    if not allowed > 0.:
+        return refuse("Formation and rigid-span allowances exceed the allowance cap")
+    shift = _up(_ELASTIC_MARGIN*(1.+2.**-20) + delta_A + delta_R + allowed)
+    # Lemma E: kappa = phi(alpha)^2 / min(1, sigma_V)^2 with
+    # phi(a) = (a + sqrt(a^2 + 4))/2 = ||[[I, 0], [X, I]]||_2 for ||X||_2 = a;
+    # the shifted diagonal is rounded once (1.01 u (alpha + t)).
+    sigma = min(1., rigid["rigid_sigma_min_bound"])
+    phi = _up(.5*(alpha+np.sqrt(_up(alpha*alpha+4.))))
+    kappa = _up(phi*phi/_down(sigma*sigma))
+    diagonal = _up(1.01*_U*(alpha+shift))
+    factor_limit = _down(allowed/kappa - diagonal)
+    common.update(inertia_shift=shift, congruence_constant=kappa, factor_error_limit=factor_limit)
+    if not factor_limit > 0.:
+        return refuse("No factor-error allowance left under the allowance cap")
     cancellation_safe_point(token, "inertia_relief.mechanism_inertia")
+    bordered = _bordered(A, V, shift)
+    del A
     try:
-        inertia = _symmetric_inertia(_bordered(A, U, shift), separation=separation)
+        inertia = _symmetric_inertia(bordered, factor_error_limit=factor_limit)
     except _InertiaUnavailable as exc:
-        return {"status": "unresolved", **result, "error": f"Inertia count unavailable: {exc}"}
+        return refuse(f"Inertia count unavailable: {exc}")
+    finally:
+        del bordered
     cancellation_safe_point(token, "inertia_relief.mechanism_inertia_done")
+    delta_E = _up(kappa*(inertia["factor_error_bound"]+diagonal))
+    # Lemma E needs delta_E below the 6 rigid pivots' gap nu of Gamma.
+    g = alpha+shift
+    nu = _down(2./_up(g+np.sqrt(g*g+4.)))
     below = inertia["negative"]-6
-    result.update(inertia_eigenvalues_below_shift=below, inertia_backend=inertia["backend"],
+    common["allowances"]["factor"] = delta_E
+    common.update(inertia_negative=inertia["negative"], inertia_positive=inertia["positive"],
+                  inertia_eigenvalues_below_shift=below, inertia_backend=inertia["backend"],
                   inertia_backend_failures=inertia["failures"],
-                  inertia_solve_backward_error=inertia["solve_backward_error"])
+                  factor_error_bound=inertia["factor_error_bound"],
+                  factor_error_bound_kind=inertia["factor_error_bound_kind"])
+    if "solve_backward_error" in inertia:
+        common["inertia_solve_backward_error"] = inertia["solve_backward_error"]
     if inertia.get("release_error"):
-        result["inertia_release_error"] = inertia["release_error"]
-    if below != group:
-        return {"status": "unresolved", **result,
-                "error": f"Inertia count {below} below the shift differs from the {group} enclosed Ritz values"}
-    return {"status": "resolved", **result}
+        common["inertia_release_error"] = inertia["release_error"]
+    if not (delta_E <= allowed and delta_E < nu):
+        return refuse(f"Factor error allowance {delta_E:.3e} exceeds {allowed:.3e}")
+    if below < 0:
+        return refuse(f"Inertia count {inertia['negative']} is below the six rigid border pivots")
+    if below != 0:
+        return refuse(f"Inertia count: {below} elastic eigenvalue(s) at or below the shift {shift:.3e}; "
+                      f"the smallest is not proven above the gate {_ELASTIC_MARGIN:.0e} "
+                      f"(refused band ({_ELASTIC_MARGIN:.0e}, {shift:.3e}] or lower)")
+    lower = _down(shift - delta_A - delta_R - delta_E)
+    # Main's two gate fields keep their meaning: the lower margin is a proven
+    # lower bound of the smallest elastic eigenvalue, and nothing further is
+    # to be subtracted from it (no eigenpair is computed: residual 0.0).
+    common.update(certified_lower_bound=lower, eigenvalue_lower_margin=lower, eigenpair_residual=0.)
+    if not lower > _ELASTIC_MARGIN:
+        return refuse("Certified lower bound does not exceed the gate")
+    return {"status": "resolved", **common}
 
 
 class _Stage1BudgetExhausted(Exception):

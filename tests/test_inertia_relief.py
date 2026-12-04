@@ -324,11 +324,10 @@ def test_thin_shell_mechanism_certificate_is_bounded_and_exact():
     mechanism = result.diagnostics["mechanism"]
     assert mechanism["status"] == "resolved"
     assert mechanism["decided_by"] == "stage2_certificate"
-    assert mechanism["operator_applications"] <= 1000
+    assert mechanism["operator_applications"] == 0
     reference = _dense_elastic_spectrum(model)
-    assert reference[0] > 1e-12
-    np.testing.assert_allclose(mechanism["minimum_eigenvalue"], reference[0], rtol=1e-6)
-    assert mechanism["eigenvalue_lower_margin"] <= reference[0]+1e-15
+    assert reference[0] > 2e-12
+    assert 1e-12 < mechanism["certified_lower_bound"] <= reference[0]
 
 
 def _negative_bar():
@@ -364,7 +363,7 @@ def _stage2_only(monkeypatch):
     monkeypatch.setattr(module, "_STAGE1_APPLICATION_BUDGET", 0)
 
 
-def test_double_smallest_eigenvalue_is_certified_as_a_group(monkeypatch):
+def test_double_smallest_eigenvalue_is_certified(monkeypatch):
     """Equal bending inertias give a double smallest elastic eigenvalue (stage 2)."""
     _stage2_only(monkeypatch)
     model = FEModel("round-bar")
@@ -379,13 +378,12 @@ def test_double_smallest_eigenvalue_is_certified_as_a_group(monkeypatch):
     mechanism = result.diagnostics["mechanism"]
     spectrum = _dense_elastic_spectrum(model)
     assert abs(spectrum[1]-spectrum[0]) <= 1e-8*spectrum[0]
-    assert mechanism["certified_group_size"] == 2
-    assert mechanism["inertia_eigenvalues_below_shift"] == 2
-    np.testing.assert_allclose(mechanism["minimum_eigenvalue"], spectrum[0], rtol=1e-8)
-    assert mechanism["eigenvalue_lower_margin"] <= spectrum[0]
+    assert mechanism["status"] == "resolved"
+    assert mechanism["inertia_eigenvalues_below_shift"] == 0
+    assert 1e-12 < mechanism["certified_lower_bound"] <= spectrum[0]
 
 
-def test_certificate_without_pardiso_uses_generic_factor_and_dense_inertia(monkeypatch):
+def test_certificate_without_pardiso_uses_dense_inertia(monkeypatch):
     import anyfesolver.inertia_relief as module
 
     class Unavailable:
@@ -398,22 +396,15 @@ def test_certificate_without_pardiso_uses_generic_factor_and_dense_inertia(monke
     assert result.converged, result.to_dict()
     mechanism = result.diagnostics["mechanism"]
     assert mechanism["inertia_backend"] == "dense"
-    assert mechanism["factorization_backend"] != "pardiso_ldlt"
-    np.testing.assert_allclose(mechanism["minimum_eigenvalue"], _dense_elastic_spectrum(model)[0], rtol=1e-6)
+    assert mechanism["certified_lower_bound"] <= _dense_elastic_spectrum(model)[0]
 
 
-def test_missed_smallest_eigenvalue_is_never_certified(monkeypatch):
-    """Regression: a converged Ritz pair that is not the smallest must not certify
-    (stage 2; stage 1 is main's classifier and keeps main's behaviour)."""
-    import anyfesolver.inertia_relief as module
+def test_negative_elastic_eigenvalue_is_never_certified(monkeypatch):
+    """Stage 2 counts every eigenvalue below the shift, negative ones included."""
     _stage2_only(monkeypatch)
-    real = module.eigsh
-
-    def skip_smallest(operator, k=6, **kwargs):
-        values, vectors = real(operator, k=k+1, **kwargs)
-        keep = np.argsort(values)[1:]
-        return values[keep], vectors[:, keep]
-    monkeypatch.setattr(module, "eigsh", skip_smallest)
-    result = solve_inertia_relief(bar(n=64))
+    model = _negative_bar()
+    assert _dense_elastic_spectrum(model)[0] < 0.
+    result = solve_inertia_relief(model)
     assert result.status == "unresolved_elastic_stiffness", result.to_dict()
     assert result.displacements is None
+    assert result.diagnostics["mechanism"]["inertia_eigenvalues_below_shift"] >= 1

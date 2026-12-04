@@ -75,8 +75,10 @@ For example, `unresolved_elastic_stiffness` identifies an additional/negative/un
 elastic stiffness mode, or an unconverged bounded Lanczos classification. No
 artificial support or physical stiffness is introduced to make a case pass.
 The rank-six lift used by the classifier is solely a numerical spectral device.
-The scaled elastic lower margin must exceed `1e-12`, with eigenpair residual at
-most `1e-13`; a more ill-conditioned valid structure can therefore be refused.
+Stage 1 requires a scaled elastic lower margin above `1e-12` with eigenpair
+residual at most `1e-13`; stage 2 requires a certified lower bound of the smallest
+scaled elastic eigenvalue above `1e-12` (and refuses up to about `2e-12`). A more
+ill-conditioned valid structure can therefore be refused.
 
 Mechanism classification has two stages (`diagnostics["mechanism"]["decided_by"]`).
 
@@ -92,69 +94,153 @@ folded or flat S355 plates of 294 DOFs and more did not finish within 40,000.
 Stage 1 does not prove that its eigenvalue is the smallest (for example, nearly
 dependent rigid columns can pass; see `tests/reproducers/main_near_dependent_rigid.py`).
 
-Stage 2 (`stage2_certificate`, method `shift_invert_lanczos_with_inertia_count`,
-`stage1_application_budget`). `A` is the length-scaled reduced stiffness, used
-unchanged when exactly symmetric, otherwise replaced by its symmetric part
-(`A/2 + A.T/2`; refused if it has subnormal entries, whose halving is inexact),
-and divided entrywise by its largest absolute row sum (`stiffness_scale`); `U` is
-the orthonormalized scaled rigid basis; `C` is `A`
-compressed to the complement of `U`; the certificate operator is
-`H = P A P + 3 U U.T` (`rigid_lift` 3, above every elastic eigenvalue, which is
-at most 1).
+Stage 2 (`stage2_certificate`, method `bordered_inertia_count_at_gate`,
+`stage1_application_budget`; design B, owner decisions D1-D4 of 2026-12-04) answers
+the gate predicate directly with one inertia count; it computes no eigenvalue,
+eigenpair or Lanczos iteration (`operator_applications` 0).
 
-1. The rigid columns must determine their span: the angle between span(R) and
-   span(U) is bounded from exactly rounded Gram matrices
-   (`rigid_subspace_angle_bound`); at or above `1e-6` (nearly dependent columns)
-   stage 2 refuses.
-2. Shift-invert Lanczos at zero: one factorization of `[[A, U], [U.T, 0]]`
-   (PARDISO Bunch-Kaufman LDL^T with explicit settings and no perturbed pivot,
-   otherwise the generic backend, forced to SuperLU when PyPardiso is unusable;
-   `factorization_backend`), 8 Ritz pairs, then 32 and 128 (capped at the elastic
-   dimension) while no gap is found; at most 2000 ARPACK iterations each.
-3. Rayleigh-Ritz with `H` on a rank-checked orthonormal basis of the elastic part
-   of the Lanczos vectors (`ritz_basis_rank`).
-4. Residuals of `H` use exactly rounded inner products with `U`. Their rounding
-   is bounded entrywise (standard `gamma_k` bounds, row by row) and the block
-   bound uses spectral norms of the computed residual and of that entrywise
-   bound, plus norm bounds of the propagated roundings; it also covers the Ritz
-   basis' (`ritz_orthogonality_bound`), `U`'s ((2 + lift) e (1 + e),
-   `rigid_basis_orthogonality_bound`) and the rigid span's (2 sqrt 2 sin phi,
-   `rigid_subspace_angle_bound`) departures; `residual_bound_terms` lists the
-   parts. `ritz_residuals` are per-pair bounds, never below
-   `ritz_computed_residuals` (main's per-pair quantity).
-5. The first group of overlapping enclosures (`certified_group_size` m, bound
-   `rho`) must lie below 2 (so it is elastic) and be followed by a gap of more
-   than `2e-12` holding the shift `s` (`inertia_shift`). By Kahan's theorem m
-   eigenvalues of `C`, counted with multiplicity, lie within `rho` of the group.
-6. The negative inertia of `[[A - s I, U], [U.T, 0]]` minus six counts every
-   eigenvalue of `C` below `s`, with multiplicity and negative ones included
-   (`inertia_eigenvalues_below_shift`; PARDISO as above, otherwise a dense LAPACK
-   Bunch-Kaufman LDL^T up to order 4000; `inertia_backend`). A count of exactly m
-   proves the smallest elastic eigenvalue lies within `rho` of `minimum_eigenvalue`.
+Notation: `K` the stored reduced stiffness, `D = diag(scale)`, `R` the stored rigid
+columns, `W = D^-1 R` (the rigid span), `N` the computed largest absolute row sum
+of the formed symmetric matrix (`stiffness_scale`; the gate is relative to this
+float), `A* = sym(D K D)/N` in exact arithmetic, `A` the formed float matrix, `V`
+the float border (columns of `R/scale`, normalized), `C_X(M)` the compression of
+`M` onto span(X)^perp, `u = 2^-53`, `eta = 2^-1075`, gate `g = 1e-12`.
 
-`eigenpair_residual` is `rho` plus the rounding of the final subtraction, never
-smaller than the first pair's residual bound; `eigenvalue_lower_margin` is
-`minimum_eigenvalue - eigenpair_residual`. The gates are unchanged: residual at
-most `1e-13`, lower margin above `1e-12`. Any other count, no gap, rank zero,
-dependent rigid columns or an unavailable count (no PARDISO and order above
-4000, an ILP64 MKL interface, or a failed factor check) is `unresolved`.
+What a `resolved` stage-2 verdict proves (D3; it makes no claim about what stage 1
+or main would have returned):
 
-Stage-2 floating-point assumption. The inertia count is exact (Sylvester) for
-`B + E`, where `E` is the backward error of the LDL^T factor actually counted.
-For the dense factor `E` is measured directly (`||L D L^T - B||`, reported as
-`factor_backward_error_bound`) and must be below a quarter of the shift
-separation. PARDISO exposes no factor: its `E` is assumed to be of the order of
-one solve's normwise backward error (`inertia_solve_backward_error`, at most
-`1e-12`) and below the shift separation; this is checked, not proved. The
-rounding bounds of step 4 are the standard bounds of Higham (Accuracy and
-Stability, Thm 3.1) with u = eps/2, assuming IEEE double arithmetic in NumPy,
-SciPy and BLAS (any summation order, with or without fused multiply-add).
+> lambda_min(C_W(A*)) >= `certified_lower_bound` > 1e-12, hence `sym(D K D)` is
+> positive definite on span(W)^perp and `K` has no null vector outside span(R),
+
+under two assumptions: (F1) IEEE double arithmetic, round to nearest, with the
+standard model `fl(x op y) = (x op y)(1 + d) + e`, `|d| <= u`, `|e| <= eta`, in
+NumPy, SciPy, BLAS/LAPACK and MKL in any summation order (FMA allowed); and (D4,
+PARDISO backend only) the PARDISO factor's backward error is at most one solve's
+normwise backward error times `||B||_inf`. Everything else is proved by the lemmas
+below. It is about the stored `K_red` and `R`; forming them is upstream and shared
+with stage 1 and the solve.
+
+Procedure:
+
+1. Admission (D2). Finite `K`, finite positive `scale`; the largest absolute row
+   sum of `D K D` and of its symmetric part must lie in `[1e-200, 1e200]`, else
+   `unresolved` ("Stiffness magnitude out of certified range"). Stage 1 is
+   unchanged and still has no such admission.
+2. Form `A` entry by entry (Lemma A) and the border `V` (Lemma R).
+3. Allowances: formation `delta_A`, rigid span `delta_R`; the factor allowance is
+   what is left of the cap, `cap - delta_A - delta_R` (cap `1e-12`,
+   `allowance_cap`). Shift `t = g (1 + 2^-20) + delta_A + delta_R + allowance`
+   (`inertia_shift`, about `2e-12`).
+4. One LDL^T count of `B = [[A - t I, V], [V.T, 0]]`: PARDISO Bunch-Kaufman with
+   explicit settings and no perturbed pivot; otherwise (no PyPardiso, ILP64 MKL,
+   perturbed pivots, or PARDISO's factor bound over its limit) a dense LAPACK
+   LDL^T up to order 4000 with a proved factor bound (Lemma F); otherwise
+   `unresolved` ("Inertia count unavailable"). Each backend's factor-error bound
+   must be at most `factor_error_limit = allowance/kappa - 1.01 u (alpha + t)`.
+5. `resolved` iff the negative count is exactly 6 (positive `n`), the factor
+   allowance `delta_E = kappa (factor bound + 1.01 u (alpha + t))` fits, and
+   `certified_lower_bound = t - delta_A - delta_R - delta_E` (rounded down) exceeds
+   the gate. A count above 6 refuses with the refused-band reason: some elastic
+   eigenvalue is at most `t`.
+
+Lemmas (each constant derived; `alpha` = rounded-up `||A||_inf >= ||A||_2`):
+
+- Lemma U (bound evaluation). Every bound is evaluated in round to nearest on
+  nonnegative quantities with at most 10^6 operations and divisors at least
+  1e-200; the result times `(1 + 2^-20)` plus `1e-100` (`_up`) is an upper bound of
+  the exact value: `(1-u)^(10^6) > 1 - 2^-20/(1+2^-20)`, and underflow errors,
+  amplified by at most 1e200 x 1e10, stay below 1e-100.
+- Lemma A (formation, class 2a). `p_ij = fl(fl(d_i k_ij) d_j)`;
+  `s = p` if exactly symmetric, else `fl(fl(p_ij/2) + fl(p_ji/2))`;
+  `a_ij = fl(s_ij/N)`. Then `|a_ij - a*_ij| <= 5u h_ij/N + eta (10 + 2 max d)/N + eta`
+  with `h_ij = (|p_ij| + |p_ji|)/2` (three relative roundings and their second-
+  order terms, `< 4.01 u`, plus the absolute underflow terms), nonzero only on the
+  pattern of `K + K.T`. `A - A*` is symmetric, so `||A - A*||_2 <= ` its largest row
+  sum `= delta_A` (`allowances.formation`). Weyl: compressions onto one subspace
+  move by at most `delta_A`.
+- Lemma R (rigid span). `V_ij = fl(fl(R_ij/d_i) c_j)` and `W c = D^-1 R diag(c)`
+  give `||V - W c||_2 <= f = 2.01 u ||V||_F + sqrt(6n) 1.01 eta (2 + max c)`
+  (`rigid_perturbation_bound`). `sigma_min(V) >= sigma_V` (`rigid_sigma_min_bound`)
+  from an exact rational Cholesky test of `G - tau I` (`G` the exactly rounded Gram
+  matrix of `V`) less the Gram rounding `1.01 u (1.01 sqrt(G_ii G_jj) + |G_ij|) + 2 n eta`
+  (Frobenius). For any `w = W c y`, `dist(w, span V) <= f ||y|| <= f ||w||/sigma_min(W c)`,
+  so `s = f/(sigma_V - f)` bounds the sine of the largest principal angle
+  (`rigid_subspace_sine_bound`; `sigma_V <= 2f` or `s >= 0.5` refuses as dependent
+  rigid columns). Compressions of a symmetric `M` (`||M||_2 <= alpha`) onto
+  complements at sine `s`: for the minimizer `x` of one, `y = P x` has
+  `||x - y|| <= s`, `||y||^2 = 1 - ||x - y||^2`, and
+  `y'My <= lambda + 2 s alpha + s^2 alpha`; hence
+  `|lambda_P - lambda_Q| <= 2 alpha s/(1 - s) = delta_R` (`allowances.rigid_span`).
+- Lemma E (count to eigenvalue, the congruence constant). Let `V = Q R_V` (exact
+  thin QR) and `[Z, Q]` orthogonal. `T = diag(I, R_V^-1)` maps `B` to the
+  orthonormal border; in the basis `[Z, Q, I_6]`,
+  `B_Q = L.T diag(C - t I, Gamma) L` exactly, with `C = Z.T A Z`,
+  `Gamma = [[Q.T (A - tI) Q, I], [I, 0]]`, `L = [[I, 0], [N, I]]`, `N = [0; Q.T A Z]`
+  (the Schur complement of `Gamma` is exactly `C - t I`). `||L^-1||_2 = phi(||N||)`
+  with `phi(a) = (a + sqrt(a^2 + 4))/2 <= phi(alpha)`; `Gamma`'s eigenvalues are
+  `(g_i +- sqrt(g_i^2 + 4))/2`: six negative, all of modulus at least
+  `nu = 2/(alpha + t + sqrt((alpha + t)^2 + 4))` (about 0.6). A perturbation `E` of
+  `B` becomes at most `kappa ||E||` on `diag(C - tI, Gamma)` with
+  `kappa = phi(alpha)^2/min(1, sigma_V)^2` (`congruence_constant`, about 2.6-2.7 on
+  the test models and the tripod; the review's inferred 9-16 is not needed). If
+  `C` had an eigenvalue `<= t - delta` with `kappa ||E|| < delta < nu`, the seventh
+  smallest eigenvalue of `diag(C - tI, Gamma)` would be `<= -delta`, and by Weyl
+  that of the perturbed matrix negative: seven negative pivots. So a count of 6
+  for `B + E` proves `lambda_min(C_V(A)) >= t - kappa ||E||`. `E` is the factor's
+  backward error plus the rounding of the shifted diagonal (`1.01 u (alpha + t)`).
+- Lemma F (dense factor). For LAPACK's `L` (row-permuted unit lower triangular,
+  checked) and block-diagonal `d`, `In(L d L.T) = In(d)` exactly; 2x2 pivots are
+  classified by the exact sign of their determinant, zero pivots refuse. With `k_ij`
+  the number of structurally nonzero terms of entry `ij` of `(L d) L.T` plus 2
+  (zero products add exactly), `|L d L.T - B| <= F`,
+  `F = 1.01 gamma_k |L||d||L.T| + 1.01 (|fl(L d L.T) - B| + eta) + 1.01 n eta (2 + 2 max col sum |L|)`,
+  and `||E||_2 <= rho(max(F, F.T)) <= max_i (F x)_i/x_i` for positive `x`
+  (Collatz-Wielandt; `x` from 20 power steps, floored at 1e-30)
+  (`factor_error_bound`, `factor_error_bound_kind` `proved_dense_ldlt`).
+- PARDISO (D4, assumed): `factor_error_bound = solve backward error x ||B||_inf`
+  (`inertia_solve_backward_error`, kind `assumed_from_solve_backward_error`),
+  checked against `factor_error_limit` at run time.
+- Chain: `lambda_min(C_W(A*)) >= lambda_min(C_W(A)) - delta_A >=
+  lambda_min(C_V(A)) - delta_A - delta_R >= t - delta_E - delta_A - delta_R > g`.
+
+Result changes against the previous stage 2 (and main where stage 2 runs):
+models whose smallest scaled elastic eigenvalue lies in `(1e-12, ~2e-12]` now refuse
+(D1); `||D K D||_inf` outside `[1e-200, 1e200]` now refuses in stage 2 (D2; for
+example `diag(1e308, 5e307)` and subnormal-range stiffness, which the previous stage 2
+resolved); the subnormal-range false pass of the previous stage 2 (2-DOF mechanism
+with `c = 1e-315`) is now refused. The dense route's proved factor bound grows with
+the factor's row length (`gamma_k`): at 3,078 DOFs (refined bar) it exceeds the
+allowance, so without an unperturbed PARDISO factor such models refuse (typed);
+150- to 396-DOF models certify.
+
+Diagnostics (stage 2): `status`, `method`, `elastic_dimension`, `eigenvalue_gate`,
+`operator_applications` (0), `allowance_cap`, `stiffness_scale`,
+`rigid_sigma_min_bound`, `rigid_perturbation_bound`, `rigid_subspace_sine_bound`,
+`allowances` (`formation`, `rigid_span`, `factor`), `inertia_shift`,
+`congruence_constant`, `factor_error_limit`, `inertia_negative`, `inertia_positive`,
+`inertia_eigenvalues_below_shift`, `inertia_backend`, `inertia_backend_failures`,
+`factor_error_bound`, `factor_error_bound_kind`, `inertia_solve_backward_error`
+(PARDISO), `certified_lower_bound`, and main's two gate fields:
+`eigenvalue_lower_margin` (= `certified_lower_bound`) and `eigenpair_residual`
+(0.0: no eigenpair is computed and nothing remains to subtract). Removed against
+the previous stage 2: `minimum_eigenvalue`, `ritz_*`, `certified_group_size`,
+`residual_bound_terms`, `factorization_backend*`, `krylov_dimension`,
+`max_iterations`, `rigid_lift`, `residual_gate`, `rigid_basis_orthogonality_bound`,
+`rigid_subspace_angle_bound`.
+
+Measured on the 385,992-DOF floating tripod (saved inputs, 4 threads, PyPardiso
+0.4.7, MKL 2026.0.0): `resolved`, stage 2 in 9.2 s, process peak working set
+2.25 GB (0.36 GB before the call), PARDISO solve backward error 1.8e-17,
+certified lower bound 1.98e-12 (the previous stage 2 refused this model).
+Stage 1 still spends its budget first.
+
 Stage 1 observes a pending cancellation before its budget hands over.
 
 Operator-application counts are reported per stage; there is no fixed wall-time
 promise, and every operator application observes cancellation. The batch memory
-preflight still reserves the former 256-column Lanczos workspace and does not
-price the transient stage-2 factorizations (dense fallback: order-squared).
+preflight still reserves the stage-1 256-column Lanczos workspace and does not
+price the transient stage-2 factorization (dense fallback: several order-squared
+arrays, at most order 4,006).
 
 `SolveCancelled` propagates from existing cancellation safe points, including
 Lanczos iterations. Sparse third-party factorizations remain synchronous; a
