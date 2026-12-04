@@ -78,32 +78,50 @@ The rank-six lift used by the classifier is solely a numerical spectral device.
 The scaled elastic lower margin must exceed `1e-12`, with eigenpair residual at
 most `1e-13`; a more ill-conditioned valid structure can therefore be refused.
 
-Mechanism certificate (`diagnostics["mechanism"]`, method
-`shift_invert_lanczos_with_inertia_count`). `A` is the length-scaled reduced
-stiffness, made exactly symmetric (`(A+A.T)/2`) and divided by its largest
-absolute row sum (`stiffness_scale`); `U` is the orthonormalized scaled rigid
-basis; `C` is `A` compressed to the complement of `U`; the certificate operator is
+Mechanism classification has two stages (`diagnostics["mechanism"]["decided_by"]`).
+
+Stage 1 (`stage1_lanczos`, method `scaled_projected_lanczos`) is main's
+classifier, unchanged: unshifted restarted Lanczos for the smallest eigenvalue of
+the lifted operator (workspace up to 256 columns, at most 2000 ARPACK
+iterations). It runs under a budget of 8,000 operator applications. Any stage-1
+verdict, pass or refusal, stands; only an exhausted budget hands over to stage 2.
+Measured on main: every inertia-relief test model except the two 3,078-DOF
+refined bars needs at most 898 applications, 150-DOF thin shell panels need
+338-7,325, the refined bars need 25,474 (resolved) and 27,138 (refused), and
+folded or flat S355 plates of 294 DOFs and more did not finish within 40,000.
+Stage 1 does not prove that its eigenvalue is the smallest (for example, nearly
+dependent rigid columns can pass; see `tests/reproducers/main_near_dependent_rigid.py`).
+
+Stage 2 (`stage2_certificate`, method `shift_invert_lanczos_with_inertia_count`,
+`stage1_application_budget`). `A` is the length-scaled reduced stiffness, made
+exactly symmetric (`A/2 + A.T/2`) and divided by its largest absolute row sum
+(`stiffness_scale`); `U` is the orthonormalized scaled rigid basis; `C` is `A`
+compressed to the complement of `U`; the certificate operator is
 `H = P A P + 3 U U.T` (`rigid_lift` 3, above every elastic eigenvalue, which is
 at most 1).
 
-1. Shift-invert Lanczos at zero: one factorization of `[[A, U], [U.T, 0]]`
+1. The rigid columns must determine their span: the angle between span(R) and
+   span(U) is bounded from exactly rounded Gram matrices
+   (`rigid_subspace_angle_bound`); at or above `1e-6` (nearly dependent columns)
+   stage 2 refuses.
+2. Shift-invert Lanczos at zero: one factorization of `[[A, U], [U.T, 0]]`
    (PARDISO Bunch-Kaufman LDL^T with explicit settings and no perturbed pivot,
-   otherwise the generic backend; `factorization_backend`), 8 Ritz pairs, then 32
-   and 128 (capped at the elastic dimension) while no gap is found; at most 2000
-   ARPACK iterations each (`krylov_dimension`, `ritz_pairs_requested`).
-2. Rayleigh-Ritz with `H` on a rank-checked orthonormal basis of the elastic part
-   of the Lanczos vectors (`ritz_basis_rank`; rigid or repeated vectors cannot
-   pose as Ritz pairs).
-3. Residuals of `H` use exactly rounded inner products with `U` plus a
-   first-order rounding bound; the group bound also covers the Ritz basis' and
-   `U`'s departure from orthonormality (`ritz_orthogonality_bound`,
-   `rigid_basis_orthogonality_bound`). `ritz_residuals` are per-pair bounds.
-4. The first group of overlapping enclosures (`certified_group_size` m, bound
+   otherwise the generic backend, forced to SuperLU when PyPardiso is unusable;
+   `factorization_backend`), 8 Ritz pairs, then 32 and 128 (capped at the elastic
+   dimension) while no gap is found; at most 2000 ARPACK iterations each.
+3. Rayleigh-Ritz with `H` on a rank-checked orthonormal basis of the elastic part
+   of the Lanczos vectors (`ritz_basis_rank`).
+4. Residuals of `H` use exactly rounded inner products with `U` plus a
+   first-order rounding bound (row by row); the group bound also covers the Ritz
+   basis', `U`'s and the rigid span's departures (`ritz_orthogonality_bound`,
+   `rigid_basis_orthogonality_bound`, `rigid_subspace_angle_bound`).
+   `ritz_residuals` are per-pair bounds.
+5. The first group of overlapping enclosures (`certified_group_size` m, bound
    `rho`) must lie below 2 (so it is elastic) and be followed by a gap of more
    than `2e-12` holding the shift `s` (`inertia_shift`). By Kahan's theorem m
-   distinct eigenvalues of `C` lie within `rho` of the group.
-5. The negative inertia of `[[A - s I, U], [U.T, 0]]` minus six counts every
-   eigenvalue of `C` below `s`, negative ones included
+   eigenvalues of `C`, counted with multiplicity, lie within `rho` of the group.
+6. The negative inertia of `[[A - s I, U], [U.T, 0]]` minus six counts every
+   eigenvalue of `C` below `s`, with multiplicity and negative ones included
    (`inertia_eigenvalues_below_shift`; PARDISO as above, otherwise a dense LAPACK
    Bunch-Kaufman LDL^T up to order 4000; `inertia_backend`). A count of exactly m
    proves the smallest elastic eigenvalue lies within `rho` of `minimum_eigenvalue`.
@@ -111,16 +129,24 @@ at most 1).
 `eigenpair_residual` is `rho` plus the rounding of the final subtraction, never
 smaller than the first pair's residual bound; `eigenvalue_lower_margin` is
 `minimum_eigenvalue - eigenpair_residual`. The gates are unchanged: residual at
-most `1e-13`, lower margin above `1e-12`. Any other count, no gap, rank zero, an
-unavailable count (no PARDISO and order above 4000, an ILP64 MKL interface, or a
-counting solve with backward error above `1e-12`, `inertia_solve_backward_error`)
-is `unresolved`. Limit: the count is exact for the factorization's backward
-error; that error is assumed to stay below the shift separation and is checked
-only by one solve, not bounded a priori. Operator-application counts (inverse
-and `H` applications) are reported; there is no fixed wall-time promise, and
-every operator application observes cancellation. The batch memory preflight
-still reserves the former 256-column Lanczos workspace and does not price the
-transient certificate factorizations.
+most `1e-13`, lower margin above `1e-12`. Any other count, no gap, rank zero,
+dependent rigid columns or an unavailable count (no PARDISO and order above
+4000, an ILP64 MKL interface, or a failed factor check) is `unresolved`.
+
+Stage-2 floating-point assumption. The inertia count is exact (Sylvester) for
+`B + E`, where `E` is the backward error of the LDL^T factor actually counted.
+For the dense factor `E` is measured directly (`||L D L^T - B||`, reported as
+`factor_backward_error_bound`) and must be below a quarter of the shift
+separation. PARDISO exposes no factor: its `E` is assumed to be of the order of
+one solve's normwise backward error (`inertia_solve_backward_error`, at most
+`1e-12`) and below the shift separation; this is checked, not proved. The
+rounding bounds of step 4 are first-order (Higham-type) bounds with a safety
+factor of two.
+
+Operator-application counts are reported per stage; there is no fixed wall-time
+promise, and every operator application observes cancellation. The batch memory
+preflight still reserves the former 256-column Lanczos workspace and does not
+price the transient stage-2 factorizations (dense fallback: order-squared).
 
 `SolveCancelled` propagates from existing cancellation safe points, including
 Lanczos iterations. Sparse third-party factorizations remain synchronous; a

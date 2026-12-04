@@ -347,8 +347,11 @@ class _PardisoLDLT:
                 linalg._pardiso_full_factorize(self.owner.solver, self.prepared, mtype=-2, owner=self.owner)
                 iparm = np.asarray(self.owner.solver.iparm)
                 self.positive, self.negative = int(iparm[21]), int(iparm[22])
-            except BaseException:
+            except BaseException as failure:
                 self.release()
+                if self.release_error and isinstance(failure, Exception):
+                    raise _InertiaUnavailable(f"{type(failure).__name__}: {failure}; "
+                                              f"release also failed: {self.release_error}") from failure
                 raise
 
     def solve(self, rhs: np.ndarray) -> np.ndarray:
@@ -394,8 +397,11 @@ def _dense_inertia(B: sparse.csr_matrix) -> dict[str, Any]:
     dense = B.toarray()
     if not np.array_equal(dense, dense.T):
         raise _InertiaUnavailable("matrix is not exactly symmetric")
-    # d is block diagonal with 1x1 and 2x2 pivots.
-    _, d, _ = linalg.ldl(dense, lower=True, hermitian=True)
+    # dense = lower @ d @ lower.T with d block diagonal (1x1 and 2x2 pivots).
+    lower, d, _ = linalg.ldl(dense, lower=True, hermitian=True)
+    # Backward error of the very factor whose pivots are counted: the count is
+    # Sylvester-exact for dense + E with this E.
+    factor_error = float(np.max(np.abs(lower @ d @ lower.T - dense)))*dense.shape[0]
     pivots, i = [], 0
     while i < d.shape[0]:
         if i+1 < d.shape[0] and d[i+1, i] != 0.:
@@ -407,16 +413,21 @@ def _dense_inertia(B: sparse.csr_matrix) -> dict[str, Any]:
     pivots = np.asarray(pivots)
     if not np.all(np.isfinite(pivots)):
         raise _InertiaUnavailable("dense LDL^T produced nonfinite pivots")
-    error = _solve_backward_error(B, lambda rhs: linalg.solve(dense, rhs, assume_a="sym"))
+    # ||E||_2 <= order * max|E|, relative to ||B||_inf.
+    error = factor_error/float(np.max(np.abs(dense).sum(axis=1)))
     return {"positive": int(np.count_nonzero(pivots > 0.)), "negative": int(np.count_nonzero(pivots < 0.)),
-            "solve_backward_error": error, "release_error": None}
+            "solve_backward_error": error if np.isfinite(error) else float("inf"),
+            "factor_backward_error_bound": factor_error, "release_error": None}
 
 
-def _symmetric_inertia(B: sparse.csr_matrix, backends: tuple = ("pardiso", "dense")) -> dict[str, Any]:
+def _symmetric_inertia(B: sparse.csr_matrix, backends: tuple = ("pardiso", "dense"),
+                       separation: Optional[float] = None) -> dict[str, Any]:
     """Sylvester inertia of a nonsingular symmetric matrix from an LDL^T factor.
 
-    The count is that of B + E for the factor's backward error E. A solve
-    with the factor whose backward error exceeds the accepted value refuses.
+    The count is that of B + E for the factor's backward error E. PARDISO
+    exposes no factor, so one solve's backward error stands in for E (the
+    stated assumption); the dense factor's E is measured directly and must
+    stay below a quarter of the shift ``separation`` when one is given.
     """
     failures = []
     for name in backends:
@@ -436,6 +447,11 @@ def _symmetric_inertia(B: sparse.csr_matrix, backends: tuple = ("pardiso", "dens
             failures.append(f"{name}: solve backward error {counted['solve_backward_error']:.3e} "
                             f"exceeds {_INERTIA_SOLVE_BACKWARD_ERROR:.0e}")
             continue
+        bound = counted.get("factor_backward_error_bound")
+        if separation is not None and bound is not None and not bound <= .25*separation:
+            failures.append(f"{name}: factor backward error {bound:.3e} exceeds a quarter of the "
+                            f"shift separation {separation:.3e}")
+            continue
         return {**counted, "backend": name, "failures": failures}
     raise _InertiaUnavailable("; ".join(failures) or "no inertia backend")
 
@@ -448,12 +464,12 @@ def _accurate_dot(U: np.ndarray, X: np.ndarray) -> np.ndarray:
 
 
 def _certified_residual(A: sparse.csr_matrix, U: np.ndarray, X: np.ndarray, theta: np.ndarray,
-                        row_length: int) -> tuple[np.ndarray, np.ndarray]:
+                        row_length: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Residual columns of the lifted operator and an upper bound of their rounding.
 
     H = P A P + lift U U.T with P = I - U U.T. Products with U use exactly
-    rounded sums; a sparse row product has at most ``row_length`` terms. The
-    bound is a first-order (Higham-type) bound with a safety factor of two.
+    rounded sums; row i of the sparse product has ``row_length[i]`` terms.
+    The bound is a first-order (Higham-type) bound with a safety factor of two.
     """
     coefficients = _accurate_dot(U, X)
     projected = X - U @ coefficients
@@ -462,14 +478,14 @@ def _certified_residual(A: sparse.csr_matrix, U: np.ndarray, X: np.ndarray, thet
     residual = action - U @ back + _RIGID_LIFT*(U @ coefficients) - X*theta
     magnitude = abs(A) @ np.abs(projected)
     norms = np.linalg.norm(X, axis=0)
-    rounding = 2.*_EPS*((row_length+2)*np.linalg.norm(magnitude, axis=0)
+    rounding = 2.*_EPS*(np.linalg.norm((row_length[:, None]+2.)*magnitude, axis=0)
                         + (16.+2.*_RIGID_LIFT)*norms + 2.*np.abs(theta)*norms)
     return residual, rounding
 
 
-def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
-                     token: Any) -> dict[str, Any]:
-    """Certified smallest eigenvalue of the scaled elastic complement.
+def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
+                               token: Any) -> dict[str, Any]:
+    """Stage 2: certified smallest eigenvalue of the scaled elastic complement.
 
     A is the scaled, exactly symmetrized stiffness normalized to ||A||_inf=1;
     C is A compressed to the complement of span(U). H = P A P + 3 U U.T has
@@ -513,19 +529,36 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                     extra.append(int(index))
         if extra:
             return {"status": "mechanism", "zero_stiffness_reduced_dofs": extra}
+    if not (np.all(np.isfinite(modes)) and np.all(np.isfinite(U))):
+        return {"status": "unresolved", "method": _MECHANISM_METHOD, "error": "Nonfinite rigid modes"}
     # One Gram correction U G^-1/2 (same span, exactly rounded G) removes
     # most of the QR rounding from U's orthonormality, which enters the bound.
-    gram_values, gram_vectors = np.linalg.eigh(_accurate_dot(U, U))
-    U = U @ (gram_vectors @ np.diag(gram_values**-.5) @ gram_vectors.T)
+    for _ in range(2):
+        gram_values, gram_vectors = np.linalg.eigh(_accurate_dot(U, U))
+        U = U @ (gram_vectors @ np.diag(gram_values**-.5) @ gram_vectors.T)
+    # The rigid space is span(modes): bound the angle between it and span(U).
+    # sin(angle) <= ||(I - U U.T) modes|| / sigma_min(modes), plus the rounding
+    # of forming modes (2 eps / sigma_min). Nearly dependent rigid columns make
+    # the rigid space numerically undetermined and the bound large.
+    mode_gram = np.linalg.eigvalsh(_accurate_dot(modes, modes))
+    mode_sigma = float(np.sqrt(max(mode_gram[0], 0.)))
+    mode_coefficients = _accurate_dot(U, modes)
+    outside = float(np.linalg.norm(modes - U @ mode_coefficients)) + 2.*_EPS*(
+        float(np.linalg.norm(modes)) + np.sqrt(6.)*float(np.linalg.norm(mode_coefficients)))
+    rigid_angle = (outside+2.*_EPS)/mode_sigma if mode_sigma > 0. else float("inf")
+    if not rigid_angle < 1e-6:
+        return {"status": "unresolved", "method": _MECHANISM_METHOD, "rigid_subspace_angle_bound": rigid_angle,
+                "error": "Rigid modes are numerically dependent; their span is not determined"}
     A = sparse.csr_matrix(sparse.diags(scale) @ K @ sparse.diags(scale))
-    # Factor, count and residual all use one exactly symmetric matrix.
-    A = sparse.csr_matrix((A+A.T)*.5)
+    # Factor, count and residual all use one exactly symmetric matrix (halves
+    # first, so a finite matrix cannot overflow).
+    A = sparse.csr_matrix(A*.5 + A.T*.5)
     norm = float(np.max(np.asarray(abs(A).sum(axis=1)).ravel()))
     if not np.isfinite(norm) or norm <= 0:
-        return {"status": "unresolved", "error": "No finite positive stiffness scale"}
+        return {"status": "unresolved", "method": _MECHANISM_METHOD, "error": "No finite positive stiffness scale"}
     A = sparse.csr_matrix(A / norm)
     A.sort_indices()
-    row_length = int(np.max(np.diff(A.indptr)))
+    row_length = np.diff(A.indptr).astype(float)
     calls = 0
 
     def multiply(vector: np.ndarray) -> np.ndarray:
@@ -555,9 +588,14 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
         if isinstance(exc, SolveCancelled):
             raise
         common["factorization_backend_failures"] = [f"pardiso_ldlt: {type(exc).__name__}: {exc}"]
+        cancellation_safe_point(token, "inertia_relief.mechanism_factorization")
+        options = nullspace_augmented_factorization_options(n)
+        if not _pardiso_available()[0]:
+            # Never let the generic selector reach PyPardiso under an
+            # incompatible (ILP64) MKL interface.
+            options["backend"] = "scipy_superlu"
         try:
-            handle = factorize(bordered, MatrixClass.SYMMETRIC_INDEFINITE,
-                               options=nullspace_augmented_factorization_options(n))
+            handle = factorize(bordered, MatrixClass.SYMMETRIC_INDEFINITE, options=options)
         except Exception as exc:
             if isinstance(exc, SolveCancelled):
                 raise
@@ -598,6 +636,10 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                 return refuse("Lanczos did not converge")
             except ArpackError as exc:
                 return refuse(str(exc))
+            except Exception as exc:  # a failed solve or operator never certifies
+                if isinstance(exc, SolveCancelled):
+                    raise
+                return refuse(f"Shift-invert Lanczos failed: {type(exc).__name__}: {exc}")
             cancellation_safe_point(token, "inertia_relief.mechanism_ritz")
             vectors = np.asarray(vectors, dtype=float)
             if vectors.ndim != 2 or vectors.shape[0] != n or vectors.shape[1] == 0 \
@@ -631,9 +673,11 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                 block += float(np.linalg.norm(rounding[:m]))
                 spread = float(theta[m-1]-theta[0])
                 return (block/np.sqrt(1.-orthogonality) + 1.02*np.sqrt(1.+orthogonality)*spread*orthogonality
-                        + (4.+2.*_RIGID_LIFT)*gram_error)
+                        # compressions of A (||A|| <= 1) onto complements at
+                        # angle phi differ by at most 2 sqrt(2) sin(phi)
+                        + (4.+2.*_RIGID_LIFT)*gram_error + 3.*rigid_angle)
 
-            group, shift = None, None
+            group, shift, separation = None, None, None
             for m in range(1, rank+1):
                 rho = bound(m)
                 upper = float(theta[m-1]) + rho
@@ -643,9 +687,11 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                     following = float(theta[m] - residuals[m])
                     if following-upper > 2.*_INERTIA_SEPARATION:
                         group, shift = m, .5*(upper+min(following, 2.))
+                        separation = shift-upper
                         break
                 elif rank == n-6:  # every elastic eigenvalue is enclosed
                     group, shift = m, min(upper+max(_INERTIA_SEPARATION, .5*abs(upper)), .5*(upper+2.))
+                    separation = shift-upper
             if group is not None or k == attempts[-1]:
                 break
     finally:
@@ -657,7 +703,7 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
     value = float(theta[0])
     spectrum = {"ritz_values": theta.tolist(), "ritz_residuals": residuals.tolist(),
                 "ritz_basis_rank": rank, "ritz_orthogonality_bound": orthogonality,
-                "rigid_basis_orthogonality_bound": gram_error}
+                "rigid_basis_orthogonality_bound": gram_error, "rigid_subspace_angle_bound": rigid_angle}
     if group is None:
         return refuse("No spectral gap among the computed Ritz values for an inertia count",
                       minimum_eigenvalue=value, **spectrum)
@@ -672,7 +718,7 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
         return {"status": "unresolved", **result}
     cancellation_safe_point(token, "inertia_relief.mechanism_inertia")
     try:
-        inertia = _symmetric_inertia(_bordered(A, U, shift))
+        inertia = _symmetric_inertia(_bordered(A, U, shift), separation=separation)
     except _InertiaUnavailable as exc:
         return {"status": "unresolved", **result, "error": f"Inertia count unavailable: {exc}"}
     cancellation_safe_point(token, "inertia_relief.mechanism_inertia_done")
@@ -686,6 +732,111 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
         return {"status": "unresolved", **result,
                 "error": f"Inertia count {below} below the shift differs from the {group} enclosed Ritz values"}
     return {"status": "resolved", **result}
+
+
+class _Stage1BudgetExhausted(Exception):
+    """Stage 1 used its operator-application budget without a verdict."""
+
+
+# Stage 1 (main's classifier) runs until this many operator applications.
+# Measured on main 4f15493: every inertia-relief test model except the two
+# 3,078-DOF refined bars needs <= 898; the 150-DOF thin shell panels need
+# 338-7,325; the refined bars need 25,474 (resolved) and 27,138 (refused);
+# folded or flat S355 plates of 294 DOFs and more did not finish within 40,000.
+_STAGE1_APPLICATION_BUDGET = 8000
+
+
+def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
+                             token: Any, budget: int) -> Optional[dict[str, Any]]:
+    """Stage 1: main's classifier, unchanged, under an operator-application budget.
+
+    Converged extremal Ritz pair on the scaled elastic complement.
+    H=P A P+U U.T has the elastic spectrum of A and six unit eigenvalues.
+    U is n-by-six; no full complement or full dense stiffness is formed.
+    The lift belongs solely to this numerical classification, not the solve.
+    Returns None when the budget is exhausted inside Lanczos.
+    """
+    n = K.shape[0]
+    if n == 6:
+        return {"status": "resolved", "elastic_dimension": 0, "minimum_eigenvalue": None,
+                "eigenpair_residual": 0., "iterations": 0}
+    modes = R / scale[:, None]
+    modes /= np.linalg.norm(modes, axis=0)
+    U, _ = np.linalg.qr(modes, mode="reduced")
+    rows = np.asarray(abs(K).sum(axis=1)).ravel()
+    empty = np.flatnonzero(rows == 0.)
+    if empty.size:
+        # An MPC can make a single independent coordinate an entire rigid
+        # translation. A zero row is an extra mechanism only outside span(U).
+        # More than six independent zero rows cannot fit a rank-six space.
+        extra = empty.tolist() if empty.size > 6 else []
+        if empty.size <= 6:
+            for index in empty:
+                residual = -U @ U[index, :]
+                residual[index] += 1.
+                if np.linalg.norm(residual) > _ERROR_LIMIT:
+                    extra.append(int(index))
+        if extra:
+            return {"status": "mechanism", "zero_stiffness_reduced_dofs": extra}
+    A = sparse.diags(scale) @ K @ sparse.diags(scale)
+    norm = float(np.max(np.asarray(abs(A).sum(axis=1)).ravel()))
+    if not np.isfinite(norm) or norm <= 0:
+        return {"status": "unresolved", "error": "No finite positive stiffness scale"}
+    A = sparse.csr_matrix(A / norm)
+    calls = 0
+    lanczos = True
+
+    def multiply(vector: np.ndarray) -> np.ndarray:
+        nonlocal calls
+        calls += 1
+        if lanczos and calls > budget:
+            raise _Stage1BudgetExhausted
+        cancellation_safe_point(token, "inertia_relief.mechanism_iteration")
+        projected = vector - U @ (U.T @ vector)
+        action = A @ projected
+        return action - U @ (U.T @ action) + U @ (U.T @ vector)
+
+    operator = LinearOperator((n, n), matvec=multiply, dtype=float)
+    # Refined bodies need a larger Krylov space for clustered elastic modes.
+    # This changes neither physical stiffness nor numerical acceptance gates.
+    ncv = _mechanism_krylov_dimension(n)
+    try:
+        values, vectors = eigsh(operator, k=1, which="SA", tol=1.e-15,
+                               maxiter=2000, ncv=ncv,
+                               v0=np.random.default_rng(80613).normal(size=n))
+    except _Stage1BudgetExhausted:
+        return None
+    except ArpackNoConvergence:
+        return {"status": "unresolved", "operator_applications": calls,
+                "max_iterations": 2000, "krylov_dimension": ncv,
+                "error": "Lanczos did not converge"}
+    except ArpackError as exc:
+        return {"status": "unresolved", "operator_applications": calls, "error": str(exc)}
+    lanczos = False
+    value = float(values[0])
+    residual = float(np.linalg.norm(multiply(vectors[:, 0]) - value * vectors[:, 0]))
+    resolved = np.isfinite(value) and residual <= _EIGENPAIR_LIMIT and value-residual > _ELASTIC_MARGIN
+    return {"status": "resolved" if resolved else "unresolved", "elastic_dimension": n-6,
+            "minimum_eigenvalue": value, "eigenpair_residual": residual,
+            "eigenvalue_lower_margin": value-residual, "operator_applications": calls,
+            "max_iterations": 2000, "krylov_dimension": ncv,
+            "stiffness_scale": norm, "eigenvalue_gate": _ELASTIC_MARGIN,
+            "residual_gate": _EIGENPAIR_LIMIT, "method": "scaled_projected_lanczos"}
+
+
+def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
+                     token: Any) -> dict[str, Any]:
+    """Two stages: main's classifier under a budget, then the certificate.
+
+    Any stage-1 verdict (pass or refusal) stands; only an exhausted budget
+    reaches stage 2. ``decided_by`` names the deciding stage.
+    """
+    budget = int(_STAGE1_APPLICATION_BUDGET)
+    first = _lanczos_mechanism_check(K, R, scale, token, budget)
+    if first is not None:
+        return {**first, "decided_by": "stage1_lanczos"}
+    second = _certified_mechanism_check(K, R, scale, token)
+    return {**second, "decided_by": "stage2_certificate", "stage1_application_budget": budget}
 
 
 @dataclass

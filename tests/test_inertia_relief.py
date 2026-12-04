@@ -314,13 +314,16 @@ def _scaled_elastic_operator(model):
 
 def test_thin_shell_mechanism_certificate_is_bounded_and_exact():
     """Regression: the unshifted SA Lanczos needed >100k operator applications here
-    (6,658 already at 150 DOFs); the certificate must finish within a fixed bound."""
+    (6,658 already at 150 DOFs); stage 1 stops at its budget and the stage-2
+    certificate must finish within a fixed bound."""
+    from anyfesolver.inertia_relief import _STAGE1_APPLICATION_BUDGET
     model = folded_thin_plate()
-    token = _capped_token(1000)
+    token = _capped_token(_STAGE1_APPLICATION_BUDGET+1000)
     result = solve_inertia_relief(model, cancellation_token=token)
     assert result.converged, result.to_dict()
     mechanism = result.diagnostics["mechanism"]
     assert mechanism["status"] == "resolved"
+    assert mechanism["decided_by"] == "stage2_certificate"
     assert mechanism["operator_applications"] <= 1000
     reference = _dense_elastic_spectrum(model)
     assert reference[0] > 1e-12
@@ -356,8 +359,14 @@ def test_bordered_inertia_counts_every_eigenvalue_below_the_shift(backend, case)
         assert inertia["negative"]-6 == np.count_nonzero(spectrum < shift), shift
 
 
-def test_double_smallest_eigenvalue_is_certified_as_a_group():
-    """Equal bending inertias give a double smallest elastic eigenvalue."""
+def _stage2_only(monkeypatch):
+    import anyfesolver.inertia_relief as module
+    monkeypatch.setattr(module, "_STAGE1_APPLICATION_BUDGET", 0)
+
+
+def test_double_smallest_eigenvalue_is_certified_as_a_group(monkeypatch):
+    """Equal bending inertias give a double smallest elastic eigenvalue (stage 2)."""
+    _stage2_only(monkeypatch)
     model = FEModel("round-bar")
     model.add_material("steel", 1.e7, .3, density=5.)
     for i, x in enumerate(np.linspace(0., 2., 33), 1):
@@ -383,6 +392,7 @@ def test_certificate_without_pardiso_uses_generic_factor_and_dense_inertia(monke
         def __init__(self, matrix):
             raise module._InertiaUnavailable("pypardiso is not installed")
     monkeypatch.setattr(module, "_PardisoLDLT", Unavailable)
+    _stage2_only(monkeypatch)
     model = folded_thin_plate(4)
     result = solve_inertia_relief(model)
     assert result.converged, result.to_dict()
@@ -393,8 +403,10 @@ def test_certificate_without_pardiso_uses_generic_factor_and_dense_inertia(monke
 
 
 def test_missed_smallest_eigenvalue_is_never_certified(monkeypatch):
-    """Regression: a converged Ritz pair that is not the smallest must not certify."""
+    """Regression: a converged Ritz pair that is not the smallest must not certify
+    (stage 2; stage 1 is main's classifier and keeps main's behaviour)."""
     import anyfesolver.inertia_relief as module
+    _stage2_only(monkeypatch)
     real = module.eigsh
 
     def skip_smallest(operator, k=6, **kwargs):
