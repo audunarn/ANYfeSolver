@@ -77,10 +77,19 @@ artificial support or physical stiffness is introduced to make a case pass.
 The rank-six lift used by the classifier is solely a numerical spectral device.
 The scaled elastic lower margin must exceed `1e-12`, with eigenpair residual at
 most `1e-13`; a more ill-conditioned valid structure can therefore be refused.
-The restarted Lanczos workspace is bounded to 256 columns (or the system size
-when smaller), with at most 2000 ARPACK iterations. Actual operator-application
-counts and the workspace dimension are reported; there is no fixed wall-time
-promise, and every operator application observes cancellation.
+The classifier is shift-invert Lanczos at zero (one sparse factorization of the
+bordered matrix `[[A, U], [U.T, 0]]`, eight Ritz pairs, at most 2000 ARPACK
+iterations), Rayleigh-Ritz with the lifted operator, and an inertia count of
+`[[A - s I, U], [U.T, 0]]` (LDL^T: PARDISO without perturbed pivots, else SuperLU
+with diagonal pivots only) at a shift `s` in the first spectral gap. The first
+group of overlapping Ritz enclosures (block residual `rho`) holds, by Kahan's
+theorem, that many distinct eigenvalues; a count of exactly that many below `s`
+(negative ones included) proves the smallest elastic eigenvalue lies within
+`rho` of the first Ritz value. `eigenpair_residual` is that `rho` (the plain pair
+residual for an isolated eigenvalue). Any other count, missing gap or
+unavailable inertia is `unresolved`. Operator-application counts, the backends
+and the count are reported; there is no fixed wall-time promise, and every
+operator application observes cancellation.
 
 `SolveCancelled` propagates from existing cancellation safe points, including
 Lanczos iterations. Sparse third-party factorizations remain synchronous; a
