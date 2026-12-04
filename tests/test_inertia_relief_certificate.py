@@ -293,3 +293,93 @@ def test_r2_cancellation_after_failed_factorization_is_not_delayed(monkeypatch):
     with pytest.raises(SolveCancelled):
         solve_inertia_relief(folded_thin_plate(4), cancellation_token=token)
     assert not generic
+
+
+# --- round 3 (owner-approved extra round) --------------------------------------
+
+def test_r3_exactly_symmetric_subnormal_stiffness_is_used_unchanged():
+    tiny = 5e-324
+    K = sparse.csr_matrix(block_diag(np.zeros((6, 6)), tiny*np.array([[3., 1.], [1., 3.]])))
+    result = certify(K, np.eye(8, 6), np.ones(8), None)
+    # Exact: eigenvalues (2, 4) tiny, normalized by the row sum 4 tiny -> 0.5.
+    np.testing.assert_allclose(result["minimum_eigenvalue"], .5, rtol=1e-12)
+
+
+def test_r3_nonsymmetric_subnormal_stiffness_refuses():
+    tiny = 5e-324
+    K = sparse.csr_matrix(block_diag(np.zeros((6, 6)), tiny*np.array([[3., 1.], [3., 3.]])))
+    result = certify(K, np.eye(8, 6), np.ones(8), None)
+    assert result["status"] == "unresolved"
+    assert "symmetric part" in result["error"]
+
+
+def test_r3_pending_cancellation_at_the_budget_is_observed_in_stage1(monkeypatch):
+    budget = 40
+    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
+    started = []
+    real = ir._certified_mechanism_check
+    monkeypatch.setattr(ir, "_certified_mechanism_check", lambda *a: started.append(1) or real(*a))
+
+    class Late(CancellationToken):
+        count = 0
+
+        def raise_if_cancelled(self, stage=""):
+            super().raise_if_cancelled(stage)
+            if stage == "inertia_relief.mechanism_iteration":
+                self.count += 1
+                if self.count == budget:
+                    self.cancel("requested during the last stage-1 application")
+    with pytest.raises(SolveCancelled) as caught:
+        solve_inertia_relief(folded_thin_plate(4), cancellation_token=Late())
+    assert caught.value.stage == "inertia_relief.mechanism_iteration"
+    assert not started
+
+
+def _exact_residual_norms(A, U, X, theta, lift):
+    """||H x_j - theta_j x_j|| in exact rational arithmetic on the float inputs."""
+    from fractions import Fraction
+    import math
+    n, m = X.shape
+    Af = [[Fraction(float(v)) for v in row] for row in A.toarray()]
+    Uf = [[Fraction(float(v)) for v in row] for row in U]
+    norms = []
+    for j in range(m):
+        x = [Fraction(float(v)) for v in X[:, j]]
+        c = [sum(Uf[i][k]*x[i] for i in range(n)) for k in range(6)]
+        p = [x[i]-sum(Uf[i][k]*c[k] for k in range(6)) for i in range(n)]
+        a = [sum(Af[i][l]*p[l] for l in range(n) if Af[i][l]) for i in range(n)]
+        b = [sum(Uf[i][k]*a[i] for i in range(n)) for k in range(6)]
+        t = Fraction(float(theta[j]))
+        r = [a[i]-sum(Uf[i][k]*b[k] for k in range(6))+lift*sum(Uf[i][k]*c[k] for k in range(6))-t*x[i]
+             for i in range(n)]
+        norms.append(r)
+    return norms
+
+
+def test_r3_residual_rounding_bound_dominates_the_exact_residual_error():
+    rng = np.random.default_rng(7)
+    n, m = 48, 4
+    dense = rng.normal(size=(n, n))*(rng.uniform(size=(n, n)) < .3)*np.logspace(0, -9, n)[None, :]
+    dense = dense+dense.T
+    A = sparse.csr_matrix(dense/np.max(np.abs(dense).sum(axis=1)))
+    U = np.linalg.qr(rng.normal(size=(n, 6)))[0]
+    X = np.linalg.qr(rng.normal(size=(n, m)) - U @ (U.T @ rng.normal(size=(n, m))))[0]
+    theta = rng.uniform(1e-10, 1e-3, m)
+    row_length = np.diff(A.indptr).astype(float)
+    computed, direct, extra = ir._certified_residual(A, U, X, theta, row_length)
+    rounding = np.linalg.norm(direct, axis=0)+extra
+    exact = _exact_residual_norms(A, U, X, theta, ir._RIGID_LIFT)
+    from fractions import Fraction
+    for j in range(m):
+        error = float(sum((e-Fraction(float(c)))**2 for e, c in zip(exact[j], computed[:, j])))**.5
+        assert error <= rounding[j], (j, error, rounding[j])
+
+
+def test_r3_reported_residual_is_never_looser_than_mains_pair_residual(monkeypatch):
+    _stage2_only(monkeypatch)
+    for model in (bar(n=64), folded_thin_plate(4)):
+        mechanism = solve_inertia_relief(model).diagnostics["mechanism"]
+        group = mechanism["certified_group_size"]
+        plain = mechanism["ritz_computed_residuals"][:group]
+        assert mechanism["eigenpair_residual"] >= max(plain)
+        assert all(b >= p for b, p in zip(mechanism["ritz_residuals"], mechanism["ritz_computed_residuals"]))

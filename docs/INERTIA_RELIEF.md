@@ -93,9 +93,11 @@ Stage 1 does not prove that its eigenvalue is the smallest (for example, nearly
 dependent rigid columns can pass; see `tests/reproducers/main_near_dependent_rigid.py`).
 
 Stage 2 (`stage2_certificate`, method `shift_invert_lanczos_with_inertia_count`,
-`stage1_application_budget`). `A` is the length-scaled reduced stiffness, made
-exactly symmetric (`A/2 + A.T/2`) and divided by its largest absolute row sum
-(`stiffness_scale`); `U` is the orthonormalized scaled rigid basis; `C` is `A`
+`stage1_application_budget`). `A` is the length-scaled reduced stiffness, used
+unchanged when exactly symmetric, otherwise replaced by its symmetric part
+(`A/2 + A.T/2`; refused if it has subnormal entries, whose halving is inexact),
+and divided entrywise by its largest absolute row sum (`stiffness_scale`); `U` is
+the orthonormalized scaled rigid basis; `C` is `A`
 compressed to the complement of `U`; the certificate operator is
 `H = P A P + 3 U U.T` (`rigid_lift` 3, above every elastic eigenvalue, which is
 at most 1).
@@ -111,11 +113,15 @@ at most 1).
    dimension) while no gap is found; at most 2000 ARPACK iterations each.
 3. Rayleigh-Ritz with `H` on a rank-checked orthonormal basis of the elastic part
    of the Lanczos vectors (`ritz_basis_rank`).
-4. Residuals of `H` use exactly rounded inner products with `U` plus a
-   first-order rounding bound (row by row); the group bound also covers the Ritz
-   basis', `U`'s and the rigid span's departures (`ritz_orthogonality_bound`,
-   `rigid_basis_orthogonality_bound`, `rigid_subspace_angle_bound`).
-   `ritz_residuals` are per-pair bounds.
+4. Residuals of `H` use exactly rounded inner products with `U`. Their rounding
+   is bounded entrywise (standard `gamma_k` bounds, row by row) and the block
+   bound uses spectral norms of the computed residual and of that entrywise
+   bound, plus norm bounds of the propagated roundings; it also covers the Ritz
+   basis' (`ritz_orthogonality_bound`), `U`'s ((2 + lift) e (1 + e),
+   `rigid_basis_orthogonality_bound`) and the rigid span's (2 sqrt 2 sin phi,
+   `rigid_subspace_angle_bound`) departures; `residual_bound_terms` lists the
+   parts. `ritz_residuals` are per-pair bounds, never below
+   `ritz_computed_residuals` (main's per-pair quantity).
 5. The first group of overlapping enclosures (`certified_group_size` m, bound
    `rho`) must lie below 2 (so it is elastic) and be followed by a gap of more
    than `2e-12` holding the shift `s` (`inertia_shift`). By Kahan's theorem m
@@ -140,8 +146,10 @@ For the dense factor `E` is measured directly (`||L D L^T - B||`, reported as
 separation. PARDISO exposes no factor: its `E` is assumed to be of the order of
 one solve's normwise backward error (`inertia_solve_backward_error`, at most
 `1e-12`) and below the shift separation; this is checked, not proved. The
-rounding bounds of step 4 are first-order (Higham-type) bounds with a safety
-factor of two.
+rounding bounds of step 4 are the standard bounds of Higham (Accuracy and
+Stability, Thm 3.1) with u = eps/2, assuming IEEE double arithmetic in NumPy,
+SciPy and BLAS (any summation order, with or without fused multiply-add).
+Stage 1 observes a pending cancellation before its budget hands over.
 
 Operator-application counts are reported per stage; there is no fixed wall-time
 promise, and every operator application observes cancellation. The batch memory

@@ -463,24 +463,63 @@ def _accurate_dot(U: np.ndarray, X: np.ndarray) -> np.ndarray:
                      for i in range(U.shape[1])], dtype=float).reshape(U.shape[1], X.shape[1])
 
 
+def _spectral_norm_bound(M: np.ndarray) -> float:
+    """Upper bound of ||M||_2: min(||M||_F, sqrt(lambda_max(fl(M.T M)) + gamma_{n+2} ||M||_F^2))."""
+    M = np.asarray(M, dtype=float)
+    if M.size == 0:
+        return 0.
+    frobenius = float(np.linalg.norm(M))*(1.+_EPS*M.size)
+    if not np.isfinite(frobenius):
+        return float("inf")
+    if frobenius == 0.:
+        return 0.
+    scaled = M/frobenius  # avoids subnormal Gram entries
+    k = M.shape[0]+2
+    gram = float(np.max(np.linalg.eigvalsh(scaled.T @ scaled)))
+    spectral = np.sqrt(max(gram, 0.) + k*_EPS/(1.-k*_EPS) + 4.*M.shape[1]*_EPS)*frobenius
+    return float(min(frobenius, spectral*(1.+1e-12)))
+
+
 def _certified_residual(A: sparse.csr_matrix, U: np.ndarray, X: np.ndarray, theta: np.ndarray,
                         row_length: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Residual columns of the lifted operator and an upper bound of their rounding.
+    """Residual columns of the lifted operator and bounds of their rounding.
 
-    H = P A P + lift U U.T with P = I - U U.T. Products with U use exactly
-    rounded sums; row i of the sparse product has ``row_length[i]`` terms.
-    The bound is a first-order (Higham-type) bound with a safety factor of two.
+    H = P A P + lift U U.T with P = I - U U.T, applied to the stored X with the
+    stored A and U. Returns the computed residual R, an elementwise bound D
+    (|R - R_exact| <= D entrywise, so ||R - R_exact||_2 <= ||D||_2) for the
+    direct roundings, and per-column norm bounds ``extra`` for the propagated
+    ones. Standard bounds with u = eps/2 and gamma_k = k u / (1 - k u)
+    (Higham, Accuracy and Stability, Thm 3.1): a length-k product in any
+    order errs by at most gamma_k |a|.|b|; an exactly rounded sum of rounded
+    products (math.fsum) by u |s| + u sum |a_i b_i|; one operation by u |result|.
+    Row i of the sparse product has ``row_length[i]`` terms.
     """
+    u = _EPS/2.
+
+    def gamma(k: Any) -> Any:
+        return k*u/(1.-k*u)
     coefficients = _accurate_dot(U, X)
     projected = X - U @ coefficients
     action = A @ projected
     back = _accurate_dot(U, action)
     residual = action - U @ back + _RIGID_LIFT*(U @ coefficients) - X*theta
-    magnitude = abs(A) @ np.abs(projected)
-    norms = np.linalg.norm(X, axis=0)
-    rounding = 2.*_EPS*(np.linalg.norm((row_length[:, None]+2.)*magnitude, axis=0)
-                        + (16.+2.*_RIGID_LIFT)*norms + 2.*np.abs(theta)*norms)
-    return residual, rounding
+    absU, absA = np.abs(U), abs(A)
+    Uc, Ub = absU @ np.abs(coefficients), absU @ np.abs(back)
+    # Direct roundings: the sparse product, the two U products in the final
+    # expression and its three additions and two multiplications.
+    direct = (gamma(row_length)[:, None]*(absA @ np.abs(projected))
+              + (1.+gamma(5))*gamma(6)*(Ub + _RIGID_LIFT*Uc)
+              + gamma(5)*(np.abs(action) + Ub + _RIGID_LIFT*Uc + np.abs(X)*np.abs(theta)))
+    # Propagated roundings: the coefficient sums and the projection x - U c
+    # enter through A (||A||_2 <= max row sum of |A|) and the lift; the back
+    # projection sum enters through U. ||U||_2 <= ||U||_F.
+    norm_A = float(np.max(np.asarray(absA.sum(axis=1)).ravel()))*(1.+gamma(int(np.max(row_length, initial=1))))
+    norm_U = float(np.linalg.norm(U))
+    error_c = u*(np.abs(coefficients) + absU.T @ np.abs(X))
+    error_p = np.linalg.norm(u*np.abs(projected) + (1.+u)*gamma(6)*Uc + absU @ error_c, axis=0)
+    error_b = np.linalg.norm(u*(np.abs(back) + absU.T @ np.abs(action)), axis=0)
+    extra = (norm_A*error_p + norm_U*error_b + _RIGID_LIFT*norm_U*np.linalg.norm(error_c, axis=0))*(1.+gamma(8))
+    return residual, direct, extra
 
 
 def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
@@ -540,23 +579,42 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
     # sin(angle) <= ||(I - U U.T) modes|| / sigma_min(modes), plus the rounding
     # of forming modes (2 eps / sigma_min). Nearly dependent rigid columns make
     # the rigid space numerically undetermined and the bound large.
+    # Exactly rounded Gram entries err by at most u (|G| + 1) each: at most
+    # 4 eps in the 2-norm for six unit columns.
     mode_gram = np.linalg.eigvalsh(_accurate_dot(modes, modes))
-    mode_sigma = float(np.sqrt(max(mode_gram[0], 0.)))
+    mode_sigma = float(np.sqrt(max(mode_gram[0]-4.*_EPS, 0.)))
     mode_coefficients = _accurate_dot(U, modes)
-    outside = float(np.linalg.norm(modes - U @ mode_coefficients)) + 2.*_EPS*(
-        float(np.linalg.norm(modes)) + np.sqrt(6.)*float(np.linalg.norm(mode_coefficients)))
-    rigid_angle = (outside+2.*_EPS)/mode_sigma if mode_sigma > 0. else float("inf")
+    # dist(span(modes), span(U)) <= ||modes - U c||_2 for any c; the computed
+    # difference errs entrywise by u |difference| + (1+u) gamma_6 |U| |c|.
+    difference = modes - U @ mode_coefficients
+    u6 = 3.*_EPS/(1.-3.*_EPS)
+    outside = float(np.linalg.norm(difference, 2)) + float(np.linalg.norm(
+        _EPS/2.*np.abs(difference) + (1.+_EPS)*u6*(np.abs(U) @ np.abs(mode_coefficients))))
+    # Forming modes = (R / scale) / ||.|| errs by at most 2 eps per entry.
+    outside += 2.*_EPS*float(np.linalg.norm(modes))
+    rigid_angle = outside/mode_sigma if mode_sigma > 0. else float("inf")
     if not rigid_angle < 1e-6:
         return {"status": "unresolved", "method": _MECHANISM_METHOD, "rigid_subspace_angle_bound": rigid_angle,
                 "error": "Rigid modes are numerically dependent; their span is not determined"}
     A = sparse.csr_matrix(sparse.diags(scale) @ K @ sparse.diags(scale))
-    # Factor, count and residual all use one exactly symmetric matrix (halves
-    # first, so a finite matrix cannot overflow).
-    A = sparse.csr_matrix(A*.5 + A.T*.5)
+    # Factor, count and residual all use one exactly symmetric matrix. An
+    # exactly symmetric matrix is used unchanged; otherwise its symmetric part
+    # A/2 + A.T/2 (halves first, so it cannot overflow) is correctly rounded
+    # only without subnormal entries, whose halving is inexact.
+    if (A != A.T).nnz:
+        magnitudes = np.abs(A.data)
+        if np.any((magnitudes > 0.) & (magnitudes < 2.*np.finfo(float).tiny)):
+            return {"status": "unresolved", "method": _MECHANISM_METHOD,
+                    "error": "Nonsymmetric stiffness with subnormal entries: its symmetric part "
+                             "is not representable"}
+        A = sparse.csr_matrix(A*.5 + A.T*.5)
     norm = float(np.max(np.asarray(abs(A).sum(axis=1)).ravel()))
     if not np.isfinite(norm) or norm <= 0:
         return {"status": "unresolved", "method": _MECHANISM_METHOD, "error": "No finite positive stiffness scale"}
-    A = sparse.csr_matrix(A / norm)
+    # Entrywise division (SciPy's A / s multiplies by 1/s, which overflows for
+    # a subnormal scale); equal entries stay equal, so A stays symmetric.
+    A = sparse.csr_matrix(A, copy=True)
+    A.data = A.data / norm
     A.sort_indices()
     row_length = np.diff(A.indptr).astype(float)
     calls = 0
@@ -619,7 +677,7 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
         return solution - U @ (U.T @ solution) + U @ rigid/_RIGID_LIFT
 
     # Orthonormality of U, from exactly rounded inner products.
-    gram_error = float(np.linalg.norm(_accurate_dot(U, U)-np.eye(6))) + 4.*_EPS
+    gram_error = float(np.linalg.norm(_accurate_dot(U, U)-np.eye(6), 2)) + 4.*_EPS
     operator = LinearOperator((n, n), matvec=multiply, dtype=float)
     inverse_operator = LinearOperator((n, n), matvec=inverse, dtype=float)
     start = np.random.default_rng(80613).normal(size=n)
@@ -632,10 +690,14 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
                 values, vectors = eigsh(operator, k=k, sigma=0., which="LM", OPinv=inverse_operator,
                                         tol=_MECHANISM_LANCZOS_TOL, maxiter=2000, ncv=ncv,
                                         v0=start - U @ (U.T @ start))
-            except ArpackNoConvergence:
-                return refuse("Lanczos did not converge")
-            except ArpackError as exc:
-                return refuse(str(exc))
+            except (ArpackNoConvergence, ArpackError) as exc:
+                if n-6 > 40:
+                    return refuse("Lanczos did not converge" if isinstance(exc, ArpackNoConvergence)
+                                  else str(exc))
+                # A tiny elastic space (ARPACK breaks down on its invariant
+                # subspace): its whole complement basis serves as the Ritz basis.
+                vectors = np.linalg.svd(U, full_matrices=True)[0][:, 6:]
+                common["ritz_basis_source"] = "complement_basis"
             except Exception as exc:  # a failed solve or operator never certifies
                 if isinstance(exc, SolveCancelled):
                     raise
@@ -659,8 +721,9 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
             applied = np.column_stack([multiply(basis[:, j]) for j in range(rank)])
             theta, rotation = np.linalg.eigh(.5*(basis.T @ applied+(basis.T @ applied).T))
             ritz = basis @ rotation
-            residual_block, rounding = _certified_residual(A, U, ritz, theta, row_length)
-            residuals = np.linalg.norm(residual_block, axis=0)+rounding
+            residual_block, direct, extra = _certified_residual(A, U, ritz, theta, row_length)
+            computed_residuals = np.linalg.norm(residual_block, axis=0)
+            residuals = computed_residuals*(1.+1e-12) + np.linalg.norm(direct, axis=0)*(1.+1e-12) + extra
             ritz_gram = ritz.T @ ritz
             orthogonality = float(np.linalg.norm(ritz_gram-np.eye(rank))) + 2.*n*_EPS*rank
 
@@ -669,13 +732,18 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
                 # plus the commutator term, plus U's departure from orthonormality.
                 if orthogonality >= .5:
                     return float("inf")
-                block = float(np.linalg.norm(residual_block[:, :m], 2))*(1.+1e-12)
-                block += float(np.linalg.norm(rounding[:m]))
+                # ||R_exact||_2 <= ||R||_2 + ||D||_2 + ||extra||_2 (spectral norms
+                # of the computed residual and the entrywise rounding bound).
+                block = _spectral_norm_bound(residual_block[:, :m])
+                block += _spectral_norm_bound(direct[:, :m])
+                block += float(np.linalg.norm(extra[:m]))
                 spread = float(theta[m-1]-theta[0])
                 return (block/np.sqrt(1.-orthogonality) + 1.02*np.sqrt(1.+orthogonality)*spread*orthogonality
-                        # compressions of A (||A|| <= 1) onto complements at
-                        # angle phi differ by at most 2 sqrt(2) sin(phi)
-                        + (4.+2.*_RIGID_LIFT)*gram_error + 3.*rigid_angle)
+                        # ||H_U - H_orthonormal|| <= (2 + lift) e (1 + e) for
+                        # ||U.T U - I||_2 <= e; compressions of A (||A|| <= 1)
+                        # onto complements at angle phi differ by at most
+                        # 2 sqrt(2) sin(phi).
+                        + (2.+_RIGID_LIFT)*gram_error*(1.+gram_error)*1.01 + 2.9*rigid_angle)
 
             group, shift, separation = None, None, None
             for m in range(1, rank+1):
@@ -702,6 +770,7 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
         del handle
     value = float(theta[0])
     spectrum = {"ritz_values": theta.tolist(), "ritz_residuals": residuals.tolist(),
+                "ritz_computed_residuals": computed_residuals.tolist(),
                 "ritz_basis_rank": rank, "ritz_orthogonality_bound": orthogonality,
                 "rigid_basis_orthogonality_bound": gram_error, "rigid_subspace_angle_bound": rigid_angle}
     if group is None:
@@ -713,7 +782,13 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
     lower = value - residual
     result = {**common, "minimum_eigenvalue": value, "eigenpair_residual": residual,
               "eigenvalue_lower_margin": lower, "operator_applications": calls, **spectrum,
-              "certified_group_size": group, "inertia_shift": shift}
+              "certified_group_size": group, "inertia_shift": shift,
+              "residual_bound_terms": {
+                  "computed_block": float(np.linalg.norm(residual_block[:, :group], 2)),
+                  "entrywise_rounding": float(np.linalg.norm(direct[:, :group], 2)),
+                  "propagated_rounding": float(np.linalg.norm(extra[:group])),
+                  "rigid_basis": (2.+_RIGID_LIFT)*gram_error*(1.+gram_error)*1.01,
+                  "rigid_span": 2.9*rigid_angle}}
     if not (np.isfinite(value) and residual <= _EIGENPAIR_LIMIT and lower > _ELASTIC_MARGIN*(1.+4.*_EPS)):
         return {"status": "unresolved", **result}
     cancellation_safe_point(token, "inertia_relief.mechanism_inertia")
@@ -789,9 +864,10 @@ def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndar
     def multiply(vector: np.ndarray) -> np.ndarray:
         nonlocal calls
         calls += 1
+        # A pending cancellation is observed before the budget hands over.
+        cancellation_safe_point(token, "inertia_relief.mechanism_iteration")
         if lanczos and calls > budget:
             raise _Stage1BudgetExhausted
-        cancellation_safe_point(token, "inertia_relief.mechanism_iteration")
         projected = vector - U @ (U.T @ vector)
         action = A @ projected
         return action - U @ (U.T @ action) + U @ (U.T @ vector)
