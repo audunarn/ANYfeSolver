@@ -321,6 +321,8 @@ def test_thin_shell_mechanism_certificate_is_bounded_and_exact():
     (6,658 already at 150 DOFs); stage 1 stops at its budget and the stage-2
     certificate must finish within a fixed bound."""
     from anyfesolver.inertia_relief import _STAGE1_APPLICATION_BUDGET
+    if not __import__('anyfesolver').linalg._HAS_PYPARDISO:
+        pytest.skip("stage 2 needs PyPardiso; without it main's classifier decides (test_rb_without_pardiso_*)")
     model = folded_thin_plate()
     token = _capped_token(_STAGE1_APPLICATION_BUDGET+1000)
     result = solve_inertia_relief(model, cancellation_token=token)
@@ -369,6 +371,8 @@ def _stage2_only(monkeypatch):
 
 def test_double_smallest_eigenvalue_is_certified(monkeypatch):
     """Equal bending inertias give a double smallest elastic eigenvalue (stage 2)."""
+    if not __import__('anyfesolver').linalg._HAS_PYPARDISO:
+        pytest.skip("stage 2 needs PyPardiso; without it main's classifier decides (test_rb_without_pardiso_*)")
     _stage2_only(monkeypatch)
     model = FEModel("round-bar")
     model.add_material("steel", 1.e7, .3, density=5.)
@@ -399,12 +403,37 @@ def test_certificate_without_pardiso_uses_dense_inertia(monkeypatch):
     result = solve_inertia_relief(model)
     assert result.converged, result.to_dict()
     mechanism = result.diagnostics["mechanism"]
-    assert mechanism["inertia_backend"] == "dense"
-    assert mechanism["certified_lower_bound"] <= _dense_elastic_spectrum(model)[0]
+    # Unusable PARDISO: stage 2 is unavailable and main's classifier decides (no budget).
+    assert mechanism["decided_by"] == "stage1_lanczos"
+    assert "pypardiso is not installed" in mechanism["stage2_unavailable"]
+    # The standalone certificate still counts densely.
+    K, R, scale = _scaled_inputs(model)
+    certificate = module._certified_mechanism_check(K, R, scale, None)
+    assert certificate["inertia_backend"] == "dense" and certificate["pardiso_unavailable"]
+    assert certificate["certified_lower_bound"] <= _dense_elastic_spectrum(model)[0]
+
+
+def _scaled_inputs(model):
+    import anyfesolver.inertia_relief as module
+    captured = {}
+    real = module._mechanism_check
+
+    def capture(K, R, scale, token):
+        captured.update(K=K, R=R, scale=scale)
+        return real(K, R, scale, token)
+    mp = pytest.MonkeyPatch()
+    mp.setattr(module, "_mechanism_check", capture)
+    try:
+        solve_inertia_relief(model)
+    finally:
+        mp.undo()
+    return captured["K"], captured["R"], captured["scale"]
 
 
 def test_negative_elastic_eigenvalue_is_never_certified(monkeypatch):
     """Stage 2 counts every eigenvalue below the shift, negative ones included."""
+    if not __import__('anyfesolver').linalg._HAS_PYPARDISO:
+        pytest.skip("stage 2 needs PyPardiso; without it main's classifier decides (test_rb_without_pardiso_*)")
     _stage2_only(monkeypatch)
     model = _negative_bar()
     assert _dense_elastic_spectrum(model)[0] < 0.

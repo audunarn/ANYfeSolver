@@ -60,9 +60,13 @@ def test_stage1_verdict_within_budget_is_mains(make):
 def test_budget_exhaustion_hands_over_to_stage2(monkeypatch):
     monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", 50)
     mechanism = solve_inertia_relief(folded_thin_plate(4)).diagnostics["mechanism"]
+    assert mechanism["status"] == "resolved"
+    if not linalg._HAS_PYPARDISO:  # stage 2 unavailable: main's classifier, no budget
+        assert mechanism["decided_by"] == "stage1_lanczos"
+        assert mechanism["operator_applications"] > 50 and "stage2_unavailable" in mechanism
+        return
     assert mechanism["decided_by"] == "stage2_certificate"
     assert mechanism["stage1_application_budget"] == 50
-    assert mechanism["status"] == "resolved"
 
 
 def test_stage1_refusal_stands(monkeypatch):
@@ -136,6 +140,8 @@ def test_ninefold_minimum_is_certified_as_on_main():
 
 @pytest.mark.parametrize("make", [lambda: bar(), lambda: bar(n=64), lambda: folded_thin_plate(4)])
 def test_stage2_resolves_mains_regression_models(monkeypatch, make):
+    if not linalg._HAS_PYPARDISO:
+        pytest.skip("stage 2 needs PyPardiso; without it main's classifier decides (test_rb_without_pardiso_*)")
     _stage2_only(monkeypatch)
     model = make()
     mechanism = solve_inertia_relief(model).diagnostics["mechanism"]
@@ -274,7 +280,8 @@ def test_r2_ilp64_interface_never_reaches_pardiso(monkeypatch):
     K = sparse.diags([0.]*6+list(np.linspace(1e-6, 1., n)), format="csr")
     mechanism = ir._mechanism_check(K, np.eye(n+6, 6), np.ones(n+6), None)
     assert mechanism["status"] == "resolved", mechanism
-    assert mechanism["decided_by"] == "stage1_lanczos" and "ILP64" in mechanism["stage2_unavailable"]
+    assert mechanism["decided_by"] == "stage1_lanczos"
+    assert ("ILP64" if linalg._HAS_PYPARDISO else "pypardiso") in mechanism["stage2_unavailable"]
     assert not reached
 
 def test_r2_failed_check_solve_refuses(monkeypatch):
@@ -307,6 +314,8 @@ def test_r2_release_error_of_a_failed_construction_is_reported(monkeypatch):
 
 
 def test_r2_cancellation_after_failed_factorization_is_not_delayed(monkeypatch):
+    if not linalg._HAS_PYPARDISO:
+        pytest.skip("stage 2 needs PyPardiso; without it main's classifier decides (test_rb_without_pardiso_*)")
     token = CancellationToken()
 
     class Fails:
@@ -563,8 +572,8 @@ def test_rb_h4_programmatic_ilp64_interface_is_refused(monkeypatch):
     if not linalg._HAS_PYPARDISO:
         pytest.skip("PyPardiso is not installed")
     monkeypatch.delenv("MKL_INTERFACE_LAYER", raising=False)
-    monkeypatch.setattr(ir, "_mkl_interface_layer", lambda: 1)
-    assert not ir._pardiso_available()[0]
+    monkeypatch.setattr(ir, "_mkl_interface_layer", lambda *a: 1)
+    assert not ir._pardiso_available(query_layer=True)[0]
 
 
 def _exact_leading_minors_positive(M):
@@ -643,3 +652,100 @@ def test_rb_without_pardiso_stage1_runs_as_on_main(monkeypatch):
     assert set(mechanism) == set(main) | {"decided_by", "stage2_unavailable"}
     assert mechanism["status"] == main["status"] == "resolved"
     assert mechanism["method"] == main["method"] == "scaled_projected_lanczos"
+
+
+# --- final fix round (Codex astra verification of 8fb1792f2) -----------------------
+
+def _duplicate_mechanism():
+    data = np.r_[2.**56, -1., -2.**56, 1., 1.]
+    indices = np.r_[6, 6, 6, 6, 7]
+    indptr = np.r_[np.zeros(7, dtype=int), 4, 5]
+    return sparse.csr_matrix((data, indices, indptr), shape=(8, 8))
+
+
+def test_rf_caller_matrix_is_never_mutated_by_either_stage(monkeypatch):
+    """High: stage 1's abs(K) coalesced the caller's duplicates (main 4f15493 does too)."""
+    _stage2_only(monkeypatch)
+    K = _duplicate_mechanism()
+    before = (K.data.copy(), K.indices.copy(), K.indptr.copy())
+    verdicts = [ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)["status"] for _ in range(2)]
+    for kept, now in zip(before, (K.data, K.indices, K.indptr)):
+        np.testing.assert_array_equal(kept, now)
+    assert verdicts[0] == verdicts[1]
+    if linalg._HAS_PYPARDISO:  # without PARDISO main's classifier decides (main's verdict)
+        assert "resolved" not in verdicts, verdicts
+
+
+def test_rf_broken_pardiso_wrapper_falls_back_to_mains_classifier(monkeypatch):
+    """Medium: a wrapper failure (not a numerical one) means stage 2 is unavailable."""
+    if not linalg._HAS_PYPARDISO:
+        pytest.skip("PyPardiso is not installed")
+    _stage2_only(monkeypatch)
+
+    class Broken:
+        def __init__(self, matrix):
+            raise ImportError("injected wrapper failure")
+    monkeypatch.setattr(ir, "_PardisoLDLT", Broken)
+    K = sparse.diags([0.]*6+[1.5e-12, 1.], format="csr")
+    mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    main = ir._lanczos_mechanism_check(K, np.eye(8, 6), np.ones(8), None, float("inf"))
+    assert mechanism["decided_by"] == "stage1_lanczos", mechanism
+    assert mechanism["status"] == main["status"]
+
+
+def test_rf_availability_check_has_no_process_wide_mkl_effect_when_stage1_decides(monkeypatch):
+    """Medium: MKL_Set_Interface_Layer is only called right before PARDISO is used."""
+    calls = []
+    monkeypatch.setattr(ir, "_mkl_interface_layer", lambda *a: calls.append(1) or 0)
+    mechanism = ir._mechanism_check(*_mechanism_inputs(bar()), None)
+    assert mechanism["decided_by"] == "stage1_lanczos"
+    assert not calls
+
+
+def test_rf_programmatic_ilp64_before_pardiso_falls_back_to_stage1(monkeypatch):
+    if not linalg._HAS_PYPARDISO:
+        pytest.skip("PyPardiso is not installed")
+    _stage2_only(monkeypatch)
+    monkeypatch.setattr(ir, "_mkl_interface_layer", lambda *a: 1)
+    reached = []
+    monkeypatch.setattr(linalg, "_new_mkl_owner", lambda *a, **k: reached.append(1))
+    mechanism = ir._mechanism_check(*_mechanism_inputs(bar()), None)
+    assert mechanism["decided_by"] == "stage1_lanczos" and not reached
+
+
+def test_rf_rescaled_underflowing_duplicate_allowance_is_covered():
+    """Medium: delta_A dominates the documented Lemma A expression evaluated exactly."""
+    from fractions import Fraction
+    a = 2.**-1022
+    # (0,0) single; (0,1) and (1,0) as two equal duplicates each.
+    data = np.r_[2.**-640, a, a, a, a]
+    indices = np.r_[0, 1, 1, 0, 0]
+    indptr = np.r_[0, 3, 5]
+    K = sparse.csr_matrix((data, indices, indptr), shape=(2, 2))
+    scale = np.array([2.**-5, 2.**360])
+    values, _, duplicates = ir._canonical_parts(K)
+    A, formed = ir._formed_scaled_stiffness(values, scale, duplicates)
+    assert A is not None, formed
+    u, eta, N = Fraction(2)**-53, Fraction(2)**-1074, Fraction(formed["stiffness_scale"])
+    Kc = values.toarray()
+    p = (scale[:, None]*Kc)*scale[None, :]
+    e = {(0, 1): Fraction(101, 100)*u*2*Fraction(a), (1, 0): Fraction(101, 100)*u*2*Fraction(a)}
+    d = [Fraction(x) for x in scale]
+    dmax = max(d)
+    rows = []
+    for i in range(2):
+        total = Fraction(0)
+        for j in range(2):
+            if Kc[i, j] == 0 and Kc[j, i] == 0 and (i, j) not in e:
+                continue
+            h = (abs(Fraction(p[i, j]))+abs(Fraction(p[j, i])))/2
+            g = d[i]*d[j]*(e.get((i, j), 0)+e.get((j, i), 0))/2
+            total += 5*u*h/N + Fraction(102, 100)*g/N + eta*(10+2*dmax)/N + eta
+        rows.append(total)
+    assert Fraction(formed["delta_A"]) >= max(rows)
+
+
+def test_rf_six_dof_shortcut_checks_finite_inputs():
+    K = sparse.csr_matrix(np.full((6, 6), np.nan))
+    assert certify(K, np.eye(6), np.ones(6), None)["status"] != "resolved"
+    assert certify(sparse.csr_matrix((6, 6)), np.eye(6), -np.ones(6), None)["status"] != "resolved"

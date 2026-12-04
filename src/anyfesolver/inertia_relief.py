@@ -364,7 +364,7 @@ def _upper(value: float, ops: int, roundings: Optional[int] = None, amplificatio
     rounding. Then computed >= exact (1-u)^ops - roundings eta amplification,
     so exact <= (computed + roundings eta amplification)/(1 - ops u).
     """
-    if not np.isfinite(value) or value < 0.:
+    if not (np.isfinite(value) and np.isfinite(amplification)) or value < 0.:
         return float("inf")
     roundings = ops if roundings is None else roundings
     numerator = _q(value) + Fraction(roundings)*_q(_ETA)*_q(amplification)
@@ -388,12 +388,16 @@ def _bordered(A: sparse.csr_matrix, U: np.ndarray, shift: float) -> sparse.csr_m
     return sparse.bmat([[block, border], [border.T, sparse.csr_matrix((6, 6))]], format="csr")
 
 
-def _mkl_interface_layer() -> Optional[int]:
+def _mkl_interface_layer(requested: int = 0) -> Optional[int]:
     """The mkl_rt integer interface layer (0 LP64, 1 ILP64, +2 GNU), or None.
 
-    MKL_Set_Interface_Layer(LP64) fixes LP64 when the layer is still open and
-    returns the layer in effect when it is already fixed (environment, an
-    earlier programmatic selection, or an earlier MKL call).
+    MKL has no side-effect-free query: MKL_Set_Interface_Layer(requested)
+    fixes ``requested`` when the layer is still open and returns the layer in
+    effect when it is already fixed (environment, an earlier programmatic
+    selection, or an earlier MKL call). It is therefore called only
+    immediately before PyPardiso's first MKL call of a stage-2 count, with
+    the layer that call would fix from the environment (LP64, or GNU,LP64),
+    so it adds no process-wide effect beyond using PARDISO itself.
     """
     import ctypes
     import os
@@ -405,19 +409,25 @@ def _mkl_interface_layer() -> Optional[int]:
         return None
     function = ctypes.CDLL(path).MKL_Set_Interface_Layer
     function.argtypes, function.restype = [ctypes.c_int], ctypes.c_int
-    return int(function(0))
+    return int(function(int(requested)))
 
 
-def _pardiso_available() -> tuple[bool, str]:
+def _pardiso_available(query_layer: bool = False) -> tuple[bool, str]:
+    """Whether PyPardiso can be used. Without ``query_layer`` the check has no
+    side effect (installation and environment only); with it, the MKL layer in
+    effect is read back (see _mkl_interface_layer), right before PARDISO runs."""
     import os
     from . import linalg as solver_linalg
     if not solver_linalg._HAS_PYPARDISO:
         return False, "pypardiso is not installed"
-    if "ILP64" in os.environ.get("MKL_INTERFACE_LAYER", "").upper():
+    setting = os.environ.get("MKL_INTERFACE_LAYER", "").upper()
+    if "ILP64" in setting:
         # PyPardiso passes 32-bit integers; an ILP64 mkl_rt would misread them.
         return False, "MKL_INTERFACE_LAYER selects ILP64; PyPardiso uses 32-bit integers"
+    if not query_layer:
+        return True, ""
     try:
-        layer = _mkl_interface_layer()
+        layer = _mkl_interface_layer(2 if "GNU" in setting else 0)
     except Exception as exc:  # unverifiable interface: fail closed
         return False, f"MKL interface layer not verifiable: {type(exc).__name__}: {exc}"
     if layer is None or layer < 0 or layer & 1:
@@ -440,11 +450,11 @@ class _PardisoLDLT:
     def __init__(self, B: sparse.csr_matrix):
         from . import linalg
         from .threading_policy import current_solver_threads, native_thread_scope
-        available, reason = _pardiso_available()
-        if not available:
-            raise _InertiaUnavailable(reason)
         if (B != B.T).nnz:
             raise _InertiaUnavailable("matrix is not exactly symmetric")
+        available, reason = _pardiso_available(query_layer=True)
+        if not available:
+            raise _InertiaUnavailable(reason)
         self._linalg, self._scope, self._threads = linalg, native_thread_scope, current_solver_threads()
         self.release_error: Optional[str] = None
         linalg._ensure_mkl_rt_env()
@@ -643,18 +653,26 @@ def _symmetric_inertia(B: sparse.csr_matrix, backends: tuple = ("pardiso", "dens
     backend reports a bound of ||E||_2 (dense: proved; PARDISO: assumed from
     one solve, owner D4). A bound above ``factor_error_limit`` (when given)
     or a nonfinite one rejects that backend; the next one is tried after a
-    cancellation safe point.
+    cancellation safe point. A PARDISO failure that is not a perturbed pivot
+    is reported as ``pardiso_unavailable`` (the dispatcher then treats stage
+    2 as unavailable).
     """
     failures = []
+    pardiso_unavailable = False
     for name in backends:
         cancellation_safe_point(token, "inertia_relief.mechanism_inertia")
         try:
             counted = (_pardiso_inertia if name == "pardiso" else _dense_inertia)(B)
         except Exception as exc:  # fail closed: try the next backend, never guess
             from .control import SolveCancelled
+            from . import linalg as solver_linalg
             if isinstance(exc, SolveCancelled):
                 raise
             failures.append(f"{name}: {type(exc).__name__}: {exc}")
+            if name == "pardiso" and not isinstance(exc, solver_linalg.PardisoPerturbedPivotError):
+                # Not a numerical outcome (missing or broken wrapper, interface,
+                # release): PARDISO is unavailable, so stage 2 is.
+                pardiso_unavailable = True
             continue
         positive, negative = counted["positive"], counted["negative"]
         if positive < 0 or negative < 0 or positive+negative != B.shape[0]:
@@ -665,8 +683,11 @@ def _symmetric_inertia(B: sparse.csr_matrix, backends: tuple = ("pardiso", "dens
             failures.append(f"{name}: factor backward error bound {bound:.3e} exceeds the limit "
                             f"{factor_error_limit if factor_error_limit is not None else float('nan'):.3e}")
             continue
-        return {**counted, "backend": name, "failures": failures}
-    raise _InertiaUnavailable("; ".join(failures) or "no inertia backend")
+        return {**counted, "backend": name, "failures": failures,
+                "pardiso_unavailable": pardiso_unavailable}
+    error = _InertiaUnavailable("; ".join(failures) or "no inertia backend")
+    error.pardiso_unavailable = pardiso_unavailable
+    raise error
 
 
 def _accurate_dot(U: np.ndarray, X: np.ndarray) -> np.ndarray:
@@ -715,7 +736,9 @@ def _canonical_parts(K: sparse.spmatrix) -> tuple[sparse.csr_matrix, sparse.csr_
         values = np.add.reduceat(data, starts)
         absolute = np.add.reduceat(np.abs(data), starts)
         multiplicity = np.diff(np.r_[starts, data.size])
-        duplicates = np.where(multiplicity > 1, 1.01*(multiplicity-1)*_U*absolute, 0.)
+        # Rounded up: 1.02 covers the computed absolute sum's gamma_m deficit
+        # and the products' rounding; 2 eta covers underflow in both.
+        duplicates = np.where(multiplicity > 1, 1.02*(multiplicity-1)*_U*absolute + 2.*_ETA, 0.)
     r, c = rows[starts], columns[starts]
 
     def build(entries: np.ndarray) -> sparse.csr_matrix:
@@ -770,7 +793,8 @@ def _formed_scaled_stiffness(K: sparse.csr_matrix, scale: np.ndarray,
     if duplicates is not None:
         G = duplicates.copy()
         with np.errstate(over="ignore", under="ignore"):
-            G.data = (scale[rows]*duplicates.data)*scale[duplicates.indices]
+            # d_i d_j first: an underflow of the last product is not rescaled.
+            G.data = (scale[rows]*scale[duplicates.indices])*duplicates.data
         h = h + (1.02/5./_U)*.5*(np.asarray(G.sum(axis=1)).ravel()+np.asarray(G.sum(axis=0)).ravel())
     pattern = K.copy()
     pattern.data = np.ones_like(pattern.data)
@@ -780,8 +804,12 @@ def _formed_scaled_stiffness(K: sparse.csr_matrix, scale: np.ndarray,
     absolute = _ETA*(10.+2.*float(np.max(scale)))/norm + _ETA
     with np.errstate(over="ignore"):
         row = 5.*_U*h/norm + count*absolute
+    # Amplification of one rounding's absolute error: at most 1/N (<= 1e200)
+    # through h, times the largest duplicate allowance (rounding of d_i d_j),
+    # times terms through count*absolute.
+    largest = float(np.max(duplicates.data, initial=0.)) if duplicates is not None else 0.
     delta_A = _upper(float(np.max(row, initial=0.)), terms+12, roundings=12*terms+40,
-                     amplification=1e200*terms)
+                     amplification=2e200*terms*max(1., largest))
     alpha = _infinity_norm_upper(A)  # ||A||_2 <= ||A||_inf for symmetric A
     return A, {"stiffness_scale": norm, "delta_A": delta_A, "alpha": alpha}
 
@@ -866,7 +894,10 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
         return refuse("Rigid columns or scales do not match the stiffness")
     if n == 6:
         # The elastic complement is {0}: resolved iff the rigid columns are
-        # proven to span the whole space.
+        # proven to span the whole space (finite inputs only).
+        if not (np.all(np.isfinite(sparse.csr_matrix(K).data)) and np.all(np.isfinite(scale))
+                and np.all(scale > 0.) and np.all(np.isfinite(R))):
+            return refuse("Nonfinite stiffness, rigid columns or nonpositive length scale")
         V, rigid = _rigid_border(R, scale)
         common.update({key: value for key, value in rigid.items() if key != "error"})
         if V is None:
@@ -930,7 +961,8 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
     try:
         inertia = _symmetric_inertia(bordered, factor_error_limit=factor_limit, token=token)
     except _InertiaUnavailable as exc:
-        return refuse(f"Inertia count unavailable: {exc}", inertia_count_unavailable=True)
+        return refuse(f"Inertia count unavailable: {exc}", inertia_count_unavailable=True,
+                      pardiso_unavailable=bool(getattr(exc, "pardiso_unavailable", False)))
     finally:
         del bordered
     cancellation_safe_point(token, "inertia_relief.mechanism_inertia_done")
@@ -943,6 +975,7 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
     common.update(inertia_negative=inertia["negative"], inertia_positive=inertia["positive"],
                   inertia_eigenvalues_below_shift=below, inertia_backend=inertia["backend"],
                   inertia_backend_failures=inertia["failures"],
+                  pardiso_unavailable=inertia["pardiso_unavailable"],
                   factor_error_bound=inertia["factor_error_bound"],
                   factor_error_bound_kind=inertia["factor_error_bound_kind"])
     if "solve_backward_error" in inertia:
@@ -1065,24 +1098,29 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
     MKL interface) stage 2 is unavailable and stage 1 runs without a budget,
     exactly as on main; the same happens when stage 2 cannot count
     (``inertia_count_unavailable``). ``decided_by`` names the deciding stage.
-    Stage 2 receives a copy of a noncanonical K, because stage 1's abs(K)
-    coalesces duplicates in place (main's behaviour, kept).
+    The caller's K is never modified: stage 1's abs(K) coalesces duplicate
+    entries in place (main 4f15493 does the same), so a noncanonical K is
+    copied for stage 1 (main's coalesced values, in a private copy) and
+    stage 2 gets its own untouched copy. A stage 2 whose PARDISO failed for a
+    non-numerical reason (``pardiso_unavailable``) is unavailable too.
     """
+    canonical = sparse.csr_matrix(K).has_canonical_format
+    preserved = K if canonical else K.copy()
+    K = K if canonical else K.copy()
     available, reason = _pardiso_available()
     if not available:
         first = _lanczos_mechanism_check(K, R, scale, token, float("inf"))
         return {**first, "decided_by": "stage1_lanczos", "stage2_unavailable": reason}
     budget = int(_STAGE1_APPLICATION_BUDGET)
-    preserved = K if sparse.csr_matrix(K).has_canonical_format else K.copy()
     first = _lanczos_mechanism_check(K, R, scale, token, budget)
     if first is not None:
         return {**first, "decided_by": "stage1_lanczos"}
     second = _certified_mechanism_check(preserved, R, scale, token)
     del preserved
-    if second.get("inertia_count_unavailable"):
+    if second.get("inertia_count_unavailable") or second.get("pardiso_unavailable"):
         third = _lanczos_mechanism_check(K, R, scale, token, float("inf"))
         return {**third, "decided_by": "stage1_lanczos", "stage1_application_budget": budget,
-                "stage2_unavailable": second["error"]}
+                "stage2_unavailable": second.get("error") or "; ".join(second.get("inertia_backend_failures", []))}
     return {**second, "decided_by": "stage2_certificate", "stage1_application_budget": budget}
 
 

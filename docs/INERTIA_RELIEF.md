@@ -101,13 +101,20 @@ eigenpair or Lanczos iteration (`operator_applications` 0).
 
 Availability (programme coordinator, 2026-12-04: no new refusal without PARDISO).
 Stage 2 needs a usable PARDISO: PyPardiso installed and an LP64 MKL interface
-(`MKL_INTERFACE_LAYER` containing `ILP64`, e.g. `ILP64` or `GNU,ILP64`, refuses;
-the layer in effect is also read from `mkl_rt` with `MKL_Set_Interface_Layer(LP64)`,
-which fixes LP64 when still open and otherwise returns the fixed layer). Without it
+(`MKL_INTERFACE_LAYER` containing `ILP64`, e.g. `ILP64` or `GNU,ILP64`, refuses).
+MKL has no side-effect-free query of the layer in effect, so it is read back from
+`mkl_rt` (`MKL_Set_Interface_Layer` with the layer the environment selects, LP64 or
+GNU,LP64, which fixes it when still open and otherwise returns the fixed layer)
+only immediately before stage 2's first PARDISO call, which would fix the same
+layer; a case decided by stage 1 has no MKL side effect. Without a usable PARDISO
 stage 1 runs **without a budget**, exactly main's classifier (`decided_by`
-`stage1_lanczos`, reason in `stage2_unavailable`). When stage 2 runs but cannot
-count (PARDISO perturbed pivots or factor bound over its limit, and no dense count),
-it is likewise followed by stage 1 without a budget. Main's stage 1 is not
+`stage1_lanczos`, reason in `stage2_unavailable`). The same happens when stage 2
+cannot count (PARDISO perturbed pivots or factor bound over its limit, and no dense
+count) and whenever PARDISO failed for a non-numerical reason (an ILP64 layer read
+back, a missing or broken wrapper, a failed release: `pardiso_unavailable`), even if
+a dense count was obtained. The caller's `K` is never modified: stage 1's `abs(K)`
+coalesces duplicate CSR entries in place (main 4f15493 does the same), so a
+noncanonical `K` is copied for stage 1 and, separately, for stage 2. Main's stage 1 is not
 bit-reproducible run to run (its operator-application count varies), so "as on
 main" means the same code path and gates, not identical counts.
 
@@ -192,7 +199,10 @@ Lemmas (each constant derived; `alpha` = an upper bound of `||A||_inf >= ||A||_2
   error numerator (`70`: rows over 64 terms are exactly rounded), dense quotient
   (`2 n + 40`, `a = 1e30`).
 - Lemma A (formation, class 2a). Duplicates: an entry stored as `m > 1` duplicates
-  is their computed sum, within `1.01 (m - 1) u sum |duplicates|` of the exact sum.
+  is their computed sum, within `e = 1.01 (m - 1) u sum |duplicates|` of the exact
+  sum; the stored allowance is rounded up, `1.02 (m - 1) u fl(sum |.|) + 2 eta >= e`,
+  and rescaled as `fl(fl(d_i d_j) e)` (the product of scales first, so an underflow
+  is not rescaled; Lemma U amplification `2e200 k max(1, max e)`).
   `p_ij = fl(fl(d_i k_ij) d_j)`; `s = p` if exactly symmetric, else
   `fl(fl(p_ij/2) + fl(p_ji/2))`; `a_ij = fl(s_ij/N)`. Then
   `|a_ij - a*_ij| <= 5u h_ij/N + 1.02 g_ij/N + eta (10 + 2 max d)/N + eta` with
@@ -282,7 +292,7 @@ eigenpair is computed; `decided_by` names the route). Stage-1 routes may carry
 `rigid_basis_orthogonality_bound`, `rigid_subspace_angle_bound`.
 
 Measured on the 385,992-DOF floating tripod (saved inputs, 4 threads, PyPardiso
-0.4.7, MKL 2026.0.0), after the review fix round: `resolved`, stage 2 in 10.5 s,
+0.4.7, MKL 2026.0.0), after the final fix round: `resolved`, stage 2 in 10.5 s,
 process peak working set 2.26 GB (0.36 GB before the call), PARDISO solve backward
 error bound 1.4e-17, factor allowance used 1.4e-14, certified lower bound 1.98e-12
 (the pre-design-B stage 2 refused this model).
