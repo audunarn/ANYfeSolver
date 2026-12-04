@@ -125,6 +125,19 @@ noncanonical `K` is copied for stage 1 and, separately, for stage 2. Main's stag
 bit-reproducible run to run (its operator-application count varies), so "as on
 main" means the same code path and gates, not identical counts.
 
+Deliberate new refusal (duplicate cancellation; a defect in main). Main 4f15493
+classifies the floating sum of duplicate CSR entries. With cancelling duplicates
+that sum can differ materially from the exact sum: entry `(6, 6)` stored as
+`2^56, -1, -2^56, 1` is exactly 0 (a mechanism), main sums it as 1 and reports
+`resolved` (`tests/reproducers/main_duplicate_cancellation.py`). Before either
+stage, with or without PyPardiso, a noncanonical `K` is now `unresolved` with
+`refusal` `duplicate_cancellation` (`decided_by` `input_admission`) when the
+largest row or column sum of `D |float sum - exact sum| D` exceeds `1e-12` times
+that of the exact matrix. The exact sum is the exactly rounded one
+(`math.fsum`). This is the only exception to the "as on main" statements above.
+Canonical matrices, entries stored at most twice, exactly summed duplicates and
+roundoff-level differences are unaffected. The caller's `K` is not modified.
+
 Notation: `K` the stored reduced stiffness (duplicate CSR entries are summed
 exactly by definition), `D = diag(scale)`, `R` the stored rigid columns,
 `W = D^-1 R` (the rigid span), `N` the computed largest absolute row sum of the

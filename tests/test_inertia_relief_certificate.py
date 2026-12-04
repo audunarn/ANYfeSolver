@@ -664,16 +664,57 @@ def _duplicate_mechanism():
 
 
 def test_rf_caller_matrix_is_never_mutated_by_either_stage(monkeypatch):
-    """High: stage 1's abs(K) coalesced the caller's duplicates (main 4f15493 does too)."""
+    """High: stage 1's abs(K) coalesced the caller's duplicates (main 4f15493 does too).
+
+    Exact entry (6, 6) is 0 (a mechanism) while floating summation gives 1, so
+    the verdict is the typed duplicate refusal, never ``resolved``.
+    """
     _stage2_only(monkeypatch)
     K = _duplicate_mechanism()
     before = (K.data.copy(), K.indices.copy(), K.indptr.copy())
-    verdicts = [ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)["status"] for _ in range(2)]
+    results = [ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None) for _ in range(2)]
     for kept, now in zip(before, (K.data, K.indices, K.indptr)):
         np.testing.assert_array_equal(kept, now)
-    assert verdicts[0] == verdicts[1]
-    if linalg._HAS_PYPARDISO:  # without PARDISO main's classifier decides (main's verdict)
-        assert "resolved" not in verdicts, verdicts
+    for result in results:
+        assert result["status"] == "unresolved", result
+        assert result["refusal"] == "duplicate_cancellation", result
+
+
+@pytest.mark.parametrize("pardiso", [True, False])
+@pytest.mark.parametrize("budget", [0, 8000])
+def test_dup_cancelling_duplicates_are_refused_on_every_route(monkeypatch, pardiso, budget):
+    if not pardiso:
+        _no_pardiso(monkeypatch)
+    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
+    K = _duplicate_mechanism()
+    before = K.data.copy()
+    result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    assert (result["status"], result.get("refusal")) == ("unresolved", "duplicate_cancellation")
+    np.testing.assert_array_equal(K.data, before)
+
+
+def _split_diagonal(first, second):
+    """8-DOF springs with entries (6, 6) and (7, 7) stored as the given duplicates."""
+    data = np.r_[first, second]
+    indices = np.r_[[6]*len(first), [7]*len(second)]
+    indptr = np.r_[np.zeros(7, dtype=int), len(first), len(data)]
+    return sparse.csr_matrix((data, indices, indptr), shape=(8, 8))
+
+
+@pytest.mark.parametrize("pardiso", [True, False])
+@pytest.mark.parametrize("K", [
+    sparse.diags([0.]*6+[1., 1.], format="csr"),       # canonical
+    _split_diagonal([.25, .5, .25], [1.]),             # ordinary assembly
+    _split_diagonal([.1, .2, .7], [.3, .3, .4]),       # rounded, not cancelling
+    _split_diagonal([.1, .2, -.3, 1.], [1.]),          # roundoff-level cancellation
+    _split_diagonal([2.**30, 1., -2.**30], [1.]),      # cancelling but summed exactly
+], ids=["canonical", "assembled", "rounded", "roundoff", "exact"])
+def test_dup_ordinary_matrices_are_not_refused(monkeypatch, pardiso, K):
+    if not pardiso:
+        _no_pardiso(monkeypatch)
+    result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    assert result["status"] == "resolved" and "refusal" not in result, result
+    assert result["decided_by"] == "stage1_lanczos"
 
 
 def test_rf_broken_pardiso_wrapper_falls_back_to_mains_classifier(monkeypatch):

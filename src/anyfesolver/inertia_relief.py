@@ -1097,6 +1097,60 @@ def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndar
             "residual_gate": _EIGENPAIR_LIMIT, "method": "scaled_projected_lanczos"}
 
 
+def _duplicate_cancellation(K: sparse.spmatrix, scale: np.ndarray) -> Optional[str]:
+    """Reason to refuse a noncanonical K whose duplicate summation is not trustworthy.
+
+    Compares the floating sums (scipy ``sum_duplicates`` on a copy, the values
+    stage 1 classifies) with the exactly rounded sums. Refused only when the
+    scaled summation error exceeds the gate relative to the scaled norm of the
+    exact matrix, ``max row or column sum of D |float - exact| D > 1e-12 N``.
+    Two duplicates are one rounding and cannot reach that, so only entries
+    stored three or more times are examined. Never modifies K.
+    """
+    K = sparse.csr_matrix(K)
+    scale = np.asarray(scale, dtype=float)
+    n = K.shape[0]
+    if K.has_canonical_format or scale.shape != (n,) or not (
+            np.all(np.isfinite(K.data)) and np.all(np.isfinite(scale)) and np.all(scale > 0.)):
+        return None  # other inputs keep their existing handling
+    rows = np.repeat(np.arange(n), np.diff(K.indptr))
+    columns = np.asarray(K.indices)[:rows.size]
+    order = np.lexsort((columns, rows))
+    rows, columns, data = rows[order], columns[order], np.asarray(K.data, dtype=float)[:order.size][order]
+    starts = np.flatnonzero(np.r_[True, (rows[1:] != rows[:-1]) | (columns[1:] != columns[:-1])])
+    ends = np.r_[starts[1:], rows.size]
+    repeated = np.flatnonzero(ends-starts > 2)
+    if not repeated.size:
+        return None
+    summed = K.copy()
+    with np.errstate(over="ignore", invalid="ignore"):
+        summed.sum_duplicates()
+    # Both orderings are by (row, column), one entry per group.
+    values = np.asarray(summed.data, dtype=float)
+    error = np.zeros(values.size)
+    for group in repeated:
+        terms = data[starts[group]:ends[group]].tolist()
+        terms.append(-float(values[group]))
+        try:
+            error[group] = -math.fsum(terms)  # float sum minus exact sum
+        except (OverflowError, ValueError):
+            error[group] = np.inf
+    if not np.any(error):
+        return None
+    r, c = rows[starts], columns[starts]
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        def largest_sum(entries: np.ndarray) -> float:
+            scaled = np.abs((scale[r]*entries)*scale[c])
+            return float(max(np.max(np.bincount(r, scaled, n)), np.max(np.bincount(c, scaled, n))))
+        discrepancy = largest_sum(error)
+        norm = largest_sum(values-error)
+    if discrepancy <= _ELASTIC_MARGIN*norm:
+        return None
+    return (f"Noncanonical stiffness: duplicate entries cancel so that floating summation differs from the "
+            f"exact sum by {discrepancy:.3e} in the scaled norm (exact norm {norm:.3e}, gate "
+            f"{_ELASTIC_MARGIN:.0e} relative); pass a matrix with summed duplicates")
+
+
 def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                      token: Any) -> dict[str, Any]:
     """Two stages: main's classifier under a budget, then the certificate.
@@ -1108,12 +1162,21 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
     only ``resolved`` and the D1/D2 refusals (``refusal``) from a clean stage
     2 stand (a recorded PARDISO release failure is not clean). ``decided_by``
     names the deciding stage.
+    Before either stage, on every route, a noncanonical K whose duplicate
+    summation is materially wrong is refused (``_duplicate_cancellation``;
+    ``refusal`` ``duplicate_cancellation``, ``decided_by``
+    ``input_admission``); main reports such a mechanism as resolved.
     The caller's K is never modified: stage 1's abs(K) coalesces duplicate
     entries in place (main 4f15493 does the same), so a noncanonical K is
     copied for stage 1 (main's coalesced values, in a private copy) and
     stage 2 gets its own untouched copy. A stage 2 whose PARDISO failed for a
     non-numerical reason (``pardiso_unavailable``) is unavailable too.
     """
+    cancellation = _duplicate_cancellation(K, scale)
+    if cancellation is not None:
+        return {"status": "unresolved", "refusal": "duplicate_cancellation", "error": cancellation,
+                "elastic_dimension": K.shape[0]-6, "eigenvalue_gate": _ELASTIC_MARGIN,
+                "operator_applications": 0, "decided_by": "input_admission"}
     canonical = sparse.csr_matrix(K).has_canonical_format
     preserved = K if canonical else K.copy()
     K = K if canonical else K.copy()
