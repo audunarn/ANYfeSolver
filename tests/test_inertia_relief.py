@@ -225,8 +225,12 @@ def test_refined_beam_keeps_converged_spectral_classification():
     assert result.converged, result.to_dict()
     mechanism = result.diagnostics["mechanism"]
     assert mechanism["elastic_dimension"] == 3072
-    assert mechanism["eigenvalue_lower_margin"] > 1e-12
-    assert mechanism["eigenpair_residual"] <= 1e-13
+    if mechanism["decided_by"] == "stage2_certificate":  # owner decision D1: count, not residual
+        assert mechanism["inertia_negative"] == 6
+        assert mechanism["certified_lower_bound"] > 1e-12
+    else:
+        assert mechanism["eigenvalue_lower_margin"] > 1e-12
+        assert mechanism["eigenpair_residual"] <= 1e-13
 
 
 @pytest.mark.parametrize("element_type", [ReleasedBeam, NegativeBeam])
