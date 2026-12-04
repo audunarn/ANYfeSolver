@@ -306,6 +306,7 @@ def _scaled_elastic_operator(model):
     modes /= np.linalg.norm(modes, axis=0)
     U, _ = np.linalg.qr(modes)
     A = (scale[:, None]*Kr.toarray())*scale[None, :]
+    A = (A+A.T)*.5
     A /= np.max(np.abs(A).sum(axis=1))
     Z = np.linalg.svd(U, full_matrices=True)[0][:, 6:]
     return sparse.csr_matrix(A), U, np.linalg.eigvalsh(Z.T @ A @ Z)
@@ -334,7 +335,7 @@ def _negative_bar():
     return model
 
 
-@pytest.mark.parametrize("backend", ["pardiso", "superlu"])
+@pytest.mark.parametrize("backend", ["pardiso", "dense"])
 @pytest.mark.parametrize("case", ["thin_plate", "negative_bar"])
 def test_bordered_inertia_counts_every_eigenvalue_below_the_shift(backend, case):
     """The count behind the certificate, against a dense spectrum, near and between eigenvalues."""
@@ -375,7 +376,7 @@ def test_double_smallest_eigenvalue_is_certified_as_a_group():
     assert mechanism["eigenvalue_lower_margin"] <= spectrum[0]
 
 
-def test_certificate_without_pardiso_uses_generic_factor_and_superlu_inertia(monkeypatch):
+def test_certificate_without_pardiso_uses_generic_factor_and_dense_inertia(monkeypatch):
     import anyfesolver.inertia_relief as module
 
     class Unavailable:
@@ -386,7 +387,7 @@ def test_certificate_without_pardiso_uses_generic_factor_and_superlu_inertia(mon
     result = solve_inertia_relief(model)
     assert result.converged, result.to_dict()
     mechanism = result.diagnostics["mechanism"]
-    assert mechanism["inertia_backend"] == "superlu"
+    assert mechanism["inertia_backend"] == "dense"
     assert mechanism["factorization_backend"] != "pardiso_ldlt"
     np.testing.assert_allclose(mechanism["minimum_eigenvalue"], _dense_elastic_spectrum(model)[0], rtol=1e-6)
 

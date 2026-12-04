@@ -77,19 +77,50 @@ artificial support or physical stiffness is introduced to make a case pass.
 The rank-six lift used by the classifier is solely a numerical spectral device.
 The scaled elastic lower margin must exceed `1e-12`, with eigenpair residual at
 most `1e-13`; a more ill-conditioned valid structure can therefore be refused.
-The classifier is shift-invert Lanczos at zero (one sparse factorization of the
-bordered matrix `[[A, U], [U.T, 0]]`, eight Ritz pairs, at most 2000 ARPACK
-iterations), Rayleigh-Ritz with the lifted operator, and an inertia count of
-`[[A - s I, U], [U.T, 0]]` (LDL^T: PARDISO without perturbed pivots, else SuperLU
-with diagonal pivots only) at a shift `s` in the first spectral gap. The first
-group of overlapping Ritz enclosures (block residual `rho`) holds, by Kahan's
-theorem, that many distinct eigenvalues; a count of exactly that many below `s`
-(negative ones included) proves the smallest elastic eigenvalue lies within
-`rho` of the first Ritz value. `eigenpair_residual` is that `rho` (the plain pair
-residual for an isolated eigenvalue). Any other count, missing gap or
-unavailable inertia is `unresolved`. Operator-application counts, the backends
-and the count are reported; there is no fixed wall-time promise, and every
-operator application observes cancellation.
+
+Mechanism certificate (`diagnostics["mechanism"]`, method
+`shift_invert_lanczos_with_inertia_count`). `A` is the length-scaled reduced
+stiffness, made exactly symmetric (`(A+A.T)/2`) and divided by its largest
+absolute row sum (`stiffness_scale`); `U` is the orthonormalized scaled rigid
+basis; `C` is `A` compressed to the complement of `U`; the certificate operator is
+`H = P A P + 3 U U.T` (`rigid_lift` 3, above every elastic eigenvalue, which is
+at most 1).
+
+1. Shift-invert Lanczos at zero: one factorization of `[[A, U], [U.T, 0]]`
+   (PARDISO Bunch-Kaufman LDL^T with explicit settings and no perturbed pivot,
+   otherwise the generic backend; `factorization_backend`), 8 Ritz pairs, then 32
+   and 128 (capped at the elastic dimension) while no gap is found; at most 2000
+   ARPACK iterations each (`krylov_dimension`, `ritz_pairs_requested`).
+2. Rayleigh-Ritz with `H` on a rank-checked orthonormal basis of the elastic part
+   of the Lanczos vectors (`ritz_basis_rank`; rigid or repeated vectors cannot
+   pose as Ritz pairs).
+3. Residuals of `H` use exactly rounded inner products with `U` plus a
+   first-order rounding bound; the group bound also covers the Ritz basis' and
+   `U`'s departure from orthonormality (`ritz_orthogonality_bound`,
+   `rigid_basis_orthogonality_bound`). `ritz_residuals` are per-pair bounds.
+4. The first group of overlapping enclosures (`certified_group_size` m, bound
+   `rho`) must lie below 2 (so it is elastic) and be followed by a gap of more
+   than `2e-12` holding the shift `s` (`inertia_shift`). By Kahan's theorem m
+   distinct eigenvalues of `C` lie within `rho` of the group.
+5. The negative inertia of `[[A - s I, U], [U.T, 0]]` minus six counts every
+   eigenvalue of `C` below `s`, negative ones included
+   (`inertia_eigenvalues_below_shift`; PARDISO as above, otherwise a dense LAPACK
+   Bunch-Kaufman LDL^T up to order 4000; `inertia_backend`). A count of exactly m
+   proves the smallest elastic eigenvalue lies within `rho` of `minimum_eigenvalue`.
+
+`eigenpair_residual` is `rho` plus the rounding of the final subtraction, never
+smaller than the first pair's residual bound; `eigenvalue_lower_margin` is
+`minimum_eigenvalue - eigenpair_residual`. The gates are unchanged: residual at
+most `1e-13`, lower margin above `1e-12`. Any other count, no gap, rank zero, an
+unavailable count (no PARDISO and order above 4000, an ILP64 MKL interface, or a
+counting solve with backward error above `1e-12`, `inertia_solve_backward_error`)
+is `unresolved`. Limit: the count is exact for the factorization's backward
+error; that error is assumed to stay below the shift separation and is checked
+only by one solve, not bounded a priori. Operator-application counts (inverse
+and `H` applications) are reported; there is no fixed wall-time promise, and
+every operator application observes cancellation. The batch memory preflight
+still reserves the former 256-column Lanczos workspace and does not price the
+transient certificate factorizations.
 
 `SolveCancelled` propagates from existing cancellation safe points, including
 Lanczos iterations. Sparse third-party factorizations remain synchronous; a

@@ -276,12 +276,41 @@ class _InertiaUnavailable(RuntimeError):
     """No trustworthy symmetric inertia; the certificate fails closed."""
 
 
+_EPS = float(np.finfo(float).eps)
+# Rigid lift of the certificate operator: ||A|| <= 1, so every elastic
+# eigenvalue is at most 1 and the six lifted ones sit apart at 3.
+_RIGID_LIFT = 3.
+# Ritz pairs per Lanczos attempt (a cluster larger than the first count
+# retries with the next), the smallest distance of the inertia shift from any
+# Ritz enclosure, and the ARPACK tolerance. None is an acceptance gate.
+_MECHANISM_RITZ_PAIRS = (8, 32, 128)
+_INERTIA_SEPARATION = 1.0e-12
+_MECHANISM_LANCZOS_TOL = 1.0e-12
+# Largest bordered order for the dense Bunch-Kaufman count used without an
+# unperturbed PARDISO factor; larger models then refuse (typed).
+_DENSE_INERTIA_LIMIT = 4000
+# Accepted normwise backward error of one solve with the counting factor.
+_INERTIA_SOLVE_BACKWARD_ERROR = 1.0e-12
+_MECHANISM_METHOD = "shift_invert_lanczos_with_inertia_count"
+
+
 def _bordered(A: sparse.csr_matrix, U: np.ndarray, shift: float) -> sparse.csr_matrix:
     """[[A - shift I, U], [U.T, 0]]: its inertia is In(C - shift I) + (6, 6, 0)."""
     n = A.shape[0]
     block = A if shift == 0. else A - shift*sparse.identity(n, format="csr")
     border = sparse.csr_matrix(U)
     return sparse.bmat([[block, border], [border.T, sparse.csr_matrix((6, 6))]], format="csr")
+
+
+def _pardiso_available() -> tuple[bool, str]:
+    import os
+    from . import linalg
+    if not linalg._HAS_PYPARDISO:
+        return False, "pypardiso is not installed"
+    if os.environ.get("MKL_INTERFACE_LAYER", "").upper().startswith("ILP64"):
+        # PyPardiso passes 32-bit integers; an ILP64 mkl_rt would misread them.
+        return False, "MKL_INTERFACE_LAYER selects ILP64; PyPardiso uses 32-bit integers"
+    return True, ""
 
 
 class _PardisoLDLT:
@@ -294,14 +323,19 @@ class _PardisoLDLT:
     reported inertia (iparm[21]/[22]) is that of B. The library defaults
     (perturbation 1e-8) perturb pivots of thin-shell operators, and the
     generic backend then falls back to a sequential SuperLU factorization.
+    The full upper triangle is factorized: B must be exactly symmetric.
     """
 
     def __init__(self, B: sparse.csr_matrix):
         from . import linalg
         from .threading_policy import current_solver_threads, native_thread_scope
-        if not linalg._HAS_PYPARDISO:
-            raise _InertiaUnavailable("pypardiso is not installed")
+        available, reason = _pardiso_available()
+        if not available:
+            raise _InertiaUnavailable(reason)
+        if (B != B.T).nnz:
+            raise _InertiaUnavailable("matrix is not exactly symmetric")
         self._linalg, self._scope, self._threads = linalg, native_thread_scope, current_solver_threads()
+        self.release_error: Optional[str] = None
         linalg._ensure_mkl_rt_env()
         self.prepared = linalg._pardiso_prepared_matrix(linalg._owned_plain_csr(B), -2)
         with native_thread_scope(self._threads, phase="factorization"):
@@ -314,7 +348,7 @@ class _PardisoLDLT:
                 iparm = np.asarray(self.owner.solver.iparm)
                 self.positive, self.negative = int(iparm[21]), int(iparm[22])
             except BaseException:
-                self.owner.release()
+                self.release()
                 raise
 
     def solve(self, rhs: np.ndarray) -> np.ndarray:
@@ -325,71 +359,137 @@ class _PardisoLDLT:
             return np.asarray(solver._call_pardiso(self.prepared, column)).ravel()
 
     def release(self) -> None:
-        self.owner.release()
+        """Free native memory once; a failure is recorded, an interrupt re-raised."""
+        ran, error = self.owner.release()
+        if error is not None:
+            if not isinstance(error, Exception):
+                raise error
+            self.release_error = f"{type(error).__name__}: {error}"
 
 
-def _pardiso_inertia(B: sparse.csr_matrix) -> tuple[int, int]:
+def _solve_backward_error(B: sparse.csr_matrix, solve: Any) -> float:
+    """Normwise backward error of one solve with a fixed right-hand side."""
+    rhs = np.random.default_rng(31337).normal(size=B.shape[0])
+    x = np.asarray(solve(rhs), dtype=float).ravel()
+    norm = float(np.max(np.asarray(abs(B).sum(axis=1)).ravel()))
+    denominator = norm*float(np.max(np.abs(x)))+float(np.max(np.abs(rhs)))
+    value = float(np.max(np.abs(B @ x-rhs)))/denominator
+    return value if np.isfinite(value) else float("inf")
+
+
+def _pardiso_inertia(B: sparse.csr_matrix) -> dict[str, Any]:
     factor = _PardisoLDLT(B)
-    factor.release()
-    return factor.positive, factor.negative
+    try:
+        error = _solve_backward_error(B, factor.solve)
+    finally:
+        factor.release()
+    return {"positive": factor.positive, "negative": factor.negative, "solve_backward_error": error,
+            "release_error": factor.release_error}
 
 
-def _superlu_inertia(B: sparse.csr_matrix) -> tuple[int, int]:
-    """Symmetric LU without off-diagonal pivots: P B P^T = L U, U = D L^T."""
-    from scipy.sparse.linalg import splu
-    lu = splu(sparse.csc_matrix(B), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.,
-              options={"SymmetricMode": True})
-    if not np.array_equal(lu.perm_r, lu.perm_c):
-        raise _InertiaUnavailable("SuperLU used an off-diagonal pivot; no symmetric inertia")
-    pivots = lu.U.diagonal()
+def _dense_inertia(B: sparse.csr_matrix) -> dict[str, Any]:
+    """Dense Bunch-Kaufman LDL^T (LAPACK sytrf): inertia from the 1x1/2x2 blocks."""
+    if B.shape[0] > _DENSE_INERTIA_LIMIT:
+        raise _InertiaUnavailable(f"order {B.shape[0]} exceeds the dense limit {_DENSE_INERTIA_LIMIT}")
+    dense = B.toarray()
+    if not np.array_equal(dense, dense.T):
+        raise _InertiaUnavailable("matrix is not exactly symmetric")
+    # d is block diagonal with 1x1 and 2x2 pivots.
+    _, d, _ = linalg.ldl(dense, lower=True, hermitian=True)
+    pivots, i = [], 0
+    while i < d.shape[0]:
+        if i+1 < d.shape[0] and d[i+1, i] != 0.:
+            pivots.extend(np.linalg.eigvalsh(d[i:i+2, i:i+2]))
+            i += 2
+        else:
+            pivots.append(d[i, i])
+            i += 1
+    pivots = np.asarray(pivots)
     if not np.all(np.isfinite(pivots)):
-        raise _InertiaUnavailable("SuperLU produced nonfinite pivots")
-    return int(np.count_nonzero(pivots > 0.)), int(np.count_nonzero(pivots < 0.))
+        raise _InertiaUnavailable("dense LDL^T produced nonfinite pivots")
+    error = _solve_backward_error(B, lambda rhs: linalg.solve(dense, rhs, assume_a="sym"))
+    return {"positive": int(np.count_nonzero(pivots > 0.)), "negative": int(np.count_nonzero(pivots < 0.)),
+            "solve_backward_error": error, "release_error": None}
 
 
-def _symmetric_inertia(B: sparse.csr_matrix, backends: tuple = ("pardiso", "superlu")) -> dict[str, Any]:
-    """Sylvester inertia of a nonsingular symmetric matrix from an LDL^T factor."""
+def _symmetric_inertia(B: sparse.csr_matrix, backends: tuple = ("pardiso", "dense")) -> dict[str, Any]:
+    """Sylvester inertia of a nonsingular symmetric matrix from an LDL^T factor.
+
+    The count is that of B + E for the factor's backward error E. A solve
+    with the factor whose backward error exceeds the accepted value refuses.
+    """
     failures = []
     for name in backends:
         try:
-            positive, negative = (_pardiso_inertia if name == "pardiso" else _superlu_inertia)(B)
+            counted = (_pardiso_inertia if name == "pardiso" else _dense_inertia)(B)
         except Exception as exc:  # fail closed: try the next backend, never guess
+            from .control import SolveCancelled
+            if isinstance(exc, SolveCancelled):
+                raise
             failures.append(f"{name}: {type(exc).__name__}: {exc}")
             continue
+        positive, negative = counted["positive"], counted["negative"]
         if positive < 0 or negative < 0 or positive+negative != B.shape[0]:
             failures.append(f"{name}: inertia ({positive}, {negative}) does not cover {B.shape[0]} pivots")
             continue
-        return {"positive": positive, "negative": negative, "backend": name, "failures": failures}
+        if not counted["solve_backward_error"] <= _INERTIA_SOLVE_BACKWARD_ERROR:
+            failures.append(f"{name}: solve backward error {counted['solve_backward_error']:.3e} "
+                            f"exceeds {_INERTIA_SOLVE_BACKWARD_ERROR:.0e}")
+            continue
+        return {**counted, "backend": name, "failures": failures}
     raise _InertiaUnavailable("; ".join(failures) or "no inertia backend")
 
 
-# Ritz pairs computed per certificate, and the smallest absolute distance of the
-# inertia shift from every Ritz enclosure (||A|| <= 1). Neither is an
-# acceptance gate: a tight cluster joins its neighbours' group instead.
-_MECHANISM_RITZ_PAIRS = 8
-_INERTIA_SEPARATION = 1.0e-12
-_MECHANISM_LANCZOS_TOL = 1.0e-12
-_MECHANISM_METHOD = "shift_invert_lanczos_with_inertia_count"
+def _accurate_dot(U: np.ndarray, X: np.ndarray) -> np.ndarray:
+    """U.T @ X with each entry an exactly rounded sum of the rounded products."""
+    import math
+    return np.array([[math.fsum((U[:, i]*X[:, j]).tolist()) for j in range(X.shape[1])]
+                     for i in range(U.shape[1])], dtype=float).reshape(U.shape[1], X.shape[1])
+
+
+def _certified_residual(A: sparse.csr_matrix, U: np.ndarray, X: np.ndarray, theta: np.ndarray,
+                        row_length: int) -> tuple[np.ndarray, np.ndarray]:
+    """Residual columns of the lifted operator and an upper bound of their rounding.
+
+    H = P A P + lift U U.T with P = I - U U.T. Products with U use exactly
+    rounded sums; a sparse row product has at most ``row_length`` terms. The
+    bound is a first-order (Higham-type) bound with a safety factor of two.
+    """
+    coefficients = _accurate_dot(U, X)
+    projected = X - U @ coefficients
+    action = A @ projected
+    back = _accurate_dot(U, action)
+    residual = action - U @ back + _RIGID_LIFT*(U @ coefficients) - X*theta
+    magnitude = abs(A) @ np.abs(projected)
+    norms = np.linalg.norm(X, axis=0)
+    rounding = 2.*_EPS*((row_length+2)*np.linalg.norm(magnitude, axis=0)
+                        + (16.+2.*_RIGID_LIFT)*norms + 2.*np.abs(theta)*norms)
+    return residual, rounding
 
 
 def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                      token: Any) -> dict[str, Any]:
     """Certified smallest eigenvalue of the scaled elastic complement.
 
-    H=P A P+U U.T has the elastic spectrum of C=Z.T A Z (Z spans the
-    complement of span(U)) and six unit eigenvalues. U is n-by-six; no full
-    complement or full dense stiffness is formed. The lift belongs solely to
-    this numerical classification, not the solve.
+    A is the scaled, exactly symmetrized stiffness normalized to ||A||_inf=1;
+    C is A compressed to the complement of span(U). H = P A P + 3 U U.T has
+    the spectrum of C (all at most 1) and three six times. U is n-by-six; no
+    full complement or full dense stiffness is formed. The lift belongs solely
+    to this numerical classification, not the solve.
 
     Shift-invert Lanczos at zero applies C^-1 through one factorization of
-    the bordered matrix [[A, U], [U.T, 0]]. Rayleigh-Ritz with H gives Ritz
-    pairs and residuals. The first group of Ritz values whose enclosures
-    overlap (m values, block residual rho) is followed by a gap holding the
-    shift s. By Kahan's theorem m distinct eigenvalues of C lie within rho of
-    the group; the inertia of [[A - s I, U], [U.T, 0]] counts every eigenvalue
-    of C below s, negative ones included. A count of exactly m proves these
-    are all of them, so the smallest eigenvalue of C lies in
-    [theta_1 - rho, theta_1 + rho]. Any other count fails closed.
+    [[A, U], [U.T, 0]]. Rayleigh-Ritz with H on a rank-checked orthonormal
+    basis of the elastic part of the Krylov vectors gives Ritz pairs; their
+    residuals are bounded including rounding, U's and the basis' departure
+    from orthonormality. The first group of overlapping enclosures (m values,
+    bound rho) needs a gap above it holding the shift s and must lie below 2,
+    so its eigenvalues are elastic. By Kahan's theorem m distinct eigenvalues
+    of C lie within rho of the group; the inertia of [[A - s I, U], [U.T, 0]]
+    counts every eigenvalue of C below s, negative ones included. A count of
+    exactly m proves these are all, so min eig C lies in [theta_1 - rho,
+    theta_1 + rho]. The count is exact for the factor's backward error, which
+    is assumed below the shift separation and checked by one solve. Any
+    other outcome is unresolved.
     """
     n = K.shape[0]
     if n == 6:
@@ -413,129 +513,179 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                     extra.append(int(index))
         if extra:
             return {"status": "mechanism", "zero_stiffness_reduced_dofs": extra}
-    A = sparse.diags(scale) @ K @ sparse.diags(scale)
+    # One Gram correction U G^-1/2 (same span, exactly rounded G) removes
+    # most of the QR rounding from U's orthonormality, which enters the bound.
+    gram_values, gram_vectors = np.linalg.eigh(_accurate_dot(U, U))
+    U = U @ (gram_vectors @ np.diag(gram_values**-.5) @ gram_vectors.T)
+    A = sparse.csr_matrix(sparse.diags(scale) @ K @ sparse.diags(scale))
+    # Factor, count and residual all use one exactly symmetric matrix.
+    A = sparse.csr_matrix((A+A.T)*.5)
     norm = float(np.max(np.asarray(abs(A).sum(axis=1)).ravel()))
     if not np.isfinite(norm) or norm <= 0:
         return {"status": "unresolved", "error": "No finite positive stiffness scale"}
     A = sparse.csr_matrix(A / norm)
+    A.sort_indices()
+    row_length = int(np.max(np.diff(A.indptr)))
     calls = 0
 
     def multiply(vector: np.ndarray) -> np.ndarray:
         nonlocal calls
         calls += 1
         cancellation_safe_point(token, "inertia_relief.mechanism_iteration")
-        projected = vector - U @ (U.T @ vector)
-        action = A @ projected
-        return action - U @ (U.T @ action) + U @ (U.T @ vector)
+        rigid = U.T @ vector
+        action = A @ (vector - U @ rigid)
+        return action - U @ (U.T @ action) + _RIGID_LIFT*(U @ rigid)
 
     from .assembly import nullspace_augmented_factorization_options
+    from .control import SolveCancelled
     from .linalg import MatrixClass, factorize
-    k = min(n-6, _MECHANISM_RITZ_PAIRS)
-    ncv = min(n, max(2*k+1, 20))
-    common = {"elastic_dimension": n-6, "max_iterations": 2000, "krylov_dimension": ncv,
-              "ritz_pairs_requested": k, "stiffness_scale": norm, "eigenvalue_gate": _ELASTIC_MARGIN,
-              "residual_gate": _EIGENPAIR_LIMIT, "method": _MECHANISM_METHOD}
+    common = {"elastic_dimension": n-6, "max_iterations": 2000, "stiffness_scale": norm,
+              "eigenvalue_gate": _ELASTIC_MARGIN, "residual_gate": _EIGENPAIR_LIMIT,
+              "rigid_lift": _RIGID_LIFT, "method": _MECHANISM_METHOD}
+
+    def refuse(error: str, **extra: Any) -> dict[str, Any]:
+        return {"status": "unresolved", **common, "operator_applications": calls, **extra, "error": error}
+
     cancellation_safe_point(token, "inertia_relief.mechanism_factorization")
     bordered = _bordered(A, U, 0.)
     try:
         handle = _PardisoLDLT(bordered)
         common["factorization_backend"] = "pardiso_ldlt"
     except Exception as exc:  # no unperturbed PARDISO factor: generic backend
+        if isinstance(exc, SolveCancelled):
+            raise
         common["factorization_backend_failures"] = [f"pardiso_ldlt: {type(exc).__name__}: {exc}"]
         try:
             handle = factorize(bordered, MatrixClass.SYMMETRIC_INDEFINITE,
                                options=nullspace_augmented_factorization_options(n))
-        except (ValueError, RuntimeError, ArithmeticError) as exc:
-            return {"status": "unresolved", **common, "operator_applications": calls,
-                    "error": f"Bordered elastic factorization failed: {exc}"}
+        except Exception as exc:
+            if isinstance(exc, SolveCancelled):
+                raise
+            return refuse(f"Bordered elastic factorization failed: {type(exc).__name__}: {exc}")
         if handle.status != "ok":
-            return {"status": "unresolved", **common, "operator_applications": calls,
-                    "error": f"Bordered elastic factorization failed: {handle.failure_reason}",
-                    "factorization": handle.diagnostics()}
+            return refuse(f"Bordered elastic factorization failed: {handle.failure_reason}",
+                          factorization=handle.diagnostics())
         common["factorization_backend"] = handle.backend_name
     del bordered
+    cancellation_safe_point(token, "inertia_relief.mechanism_factorization_done")
     zeros = np.zeros(6)
 
     def inverse(vector: np.ndarray) -> np.ndarray:
-        # H^-1 = C^-1 on the complement and the identity on span(U).
+        # H^-1 = C^-1 on the complement and 1/lift on span(U).
         nonlocal calls
         calls += 1
         cancellation_safe_point(token, "inertia_relief.mechanism_iteration")
         vector = np.asarray(vector, dtype=float).ravel()
         rigid = U.T @ vector
         solution = np.asarray(handle.solve(np.r_[vector - U @ rigid, zeros]), dtype=float)[:n]
-        return solution - U @ (U.T @ solution) + U @ rigid
+        return solution - U @ (U.T @ solution) + U @ rigid/_RIGID_LIFT
 
+    # Orthonormality of U, from exactly rounded inner products.
+    gram_error = float(np.linalg.norm(_accurate_dot(U, U)-np.eye(6))) + 4.*_EPS
     operator = LinearOperator((n, n), matvec=multiply, dtype=float)
     inverse_operator = LinearOperator((n, n), matvec=inverse, dtype=float)
     start = np.random.default_rng(80613).normal(size=n)
+    attempts = sorted({min(n-6, k) for k in _MECHANISM_RITZ_PAIRS})
     try:
-        values, vectors = eigsh(operator, k=k, sigma=0., which="LM", OPinv=inverse_operator,
-                                tol=_MECHANISM_LANCZOS_TOL, maxiter=2000, ncv=ncv,
-                                v0=start - U @ (U.T @ start))
-    except ArpackNoConvergence:
-        return {"status": "unresolved", **common, "operator_applications": calls,
-                "error": "Lanczos did not converge"}
-    except ArpackError as exc:
-        return {"status": "unresolved", **common, "operator_applications": calls, "error": str(exc)}
+        for k in attempts:
+            ncv = min(n, max(2*k+1, 20))
+            common.update(krylov_dimension=ncv, ritz_pairs_requested=k)
+            try:
+                values, vectors = eigsh(operator, k=k, sigma=0., which="LM", OPinv=inverse_operator,
+                                        tol=_MECHANISM_LANCZOS_TOL, maxiter=2000, ncv=ncv,
+                                        v0=start - U @ (U.T @ start))
+            except ArpackNoConvergence:
+                return refuse("Lanczos did not converge")
+            except ArpackError as exc:
+                return refuse(str(exc))
+            cancellation_safe_point(token, "inertia_relief.mechanism_ritz")
+            vectors = np.asarray(vectors, dtype=float)
+            if vectors.ndim != 2 or vectors.shape[0] != n or vectors.shape[1] == 0 \
+                    or not np.all(np.isfinite(vectors)):
+                return refuse("Lanczos returned no finite Ritz vectors")
+            # Elastic part of the Krylov vectors; its numerical rank decides
+            # the basis, so rigid or repeated vectors cannot pose as Ritz pairs.
+            elastic = vectors - U @ (U.T @ vectors)
+            left, singular, _ = np.linalg.svd(elastic, full_matrices=False)
+            reference = float(np.max(np.linalg.norm(vectors, axis=0)))
+            rank = int(np.count_nonzero(singular > 1e-6*reference))
+            if rank == 0:
+                return refuse("Lanczos vectors have no elastic component")
+            basis = left[:, :rank]
+            basis -= U @ (U.T @ basis)
+            basis = np.linalg.qr(basis, mode="reduced")[0]
+            applied = np.column_stack([multiply(basis[:, j]) for j in range(rank)])
+            theta, rotation = np.linalg.eigh(.5*(basis.T @ applied+(basis.T @ applied).T))
+            ritz = basis @ rotation
+            residual_block, rounding = _certified_residual(A, U, ritz, theta, row_length)
+            residuals = np.linalg.norm(residual_block, axis=0)+rounding
+            ritz_gram = ritz.T @ ritz
+            orthogonality = float(np.linalg.norm(ritz_gram-np.eye(rank))) + 2.*n*_EPS*rank
+
+            def bound(m: int) -> float:
+                # Kahan on Q = X G^-1/2 with M = diag(theta): ||R|| / sqrt(1-e)
+                # plus the commutator term, plus U's departure from orthonormality.
+                if orthogonality >= .5:
+                    return float("inf")
+                block = float(np.linalg.norm(residual_block[:, :m], 2))*(1.+1e-12)
+                block += float(np.linalg.norm(rounding[:m]))
+                spread = float(theta[m-1]-theta[0])
+                return (block/np.sqrt(1.-orthogonality) + 1.02*np.sqrt(1.+orthogonality)*spread*orthogonality
+                        + (4.+2.*_RIGID_LIFT)*gram_error)
+
+            group, shift = None, None
+            for m in range(1, rank+1):
+                rho = bound(m)
+                upper = float(theta[m-1]) + rho
+                if not np.isfinite(upper) or upper >= 2.:
+                    break
+                if m < rank:
+                    following = float(theta[m] - residuals[m])
+                    if following-upper > 2.*_INERTIA_SEPARATION:
+                        group, shift = m, .5*(upper+min(following, 2.))
+                        break
+                elif rank == n-6:  # every elastic eigenvalue is enclosed
+                    group, shift = m, min(upper+max(_INERTIA_SEPARATION, .5*abs(upper)), .5*(upper+2.))
+            if group is not None or k == attempts[-1]:
+                break
     finally:
         if isinstance(handle, _PardisoLDLT):
             handle.release()
+            if handle.release_error:
+                common["factorization_release_error"] = handle.release_error
         del handle
-    values = np.asarray(values, dtype=float).ravel()
-    vectors = np.asarray(vectors, dtype=float).reshape(n, -1)
-    if values.size == 0 or not np.all(np.isfinite(values)) or not np.all(np.isfinite(vectors)):
-        return {"status": "unresolved", **common, "operator_applications": calls,
-                "error": "Lanczos returned no finite Ritz pair"}
-    # Rayleigh-Ritz with H itself on an orthonormal basis of the Krylov
-    # vectors: exact Ritz values and residuals for the stated operator.
-    basis = np.linalg.qr(vectors - U @ (U.T @ vectors), mode="reduced")[0]
-    applied = np.column_stack([multiply(basis[:, j]) for j in range(basis.shape[1])])
-    projected = basis.T @ applied
-    theta, rotation = np.linalg.eigh(.5*(projected+projected.T))
-    ritz, residual_block = basis @ rotation, applied @ rotation
-    residual_block -= ritz*theta
-    residuals = np.linalg.norm(residual_block, axis=0)
-    # Smallest group of overlapping enclosures that is followed by a usable gap.
-    group, shift = None, None
-    for m in range(1, theta.size+1):
-        rho = float(np.linalg.norm(residual_block[:, :m], 2))
-        upper = float(theta[m-1]) + rho
-        if m < theta.size:
-            following = float(theta[m] - residuals[m])
-            if following-upper > 2.*_INERTIA_SEPARATION:
-                group, shift = m, .5*(upper+following)
-                break
-        elif theta.size == n-6:  # every elastic eigenvalue is enclosed
-            group, shift = m, upper+max(_INERTIA_SEPARATION, abs(upper))
     value = float(theta[0])
+    spectrum = {"ritz_values": theta.tolist(), "ritz_residuals": residuals.tolist(),
+                "ritz_basis_rank": rank, "ritz_orthogonality_bound": orthogonality,
+                "rigid_basis_orthogonality_bound": gram_error}
     if group is None:
-        rho = float(np.linalg.norm(residual_block, 2))
-        return {"status": "unresolved", **common, "minimum_eigenvalue": value,
-                "eigenpair_residual": rho, "eigenvalue_lower_margin": value-rho,
-                "operator_applications": calls, "ritz_values": theta.tolist(),
-                "ritz_residuals": residuals.tolist(),
-                "error": "No spectral gap among the computed Ritz values for an inertia count"}
-    rho = float(np.linalg.norm(residual_block[:, :group], 2))
-    result = {**common, "minimum_eigenvalue": value, "eigenpair_residual": rho,
-              "eigenvalue_lower_margin": value-rho, "operator_applications": calls,
-              "ritz_values": theta.tolist(), "ritz_residuals": residuals.tolist(),
+        return refuse("No spectral gap among the computed Ritz values for an inertia count",
+                      minimum_eigenvalue=value, **spectrum)
+    rho = bound(group)
+    # The reported residual bounds the true one; the subtraction is safe.
+    residual = rho + 4.*_EPS*(abs(value)+rho)
+    lower = value - residual
+    result = {**common, "minimum_eigenvalue": value, "eigenpair_residual": residual,
+              "eigenvalue_lower_margin": lower, "operator_applications": calls, **spectrum,
               "certified_group_size": group, "inertia_shift": shift}
-    if not (np.isfinite(value) and rho <= _EIGENPAIR_LIMIT and value-rho > _ELASTIC_MARGIN):
+    if not (np.isfinite(value) and residual <= _EIGENPAIR_LIMIT and lower > _ELASTIC_MARGIN*(1.+4.*_EPS)):
         return {"status": "unresolved", **result}
     cancellation_safe_point(token, "inertia_relief.mechanism_inertia")
     try:
         inertia = _symmetric_inertia(_bordered(A, U, shift))
     except _InertiaUnavailable as exc:
         return {"status": "unresolved", **result, "error": f"Inertia count unavailable: {exc}"}
+    cancellation_safe_point(token, "inertia_relief.mechanism_inertia_done")
     below = inertia["negative"]-6
     result.update(inertia_eigenvalues_below_shift=below, inertia_backend=inertia["backend"],
-                  inertia_backend_failures=inertia["failures"])
+                  inertia_backend_failures=inertia["failures"],
+                  inertia_solve_backward_error=inertia["solve_backward_error"])
+    if inertia.get("release_error"):
+        result["inertia_release_error"] = inertia["release_error"]
     if below != group:
         return {"status": "unresolved", **result,
                 "error": f"Inertia count {below} below the shift differs from the {group} enclosed Ritz values"}
     return {"status": "resolved", **result}
-
 
 
 @dataclass
