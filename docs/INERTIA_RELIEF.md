@@ -85,8 +85,10 @@ Mechanism classification has two stages (`diagnostics["mechanism"]["decided_by"]
 Stage 1 (`stage1_lanczos`, method `scaled_projected_lanczos`) is main's
 classifier, unchanged: unshifted restarted Lanczos for the smallest eigenvalue of
 the lifted operator (workspace up to 256 columns, at most 2000 ARPACK
-iterations). It runs under a budget of 8,000 operator applications. Any stage-1
-verdict, pass or refusal, stands; only an exhausted budget hands over to stage 2.
+iterations). It runs under a budget of 8,000 operator applications, the final
+residual application included (a verdict that would need application 8,001 hands
+over). Any stage-1 verdict, pass or refusal, stands; only an exhausted budget hands
+over to stage 2.
 Measured on main: every inertia-relief test model except the two 3,078-DOF
 refined bars needs at most 898 applications, 150-DOF thin shell panels need
 338-7,325, the refined bars need 25,474 (resolved) and 27,138 (refused), and
@@ -99,29 +101,33 @@ Stage 2 (`stage2_certificate`, method `bordered_inertia_count_at_gate`,
 the gate predicate directly with one inertia count; it computes no eigenvalue,
 eigenpair or Lanczos iteration (`operator_applications` 0).
 
-Availability (programme coordinator, 2026-12-04: no new refusal without PARDISO).
-Stage 2 needs a usable PARDISO: PyPardiso installed and an LP64 MKL interface
-(`MKL_INTERFACE_LAYER` containing `ILP64`, e.g. `ILP64` or `GNU,ILP64`, refuses).
-MKL has no side-effect-free query of the layer in effect, so it is read back from
+Eligibility (programme coordinator, 2026-12-04: no new refusal without PARDISO),
+decided once, before stage 1 (`_stage2_ineligibility`): `K` is a CSR matrix in
+canonical form, checked from its arrays (sorted column indices, no duplicate
+entries; scipy's settable `has_canonical_format` flag is not trusted), finite, and
+PyPardiso is usable: installed, `MKL_INTERFACE_LAYER` not ILP64, `pypardiso`
+importable and providing `PyPardisoSolver`. The check writes no environment
+variable and calls no MKL function (importing `pypardiso` loads `mkl_rt`, which
+fixes nothing). When not eligible, stage 1 runs **without a budget**, exactly main's
+classifier (`decided_by` `stage1_lanczos`, reason in `stage2_unavailable`), with no
+environment or MKL step of stage 2. Stage 2 never sums duplicates.
+
+The MKL interface layer has no side-effect-free query, so it is read back from
 `mkl_rt` (`MKL_Set_Interface_Layer` with the layer the environment selects, LP64 or
-GNU,LP64, which fixes it when still open and otherwise returns the fixed layer)
-only immediately before stage 2's first PARDISO call, which would fix the same
-layer; a case decided by stage 1 has no MKL side effect. Without a usable PARDISO
-stage 1 runs **without a budget**, exactly main's classifier (`decided_by`
-`stage1_lanczos`, reason in `stage2_unavailable`). One rule covers stage 2's other
-outcomes: stage 2 only ever upgrades to `resolved`; its only refusals that stand are
-owner D1 (`refusal` `D1_refused_band`: a successful count with more than six
-negative pivots) and D2 (`refusal` `D2_magnitude_range`). Every other outcome is
-technical and main's classifier decides without a budget: allowances over the cap
-or not finite (e.g. an overflowing formation bound), no count (PARDISO perturbed
-pivots or factor bound over its limit, and no dense count), a factor allowance that
-does not fit, a PARDISO failure for a non-numerical reason (an ILP64 layer read
-back, a missing or broken wrapper: `pardiso_unavailable`, even if a dense count was
-obtained) and a PARDISO release failure after a count (`inertia_release_error`).
-The wrapper is imported before any MKL environment or interface-layer step, so a
-missing or broken wrapper leaves no process-wide MKL effect. The caller's `K` is never modified: stage 1's `abs(K)`
-coalesces duplicate CSR entries in place (main 4f15493 does the same), so a
-noncanonical `K` is copied for stage 1 and, separately, for stage 2. Main's stage 1 is not
+GNU,LP64, which fixes it when still open and otherwise returns the fixed layer) only
+immediately before stage 2's first PARDISO call, which would fix the same layer; a
+case decided by stage 1 has no MKL side effect.
+
+One rule covers stage 2's outcomes: only `resolved` and the owner's D1 (`refusal`
+`D1_refused_band`: a successful count with more than six negative pivots) and D2
+(`refusal` `D2_magnitude_range`) stand, and only from a run that raised nothing.
+Everything else hands the decision to main's classifier without a budget: any
+exception, allowances over the cap or not finite, a PARDISO failure of any kind
+(interface layer read back as ILP64, perturbed pivots, a failed check solve, a factor
+bound over its limit) and a failed release of PARDISO's native memory. There is one
+count and no retry (no other backend). The caller's `K` is never modified: stage 1's
+`abs(K)` coalesces duplicate CSR entries in place (main 4f15493 does the same), so a
+noncanonical `K` is copied for stage 1. Main's stage 1 is not
 bit-reproducible run to run (its operator-application count varies), so "as on
 main" means the same code path and gates, not identical counts.
 
@@ -134,12 +140,15 @@ stage, with or without PyPardiso, a noncanonical `K` is now `unresolved` with
 `refusal` `duplicate_cancellation` (`decided_by` `input_admission`) when the
 largest row or column sum of `D |float sum - exact sum| D` exceeds `1e-12` times
 that of the exact matrix. The exact sum is the exactly rounded one
-(`math.fsum`). This is the only exception to the "as on main" statements above.
-Canonical matrices, entries stored at most twice, exactly summed duplicates and
-roundoff-level differences are unaffected. The caller's `K` is not modified.
+(`math.fsum`). The admission fails closed: when that comparison cannot be
+established in binary64 (a floating duplicate sum that overflows, an exact sum that
+`math.fsum` cannot represent, a nonfinite scaled norm, or a nonzero difference that
+underflows in the scaled norm) the matrix is refused the same way. This is the only
+exception to the "as on main" statements above. Canonical matrices, entries stored
+at most twice without overflow, exactly summed duplicates and roundoff-level
+differences are unaffected. The caller's `K` is not modified.
 
-Notation: `K` the stored reduced stiffness (duplicate CSR entries are summed
-exactly by definition), `D = diag(scale)`, `R` the stored rigid columns,
+Notation: `K` the stored reduced stiffness (canonical CSR in stage 2), `D = diag(scale)`, `R` the stored rigid columns,
 `W = D^-1 R` (the rigid span), `N` the computed largest absolute row sum of the
 formed symmetric matrix (`stiffness_scale`; the gate is relative to this float),
 `A* = sym(D K D)/N` in exact arithmetic, `A` the formed float matrix, `V` the float
@@ -168,9 +177,7 @@ SciPy, BLAS/LAPACK and MKL in any summation order (FMA allowed); and (D4, PARDIS
 backend only) the PARDISO factor's backward error is at most one solve's normwise
 backward error times `||B||_inf`. Everything else is proved by the lemmas below.
 It is about the stored `K_red` and `R`; forming them is upstream and shared with
-stage 1 and the solve. Stage 2 never modifies the caller's `K` (it works on
-canonical copies; stage 1's `abs(K)` coalesces duplicates in place as on main, so
-the dispatcher passes stage 2 a copy of a noncanonical `K`).
+stage 1 and the solve. Stage 2 runs only on a canonical `K` and never modifies it.
 
 Procedure:
 
@@ -185,13 +192,11 @@ Procedure:
    `allowance_cap`). Shift `t = g (1 + 2^-40) + delta_A + delta_R + allowance`
    (`inertia_shift`, `2e-12` to about 1e-24).
 4. One LDL^T count of `B = [[A - t I, V], [V.T, 0]]`: PARDISO Bunch-Kaufman with
-   explicit settings and no perturbed pivot; otherwise a dense LAPACK LDL^T up to
-   order 4000 with a proved factor bound (Lemma F); otherwise "Inertia count
-   unavailable" (`inertia_count_unavailable`; the dispatcher then runs stage 1
-   without budget, as for every stage-2 outcome other than `resolved`, D1, D2). Each
-   backend's factor-error bound must be at most
-   `factor_error_limit = allowance/kappa - (u (alpha + t) + eta)`. A pending
-   cancellation is observed before each backend.
+   explicit settings and no perturbed pivot, whose factor-error bound must be at
+   most `factor_error_limit = allowance/kappa - (u (alpha + t) + eta)`. Any failure
+   is "Inertia count unavailable" (`inertia_count_unavailable`) or a bound refusal;
+   the dispatcher then runs stage 1 without budget, as for every stage-2 outcome
+   other than `resolved`, D1, D2. A pending cancellation is observed before the count.
 5. `resolved` iff the negative count is exactly 6 (positive `n`), the factor
    allowance `delta_E = kappa (factor bound + u (alpha + t) + eta)` fits, and
    `certified_lower_bound = t - delta_A - delta_R - delta_E` (rounded down) exceeds
@@ -207,8 +212,8 @@ Lemmas (each constant derived; `alpha` = an upper bound of `||A||_inf >= ||A||_2
   backward-error quotient) are evaluated in exact rational arithmetic with outward
   rounding to a float; square roots are rounded outward and checked by squaring
   exactly. Vector reductions (row sums of `delta_A`, `alpha`, `||V||_F^2`,
-  `||B||_inf`, the residual and Collatz-Wielandt quotient of the backward-error and
-  dense bounds) are formulas of `+`, `x`, `sqrt` and division by exact floats on
+  `||B||_inf`, and the residual of the backward-error
+  bound) are formulas of `+`, `x`, `sqrt` and division by exact floats on
   nonnegative operands. With `p` the largest number of roundings on any
   input-to-result path counted with multiplicity (an intermediate used twice counts
   twice; this is why repeated squaring is not covered by an operation count), `r`
@@ -217,19 +222,13 @@ Lemmas (each constant derived; `alpha` = an upper bound of `||A||_inf >= ||A||_2
   `exact <= (computed + r eta a)/(1 - p u)` (`_upper`; `_lower` symmetric). Each call
   states its `p`, `r`, `a`: `delta_A` (`p = k + 12`, `a = 1e200 k`, `k` the largest
   row length), `alpha` and `||B||_inf` (`k + 1`), `||V||_F^2` (`6n + 1`), backward
-  error numerator (`70`: rows over 64 terms are exactly rounded), dense quotient
-  (`2 n + 40`, `a = 1e30`).
-- Lemma A (formation, class 2a). Duplicates: an entry stored as `m > 1` duplicates
-  is their computed sum, within `e = 1.01 (m - 1) u sum |duplicates|` of the exact
-  sum; the stored allowance is rounded up, `1.02 (m - 1) u fl(sum |.|) + 2 eta >= e`,
-  and rescaled as `fl(fl(d_i d_j) e)` (the product of scales first, so an underflow
-  is not rescaled; Lemma U amplification `2e200 k max(1, max e)`).
-  `p_ij = fl(fl(d_i k_ij) d_j)`; `s = p` if exactly symmetric, else
+  error numerator (`70`: rows over 64 terms are exactly rounded).
+- Lemma A (formation, class 2a). `K` is canonical (one stored value per entry;
+  Lemma U amplification `2e200 k`). `p_ij = fl(fl(d_i k_ij) d_j)`; `s = p` if exactly symmetric, else
   `fl(fl(p_ij/2) + fl(p_ji/2))`; `a_ij = fl(s_ij/N)`. Then
-  `|a_ij - a*_ij| <= 5u h_ij/N + 1.02 g_ij/N + eta (10 + 2 max d)/N + eta` with
+  `|a_ij - a*_ij| <= 5u h_ij/N + eta (10 + 2 max d)/N + eta` with
   `h_ij = (|p_ij| + |p_ji|)/2` (three relative roundings and their second-order
-  terms, `< 4.01 u`), `g_ij = d_i d_j (e_ij + e_ji)/2` (duplicate bounds `e`), and
-  the absolute underflow terms: the first product may underflow before it is
+  terms, `< 4.01 u`) and the absolute underflow terms: the first product may underflow before it is
   multiplied by the second scale (`max d`), the halving and the division add `eta`
   each. Nonzero only on the pattern of `K + K.T`. `A - A*` is symmetric, so
   `||A - A*||_2 <= ` its largest row sum `= delta_A` (`allowances.formation`). Weyl:
@@ -266,15 +265,6 @@ Lemmas (each constant derived; `alpha` = an upper bound of `||A||_inf >= ||A||_2
   that of the perturbed matrix negative: seven negative pivots. So a count of 6
   for `B + E` proves `lambda_min(C_V(A)) >= t - kappa ||E||`. `E` is the factor's
   backward error plus the rounding of the shifted diagonal (`u (alpha + t) + eta`).
-- Lemma F (dense factor). For LAPACK's `L` (row-permuted unit lower triangular,
-  checked) and block-diagonal `d`, `In(L d L.T) = In(d)` exactly; 2x2 pivots are
-  classified by the exact sign of their determinant, zero pivots refuse. With `k_ij`
-  the number of structurally nonzero terms of entry `ij` of `(L d) L.T` plus 2
-  (zero products add exactly), `|L d L.T - B| <= F`,
-  `F = 1.01 gamma_k |L||d||L.T| + 1.01 (|fl(L d L.T) - B| + eta) + 1.01 n eta (2 + 2 max col sum |L|)`,
-  and `||E||_2 <= rho(max(F, F.T)) <= max_i (F x)_i/x_i` for positive `x`
-  (Collatz-Wielandt; `x` from 20 power steps, floored at 1e-30)
-  (`factor_error_bound`, `factor_error_bound_kind` `proved_dense_ldlt`).
 - PARDISO (D4, assumed): `factor_error_bound = BE x ||B||_inf` with `BE` an upper
   bound of the exact normwise backward error of the computed check solve: per row
   with `k_i <= 64` terms `|B x - b|_i <= 1.01 (|fl(B x - b)|_i + gamma_{k_i+1} fl(|B||x|)_i)`;
@@ -292,17 +282,16 @@ about 1e-24) now refuse (D1); `||D K D||_inf` outside `[1e-200, 1e200]` now refu
 in stage 2 (D2; for example `diag(1e308, 5e307)` and subnormal-range stiffness,
 which the previous stage 2 resolved); the subnormal-range false pass of the
 previous stage 2 (2-DOF mechanism with `c = 1e-315`) is now refused, as are the
-review's mixed-scale underflow and duplicate-cancellation cases. Without PARDISO
-the result is main's (stage 1 without a budget). With PARDISO but no count (for
-example perturbed pivots at 3,078 DOFs, where the dense bound exceeds the
-allowance) stage 1 without a budget decides as on main.
+review's mixed-scale underflow and duplicate-cancellation cases. Without PARDISO,
+for a noncanonical or nonfinite `K`, and with PARDISO but no clean count (for
+example perturbed pivots at 3,078 DOFs) stage 1 without a budget decides as on main.
 
 Diagnostics (stage 2): `status`, `method`, `elastic_dimension`, `eigenvalue_gate`,
 `operator_applications` (0), `allowance_cap`, `stiffness_scale`,
 `rigid_sigma_min_bound`, `rigid_perturbation_bound`, `rigid_subspace_sine_bound`,
 `allowances` (`formation`, `rigid_span`, `factor`), `inertia_shift`,
 `congruence_constant`, `factor_error_limit`, `inertia_negative`, `inertia_positive`,
-`inertia_eigenvalues_below_shift`, `inertia_backend`, `inertia_backend_failures`,
+`inertia_eigenvalues_below_shift`, `inertia_backend` (`pardiso`),
 `factor_error_bound`, `factor_error_bound_kind`, `inertia_solve_backward_error`
 (PARDISO), `certified_lower_bound`. Main's `minimum_eigenvalue`,
 `eigenpair_residual` and `eigenvalue_lower_margin` are absent on this route (no
@@ -310,7 +299,8 @@ eigenpair is computed; `decided_by` names the route). Stage-1 routes may carry
 `stage2_unavailable` (reason). Removed against the previous stage 2: `ritz_*`,
 `certified_group_size`, `residual_bound_terms`, `factorization_backend*`,
 `krylov_dimension`, `max_iterations`, `rigid_lift`, `residual_gate`,
-`rigid_basis_orthogonality_bound`, `rigid_subspace_angle_bound`.
+`rigid_basis_orthogonality_bound`, `rigid_subspace_angle_bound`,
+`inertia_backend_failures`, `pardiso_unavailable`, `inertia_release_error`.
 
 Measured on the 385,992-DOF floating tripod (saved inputs, 4 threads, PyPardiso
 0.4.7, MKL 2026.0.0), after the final fix round: `resolved`, stage 2 in 10.5 s,
@@ -324,8 +314,7 @@ Stage 1 observes a pending cancellation before its budget hands over.
 Operator-application counts are reported per stage; there is no fixed wall-time
 promise, and every operator application observes cancellation. The batch memory
 preflight still reserves the stage-1 256-column Lanczos workspace and does not
-price the transient stage-2 factorization (dense fallback: several order-squared
-arrays, at most order 4,006).
+price the transient stage-2 PARDISO factorization.
 
 `SolveCancelled` propagates from existing cancellation safe points, including
 Lanczos iterations. Sparse third-party factorizations remain synchronous; a

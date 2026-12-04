@@ -23,6 +23,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_inertia_relief import bar, folded_thin_plate, _dense_elastic_spectrum  # noqa: E402
 
 certify = ir._certified_mechanism_check
+# Stage 2 counts only with PARDISO (no other backend, no retry).
+needs_pardiso = pytest.mark.skipif(not linalg._HAS_PYPARDISO, reason="stage 2 counts with PyPardiso only")
 
 
 def _no_pardiso(monkeypatch):
@@ -91,18 +93,17 @@ def test_h1_pivot_growth_without_pardiso_is_not_certified(monkeypatch):
     assert certify(K, U, np.ones(K.shape[0]), None)["status"] == "unresolved"
 
 
-@pytest.mark.parametrize("backend", ["pardiso", "dense"])
-def test_h1_pivot_growth_inertia_count_is_exact(backend):
+def test_h1_pivot_growth_inertia_count_is_exact():
     K, U, _ = _pivot_growth_case()
     Q = np.linalg.qr(U/np.linalg.norm(U, axis=0))[0]
     A = K/np.max(np.asarray(abs(K).sum(axis=1)).ravel())
     B = ir._bordered(sparse.csr_matrix(A), Q, 4e-9)
-    if backend == "pardiso" and not linalg._HAS_PYPARDISO:
+    if not linalg._HAS_PYPARDISO:
         with pytest.raises(ir._InertiaUnavailable):
-            ir._symmetric_inertia(B, backends=(backend,))
+            ir._pardiso_inertia(B)
         return
     expected = int(np.count_nonzero(np.linalg.eigvalsh(B.toarray()) < 0))
-    assert ir._symmetric_inertia(B, backends=(backend,))["negative"] == expected
+    assert ir._pardiso_inertia(B)["negative"] == expected
 
 
 def test_h2_admitted_nonsymmetric_block_with_negative_mode_is_not_certified():
@@ -127,15 +128,24 @@ def test_stage2_never_calls_lanczos(monkeypatch):
     K = sparse.diags([0.]*6+[-1., 1.], format="csr")
     assert certify(K, np.eye(8, 6), np.ones(8), None)["status"] == "unresolved"
     K = sparse.diags([0.]*6+[1., 1.], format="csr")
-    assert certify(K, np.eye(8, 6), np.ones(8), None)["status"] == "resolved"
+    assert certify(K, np.eye(8, 6), np.ones(8), None)["status"] == (
+        "resolved" if linalg._HAS_PYPARDISO else "unresolved")
 
 
-def test_ninefold_minimum_is_certified_as_on_main():
+@needs_pardiso
+def test_ninefold_minimum_is_resolved_as_on_main(monkeypatch):
+    """PARDISO 0.4.7/MKL 2026.0 fails this 21-order bordered matrix (error -2); with no
+    retry the certificate refuses as unavailable and main's classifier resolves it."""
     K = sparse.diags([0.]*6+[1.]*9, format="csr")
     result = certify(K, np.eye(15, 6), np.ones(15), None)
-    assert result["status"] == "resolved", result
-    assert result["inertia_eigenvalues_below_shift"] == 0
-    assert 1e-12 < result["certified_lower_bound"] <= 2e-12
+    if result["status"] == "resolved":
+        assert result["inertia_eigenvalues_below_shift"] == 0
+        assert 1e-12 < result["certified_lower_bound"] <= 2e-12
+    else:
+        assert result.get("inertia_count_unavailable") and "refusal" not in result, result
+    _stage2_only(monkeypatch)
+    mechanism = ir._mechanism_check(K, np.eye(15, 6), np.ones(15), None)
+    assert mechanism["status"] == "resolved", mechanism
 
 
 @pytest.mark.parametrize("make", [lambda: bar(), lambda: bar(n=64), lambda: folded_thin_plate(4)])
@@ -156,8 +166,7 @@ def test_stage2_resolves_mains_regression_models(monkeypatch, make):
                                   lambda: folded_thin_plate(4)])
 def test_without_an_unperturbed_pardiso_factor_no_new_refusal(monkeypatch, route, make):
     """Coordinator: no PARDISO -> stage 1 without a budget, exactly main's classifier.
-    Perturbed PARDISO pivots -> the dense count (proved factor bound), and where it is
-    unavailable (bound over the limit at 3,078 DOFs) stage 1 again runs without a budget."""
+    Perturbed PARDISO pivots -> no retry: stage 1 again runs without a budget."""
     _stage2_only(monkeypatch)
     if route == "no_pardiso":
         _no_pardiso(monkeypatch)
@@ -169,24 +178,18 @@ def test_without_an_unperturbed_pardiso_factor_no_new_refusal(monkeypatch, route
     result = solve_inertia_relief(model)
     assert result.converged, result.to_dict()
     mechanism = result.diagnostics["mechanism"]
+    assert mechanism["decided_by"] == "stage1_lanczos"
+    assert mechanism["method"] == "scaled_projected_lanczos"
     if route == "no_pardiso" or not linalg._HAS_PYPARDISO:
-        assert mechanism["decided_by"] == "stage1_lanczos"
-        assert mechanism["method"] == "scaled_projected_lanczos"
         assert "pypardiso" in mechanism["stage2_unavailable"]
-    elif mechanism["decided_by"] == "stage1_lanczos":
-        assert model.mesh.dof_manager.total_dofs > 600
-        assert "factor backward error bound" in mechanism["stage2_unavailable"]
     else:
-        assert mechanism["inertia_backend"] == "dense"
-        assert mechanism["factor_error_bound_kind"] == "proved_dense_ldlt"
-        assert mechanism["certified_lower_bound"] <= _dense_elastic_spectrum(model)[0]
+        assert "Inertia count unavailable" in mechanism["stage2_unavailable"]
 
 
 def test_unavailable_count_falls_back_to_mains_classifier(monkeypatch):
     if not linalg._HAS_PYPARDISO:
         pytest.skip("PyPardiso is not installed")
     _stage2_only(monkeypatch)
-    monkeypatch.setattr(ir, "_DENSE_INERTIA_LIMIT", 100)
 
     def perturbed(*args, **kwargs):
         raise linalg.PardisoPerturbedPivotError(1, phase=12, mtype=-2)
@@ -220,27 +223,7 @@ def test_r2_near_dependent_rigid_columns_are_not_certified():
     assert "dependent" in result["error"]
 
 
-def test_r2_dense_count_checks_the_counted_factor(monkeypatch):
-    real = ir.linalg.ldl
-
-    def flipped(matrix, **kwargs):
-        lower, d, perm = real(matrix, **kwargs)
-        d = d.copy()
-        diagonal, below = np.diag(d), np.r_[np.diag(d, -1), 0.]
-        above = np.r_[0., np.diag(d, -1)]
-        index = int(np.flatnonzero((diagonal < 0) & (below == 0) & (above == 0))[0])
-        d[index, index] = -d[index, index]
-        return lower, d, perm
-    monkeypatch.setattr(ir.linalg, "ldl", flipped)
-    _no_pardiso(monkeypatch)
-    K, U, _ = _pivot_growth_case()
-    assert certify(K, U, np.ones(K.shape[0]), None)["status"] == "unresolved"
-    Q = np.linalg.qr(U/np.linalg.norm(U, axis=0))[0]
-    B = ir._bordered(sparse.csr_matrix(K/np.max(np.asarray(abs(K).sum(axis=1)).ravel())), Q, 4e-9)
-    with pytest.raises(ir._InertiaUnavailable, match="backward error"):
-        ir._symmetric_inertia(B, backends=("dense",), factor_error_limit=1e-12)
-
-
+@needs_pardiso
 def test_r2_unrelated_dense_row_does_not_inflate_the_bound():
     n = 540
     D = sparse.eye(n, format="lil")
@@ -259,7 +242,7 @@ def test_r2_symmetrization_does_not_overflow():
     assert result["status"] == "unresolved" and "magnitude" in result["error"], result
     K = sparse.csr_matrix(block_diag(np.zeros((6, 6)), 1e199*np.array([[2., .5], [.25, 1.]])))
     result = certify(K, np.eye(8, 6), np.ones(8), None)
-    assert result["status"] == "resolved", result
+    assert result["status"] == ("resolved" if linalg._HAS_PYPARDISO else "unresolved"), result
 
 
 def test_r2_ilp64_interface_never_reaches_pardiso(monkeypatch):
@@ -291,7 +274,6 @@ def test_r2_failed_check_solve_refuses(monkeypatch):
     def fail(self, rhs):
         raise RuntimeError("injected solve failure")
     monkeypatch.setattr(ir._PardisoLDLT, "solve", fail)
-    monkeypatch.setattr(ir, "_DENSE_INERTIA_LIMIT", 10)
     _stage2_only(monkeypatch)
     mechanism = solve_inertia_relief(folded_thin_plate(4)).diagnostics["mechanism"]
     assert mechanism["decided_by"] == "stage1_lanczos"  # main's classifier, no budget
@@ -393,11 +375,12 @@ def test_b_smallest_at_or_near_the_gate_is_never_certified(smallest):
     K = sparse.diags([0.]*6+[smallest, 1.], format="csr")
     result = certify(K, np.eye(8, 6), np.ones(8), None)
     assert result["status"] != "resolved", result
-    if smallest != 0.:  # zero is caught earlier as a zero-stiffness mechanism
+    if smallest != 0. and linalg._HAS_PYPARDISO:  # zero is caught earlier as a zero-stiffness mechanism
         assert "refused band" in result["error"]
         assert result["inertia_eigenvalues_below_shift"] == 1
 
 
+@needs_pardiso
 def test_b_three_times_the_gate_is_certified():
     K = sparse.diags([0.]*6+[3e-12, 1.], format="csr")
     result = certify(K, np.eye(8, 6), np.ones(8), None)
@@ -409,7 +392,6 @@ def test_b_pardiso_factor_error_is_compared_with_the_allowance(monkeypatch):
     if not linalg._HAS_PYPARDISO:
         pytest.skip("PyPardiso is not installed")
     monkeypatch.setattr(ir, "_solve_backward_error", lambda B, solve: 5e-13)
-    monkeypatch.setattr(ir, "_DENSE_INERTIA_LIMIT", 10)
     result = certify(*_mechanism_inputs(bar()), None)
     assert result["status"] == "unresolved", result
     assert "factor backward error bound" in result["error"]
@@ -455,28 +437,6 @@ def _exact_inertia(M):
         # inverse of [[0, b], [b, 0]] is [[0, 1/b], [1/b, 0]]
         a = [[a[r][c]-(a[r][i]*a[j][c]+a[r][j]*a[i][c])/b for c in rest] for r in rest]
     return positive, negative, 0
-
-
-def test_b_dense_factor_bound_covers_the_exact_backward_error():
-    """Lemma F: the reported dense bound dominates ||L d L.T - B||_inf in exact arithmetic,
-    including under pivot growth where the computed product hides part of E."""
-    from fractions import Fraction
-    K, U, _ = _pivot_growth_case()
-    Q = np.linalg.qr(U/np.linalg.norm(U, axis=0))[0]
-    A = K/np.max(np.asarray(abs(K).sum(axis=1)).ravel())
-    B = ir._bordered(sparse.csr_matrix(A), Q, 4e-9)
-    counted = ir._dense_inertia(B)
-    lower, d, _ = ir.linalg.ldl(B.toarray(), lower=True, hermitian=True)
-    L = [[Fraction(float(x)) for x in row] for row in lower]
-    D = [[Fraction(float(x)) for x in row] for row in d]
-    dense = B.toarray()
-    order = len(L)
-    LD = [[sum(L[i][k]*D[k][j] for k in range(order) if D[k][j]) for j in range(order)] for i in range(order)]
-    exact = max(float(sum(abs(sum(LD[i][k]*L[j][k] for k in range(order))-Fraction(float(dense[i, j])))
-                          for j in range(order))) for i in range(order))
-    assert exact <= counted["factor_error_bound"], (exact, counted["factor_error_bound"])
-    assert counted["factor_error_bound_kind"] == "proved_dense_ldlt"
-    assert (counted["positive"], counted["negative"]) == _exact_inertia(dense)[:2]
 
 
 @pytest.mark.parametrize("seed", range(6))
@@ -622,22 +582,6 @@ def test_rb_m4_six_dof_certificate_checks_the_rigid_rank():
     assert certify(sparse.csr_matrix((6, 6)), np.eye(6), np.ones(6), None)["status"] == "resolved"
 
 
-def test_rb_m5_cancellation_is_observed_before_the_dense_fallback(monkeypatch):
-    token = CancellationToken()
-    dense = []
-
-    class Fails:
-        def __init__(self, matrix):
-            token.cancel("stop")
-            raise ir._InertiaUnavailable("injected")
-    monkeypatch.setattr(ir, "_PardisoLDLT", Fails)
-    monkeypatch.setattr(ir, "_dense_inertia", lambda B: dense.append(1))
-    K = sparse.diags([0.]*6+[1., 1.], format="csr")
-    with pytest.raises(SolveCancelled):
-        certify(K, np.eye(8, 6), np.ones(8), token)
-    assert not dense
-
-
 def test_rb_without_pardiso_stage1_runs_as_on_main(monkeypatch):
     """Coordinator: no new refusal without PARDISO; stage 1 without a budget, as on main."""
     _no_pardiso(monkeypatch)
@@ -754,38 +698,6 @@ def test_rf_programmatic_ilp64_before_pardiso_falls_back_to_stage1(monkeypatch):
     assert mechanism["decided_by"] == "stage1_lanczos" and not reached
 
 
-def test_rf_rescaled_underflowing_duplicate_allowance_is_covered():
-    """Medium: delta_A dominates the documented Lemma A expression evaluated exactly."""
-    from fractions import Fraction
-    a = 2.**-1022
-    # (0,0) single; (0,1) and (1,0) as two equal duplicates each.
-    data = np.r_[2.**-640, a, a, a, a]
-    indices = np.r_[0, 1, 1, 0, 0]
-    indptr = np.r_[0, 3, 5]
-    K = sparse.csr_matrix((data, indices, indptr), shape=(2, 2))
-    scale = np.array([2.**-5, 2.**360])
-    values, _, duplicates = ir._canonical_parts(K)
-    A, formed = ir._formed_scaled_stiffness(values, scale, duplicates)
-    assert A is not None, formed
-    u, eta, N = Fraction(2)**-53, Fraction(2)**-1074, Fraction(formed["stiffness_scale"])
-    Kc = values.toarray()
-    p = (scale[:, None]*Kc)*scale[None, :]
-    e = {(0, 1): Fraction(101, 100)*u*2*Fraction(a), (1, 0): Fraction(101, 100)*u*2*Fraction(a)}
-    d = [Fraction(x) for x in scale]
-    dmax = max(d)
-    rows = []
-    for i in range(2):
-        total = Fraction(0)
-        for j in range(2):
-            if Kc[i, j] == 0 and Kc[j, i] == 0 and (i, j) not in e:
-                continue
-            h = (abs(Fraction(p[i, j]))+abs(Fraction(p[j, i])))/2
-            g = d[i]*d[j]*(e.get((i, j), 0)+e.get((j, i), 0))/2
-            total += 5*u*h/N + Fraction(102, 100)*g/N + eta*(10+2*dmax)/N + eta
-        rows.append(total)
-    assert Fraction(formed["delta_A"]) >= max(rows)
-
-
 def test_rf_six_dof_shortcut_checks_finite_inputs():
     K = sparse.csr_matrix(np.full((6, 6), np.nan))
     assert certify(K, np.eye(6), np.ones(6), None)["status"] != "resolved"
@@ -799,12 +711,12 @@ def _stage1_main(K, R, scale):
 
 
 def test_rc_allowance_refusal_before_the_count_falls_back_to_mains_classifier(monkeypatch):
-    """Medium 1: cancelling duplicates exceed the allowance cap before any PARDISO step."""
+    """Medium 1: cancelling (exactly summed) duplicates: stage 2 never sums duplicates."""
     _stage2_only(monkeypatch)
     data = np.r_[[0.]*6, 2.**30, 1., -2.**30, 1.]
     K = sparse.csr_matrix((data, np.r_[np.arange(6), 6, 6, 6, 7], np.r_[np.arange(7), 9, 10]), shape=(8, 8))
     R, scale = np.eye(8, 6), np.ones(8)
-    assert "allowance" in certify(K, R, scale, None)["error"]
+    assert "canonical" in certify(K, R, scale, None)["error"]
     mechanism = ir._mechanism_check(K, R, scale, None)
     assert mechanism["decided_by"] == "stage1_lanczos", mechanism
     assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
@@ -863,3 +775,129 @@ def test_rc_d1_and_d2_refusals_stand(monkeypatch):
         mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
         assert mechanism["decided_by"] == "stage2_certificate"
         assert mechanism["refusal"] == "D1_refused_band" and mechanism["status"] == "unresolved"
+
+
+# --- simplification by class (Astra verification of f912e418a) ----------------------
+
+def _forced_handover(monkeypatch):
+    _stage2_only(monkeypatch)
+    return np.eye(8, 6), np.ones(8)
+
+
+@needs_pardiso
+def test_sc_unusable_wrapper_is_checked_before_any_stage2_verdict(monkeypatch):
+    """Medium 1: a blocked wrapper (import fails) made stage 2 return D2 before the count."""
+    R, scale = _forced_handover(monkeypatch)
+    monkeypatch.setitem(sys.modules, "pypardiso", None)
+    K = sparse.diags([0.]*6+[1e250, 1e250], format="csr")
+    mechanism = ir._mechanism_check(K, R, scale, None)
+    assert mechanism["decided_by"] == "stage1_lanczos", mechanism
+    assert "pypardiso" in mechanism["stage2_unavailable"]
+    assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
+
+
+@needs_pardiso
+def test_sc_wrapper_without_solver_class_leaves_no_environment_change(monkeypatch):
+    """Medium 2: an importable pypardiso without PyPardisoSolver set PYPARDISO_MKL_RT."""
+    import os
+    import types
+    R, scale = _forced_handover(monkeypatch)
+    monkeypatch.setitem(sys.modules, "pypardiso", types.ModuleType("pypardiso"))
+    monkeypatch.setattr(linalg, "_PYPARDISO_SOLVER_CLASS", None)
+    monkeypatch.setattr(linalg, "_MKL_RT_ENV_READY", False)
+    monkeypatch.delenv("PYPARDISO_MKL_RT", raising=False)
+    calls = []
+    monkeypatch.setattr(ir, "_mkl_interface_layer", lambda *a: calls.append(1) or 0)
+    K = sparse.diags([0.]*6+[1., 1.], format="csr")
+    mechanism = ir._mechanism_check(K, R, scale, None)
+    assert mechanism["decided_by"] == "stage1_lanczos", mechanism
+    assert "PyPardisoSolver" in mechanism["stage2_unavailable"]
+    assert not calls and "PYPARDISO_MKL_RT" not in os.environ
+
+
+@needs_pardiso
+def test_sc_failed_count_and_release_never_give_a_stage2_verdict(monkeypatch):
+    """Medium 4: zero solve + release failure; the retry used to accept a dense D1."""
+    R, scale = _forced_handover(monkeypatch)
+    monkeypatch.setattr(ir._PardisoLDLT, "solve", lambda self, rhs: np.zeros_like(rhs))
+    monkeypatch.setattr(linalg._MklSolverOwner, "release", lambda self: (True, OSError("injected release")))
+    K = sparse.diags([0.]*6+[1.5e-12, 1.], format="csr")
+    mechanism = ir._mechanism_check(K, R, scale, None)
+    assert mechanism["decided_by"] == "stage1_lanczos", mechanism
+    assert mechanism["status"] == _stage1_main(K, R, scale)["status"]
+
+
+def _overflowing_exact_zero():
+    """K[6, 6] stored as (-F, -h, -h, F, 2h): exactly zero, floating sum 2h; fsum overflows."""
+    F, h = float(np.finfo(float).max), 2.**969
+    data = np.r_[-F, -h, -h, F, 2*h, 2*h]
+    return sparse.csr_matrix((data, np.r_[[6]*5, 7], np.r_[[0]*7, 5, 6]), shape=(8, 8))
+
+
+@pytest.mark.parametrize("pardiso", [True, False])
+@pytest.mark.parametrize("budget", [0, 8000])
+def test_sc_unestablished_exact_duplicate_sum_is_refused(monkeypatch, pardiso, budget):
+    """High: fsum overflowed, admission compared inf <= inf and stage 1 resolved a mechanism."""
+    if not pardiso:
+        _no_pardiso(monkeypatch)
+    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
+    K = _overflowing_exact_zero()
+    before = K.data.copy()
+    scale = np.r_[np.ones(6), 2.**-485, 2.**-485]
+    result = ir._mechanism_check(K, np.eye(8, 6), scale, None)
+    assert (result["status"], result.get("refusal")) == ("unresolved", "duplicate_cancellation"), result
+    np.testing.assert_array_equal(K.data, before)
+
+
+def test_sc_overflowing_floating_duplicate_sum_is_refused():
+    K = _split_diagonal([1e308, 1e308], [1.])
+    result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    assert result.get("refusal") == "duplicate_cancellation", result
+
+
+def test_sc_forged_canonical_flag_does_not_skip_admission():
+    K = _duplicate_mechanism()
+    K.has_canonical_format = True  # scipy trusts the flag; the admission must not
+    result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    assert result.get("refusal") == "duplicate_cancellation", result
+
+
+def test_sc_exactly_summed_duplicates_never_reach_stage2(monkeypatch):
+    """Medium 5: stage 2's reduceat summed (2^56, -2^56, 1) to 0 and refused D2."""
+    _stage2_only(monkeypatch)
+    data = np.r_[[0.]*6, 2.**56, -2.**56, 1.]
+    K = sparse.csr_matrix((data, np.r_[np.arange(6), 6, 6, 6], np.r_[np.arange(7), 9]), shape=(7, 7))
+    R, scale = np.eye(7, 6), np.ones(7)
+    mechanism = ir._mechanism_check(K, R, scale, None)
+    assert mechanism["decided_by"] == "stage1_lanczos", mechanism
+    assert "canonical" in mechanism["stage2_unavailable"]
+    assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
+
+
+def test_sc_overflow_traps_do_not_escape_the_check(monkeypatch):
+    """Medium 6: under errstate(over='raise') stage 2's duplicate sums raised FloatingPointError."""
+    R, scale = _forced_handover(monkeypatch)
+    K = _split_diagonal([2.**1023, -2.**1023, 1.], [1.])
+    with np.errstate(over="raise"):
+        mechanism = ir._mechanism_check(K, R, scale, None)
+    assert mechanism["decided_by"] == "stage1_lanczos", mechanism
+    assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
+
+
+@needs_pardiso
+def test_sc_budgeted_stage1_never_decides_after_the_budget(monkeypatch):
+    """Medium 7: the final residual application (budget + 1) bypassed the budget."""
+    budget = 40
+    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
+    def exact_after_budget(operator, **kwargs):
+        n = operator.shape[0]
+        for _ in range(budget):
+            operator.matvec(np.ones(n))
+        vector = np.zeros((n, 1))
+        vector[6] = 1.
+        return np.array([1.5e-12]), vector
+    monkeypatch.setattr(ir, "eigsh", exact_after_budget)
+    K = sparse.diags([0.]*6+[1.5e-12, 1.], format="csr")
+    mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    assert mechanism["decided_by"] == "stage2_certificate", mechanism
+    assert mechanism["refusal"] == "D1_refused_band"

@@ -343,24 +343,22 @@ def _negative_bar():
     return model
 
 
-@pytest.mark.parametrize("backend", ["pardiso", "dense"])
 @pytest.mark.parametrize("case", ["thin_plate", "negative_bar"])
-def test_bordered_inertia_counts_every_eigenvalue_below_the_shift(backend, case):
+def test_bordered_inertia_counts_every_eigenvalue_below_the_shift(case):
     """The count behind the certificate, against a dense spectrum, near and between eigenvalues."""
     from anyfesolver import linalg
-    from anyfesolver.inertia_relief import _InertiaUnavailable, _bordered, _symmetric_inertia
+    from anyfesolver.inertia_relief import _InertiaUnavailable, _bordered, _pardiso_inertia
     A, U, spectrum = _scaled_elastic_operator(folded_thin_plate(4) if case == "thin_plate" else _negative_bar())
     if case == "negative_bar":
         assert spectrum[0] < 0.
     shifts = [.5*(spectrum[i]+spectrum[i+1]) for i in range(8)]
     shifts += [spectrum[i]+d for i in range(4) for d in (-2e-12, 2e-12)]
-    if backend == "pardiso" and not linalg._HAS_PYPARDISO:
+    if not linalg._HAS_PYPARDISO:
         with pytest.raises(_InertiaUnavailable, match="not installed"):
-            _symmetric_inertia(_bordered(A, U, shifts[0]), backends=("pardiso",))
+            _pardiso_inertia(_bordered(A, U, shifts[0]))
         return
     for shift in shifts:
-        inertia = _symmetric_inertia(_bordered(A, U, shift), backends=(backend,))
-        assert inertia["backend"] == backend
+        inertia = _pardiso_inertia(_bordered(A, U, shift))
         assert inertia["negative"]-6 == np.count_nonzero(spectrum < shift), shift
 
 
@@ -391,7 +389,7 @@ def test_double_smallest_eigenvalue_is_certified(monkeypatch):
     assert 1e-12 < mechanism["certified_lower_bound"] <= spectrum[0]
 
 
-def test_certificate_without_pardiso_uses_dense_inertia(monkeypatch):
+def test_certificate_without_pardiso_falls_back_to_mains_classifier(monkeypatch):
     import anyfesolver.inertia_relief as module
 
     class Unavailable:
@@ -406,11 +404,10 @@ def test_certificate_without_pardiso_uses_dense_inertia(monkeypatch):
     # Unusable PARDISO: stage 2 is unavailable and main's classifier decides (no budget).
     assert mechanism["decided_by"] == "stage1_lanczos"
     assert "pypardiso is not installed" in mechanism["stage2_unavailable"]
-    # The standalone certificate still counts densely.
+    # The standalone certificate has no other count (no retry): it refuses, typed.
     K, R, scale = _scaled_inputs(model)
     certificate = module._certified_mechanism_check(K, R, scale, None)
-    assert certificate["inertia_backend"] == "dense" and certificate["pardiso_unavailable"]
-    assert certificate["certified_lower_bound"] <= _dense_elastic_spectrum(model)[0]
+    assert certificate["status"] == "unresolved" and certificate["inertia_count_unavailable"]
 
 
 def _scaled_inputs(model):
