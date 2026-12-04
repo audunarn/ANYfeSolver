@@ -7,14 +7,15 @@ Record (``scripts`` on ``PYTHONPATH``)::
 Check::
 
     python scripts/known_failures.py --list tests/known_failures.tsv \
-        --modules modules.txt (--base-list base.tsv | --first-list) \
-        [--deselected ids.txt] run.json [...]
+        --skips tests/known_skips.txt --modules modules.txt \
+        (--base-list base.tsv | --first-list) [--deselected ids.txt] run.json [...]
 
 Exit 0 only when the set of failing ids equals the listed set, 1 on a
 difference, 2 when the record cannot be trusted. A new failure fails the gate;
 so does a listed id that passed, xpassed, was skipped or did not run, and a list
 that gained ids over ``--base-list``. ``--first-list`` is only for the commit
-that introduces the list. Only a plain failure can match a listed id: a crashed
+that introduces the list. A skipped id that is not in ``--skips`` fails the gate
+too. Only a plain failure can match a listed id: a crashed
 worker, a strict XPASS, a failure combined with a skip, or a test without all
 its phases cannot. Every collected test must have been run, except ids named in
 ``--deselected``, and every file in ``--modules`` must appear. Nothing is
@@ -52,6 +53,7 @@ class Recorder:
     def __init__(self, config, path):
         self.config, self.path = config, path
         self.collected, self.collect, self.reports = set(), [], []
+        self.lost = []  # workers that went down with an error
 
     def pytest_itemcollected(self, item):  # before any deselection
         self.collected.add(item.nodeid)
@@ -62,11 +64,16 @@ class Recorder:
 
     def pytest_runtest_logreport(self, report):
         strict = report.outcome == "failed" and str(report.longrepr).startswith("[XPASS(strict)]")
-        self.reports.append([report.nodeid, report.when, report.outcome,
+        outcome = report.outcome
+        if outcome == "passed" and hasattr(report, "wasxfail"):
+            outcome = "xpass"  # non-strict: harmless alone, never part of a known failure
+        self.reports.append([report.nodeid, report.when, outcome,
                              "Subtest" in type(report).__name__, strict])
 
     @_optional_hook
     def pytest_testnodedown(self, node, error):  # xdist: what one worker collected
+        if error:
+            self.lost.append(str(error))
         output = getattr(node, "workeroutput", None) or {}
         self.collected.update(output.get("known_failures_collected", ()))
         self.collect.extend(output.get("known_failures_collect", ()))
@@ -78,7 +85,8 @@ class Recorder:
             return
         Path(self.path).write_text(json.dumps(
             {"exitstatus": int(exitstatus), "collected": sorted(self.collected),
-             "collect": self.collect, "reports": self.reports}), encoding="utf-8")
+             "collect": self.collect, "reports": self.reports, "lost_workers": self.lost}),
+            encoding="utf-8")
 
 
 def pytest_addoption(parser):
@@ -126,13 +134,10 @@ def classify(reports):
         return "incomplete"
     if outcomes["setup"] == "passed" and "call" not in outcomes:
         return "incomplete"
-    failed = any(row[1] == "failed" for row in reports)
-    skipped = "skipped" in outcomes.values()
-    if failed:
-        return "mixed" if skipped else "failed"
-    if skipped or any(row[1] == "skipped" for row in reports):
-        return "skipped"
-    return "passed"
+    seen = {row[1] for row in reports}  # every phase and subtest
+    if "failed" in seen:
+        return "mixed" if seen & {"skipped", "xpass"} else "failed"
+    return "skipped" if "skipped" in seen else "passed"
 
 
 def read_record(path, deselected=()):
@@ -144,13 +149,18 @@ def read_record(path, deselected=()):
         for node, when, outcome, subtest, strict in data["reports"]:
             by_id.setdefault(node, []).append((when, outcome, subtest, strict))
         results = {node: classify(rows) for node, rows in by_id.items()}
+        lost = data["lost_workers"]
+        at_collection = {}
         for node, outcome in data["collect"]:
-            if results.get(node) != "failed":
-                results[node] = outcome
+            at_collection.setdefault(node, set()).add(outcome)
+        for node, seen in at_collection.items():  # workers must agree
+            results[node] = seen.pop() if len(seen) == 1 and node not in by_id else "mixed"
     except (KeyError, TypeError) as error:
         raise ValueError(f"{path}: not a run record ({error!r})") from None
     if status not in (0, 1):
         raise ValueError(f"{path}: pytest ended with exit status {status}")
+    if lost and not any(outcome == "crashed" for outcome in results.values()):
+        raise ValueError(f"{path}: a worker went down: {lost[0][:200]}")
     if not results:
         raise ValueError(f"{path}: no test results")
     # Exact id, its parameters or its members: stricter than --deselect's plain prefix.
@@ -163,7 +173,7 @@ def read_record(path, deselected=()):
     return results, files
 
 
-def compare(listed, results, base=None):
+def compare(listed, results, base=None, skips=()):
     """Problems as text lines; empty means the gate passes."""
     problems = [f"NEW {outcome.upper()}: {node}" for node, outcome in sorted(results.items())
                 if outcome not in ("passed", "skipped") and node not in listed]
@@ -171,6 +181,8 @@ def compare(listed, results, base=None):
         outcome = results.get(node, "not run")
         if outcome != "failed":
             problems.append(f"LISTED BUT {outcome.upper()}: {node}")
+    problems.extend(f"NEW SKIP: {node}" for node, outcome in sorted(results.items())
+                    if outcome == "skipped" and node not in skips and node not in listed)
     if base is not None:
         problems.extend(f"LIST GREW: {node}" for node in sorted(set(listed) - set(base)))
     return problems
@@ -182,6 +194,7 @@ def main(argv=None):
     base_group = parser.add_mutually_exclusive_group(required=True)
     base_group.add_argument("--base-list", help="the list as it is on the base branch")
     base_group.add_argument("--first-list", action="store_true", help="the base branch has no list yet")
+    parser.add_argument("--skips", required=True, help="file of the ids that are expected to skip")
     parser.add_argument("--modules", required=True, help="file naming every test file that must appear")
     parser.add_argument("--deselected", help="file of node ids allowed not to run")
     parser.add_argument("records", nargs="+")
@@ -194,6 +207,7 @@ def main(argv=None):
         deselected = (Path(options.deselected).read_text(encoding="utf-8").split("\n")
                       if options.deselected else [])
         deselected = [line.strip() for line in deselected if line.strip()]
+        skips = set(Path(options.skips).read_text(encoding="utf-8").split("\n"))
         results, files = {}, set()
         for path in options.records:
             here, seen = read_record(path, deselected)
@@ -210,7 +224,7 @@ def main(argv=None):
     except (OSError, ValueError) as error:
         print(f"REFUSED: {error}")
         return 2
-    problems = compare(listed, results, base)
+    problems = compare(listed, results, base, skips)
     for line in problems:
         print(line)
     failed = sum(outcome == "failed" for outcome in results.values())

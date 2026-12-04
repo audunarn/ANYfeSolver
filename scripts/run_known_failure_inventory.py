@@ -66,7 +66,7 @@ def main(argv):
         return 2
     return subprocess.call(
         [sys.executable, str(ROOT / "scripts/known_failures.py"), "--list", str(ROOT / LIST),
-         "--modules", str(out / "modules.txt"), "--deselected", str(out / "deselected.txt"), *base,
+         "--skips", str(ROOT / "tests/known_skips.txt"), "--modules", str(out / "modules.txt"), "--deselected", str(out / "deselected.txt"), *base,
          str(out / "record.json")], cwd=ROOT)
 
 

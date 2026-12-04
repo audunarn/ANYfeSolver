@@ -7,6 +7,12 @@ Rules: every entry has test id, reason, owner and date. The list may only
 shrink. A new failure, or a listed id that passes, is skipped or does not run,
 fails the gate. Nothing is deselected or retried by the gate.
 
+A skip that is not recorded in [`tests/known_skips.txt`](../tests/known_skips.txt)
+also fails the gate; adding a line to it is a reviewed change.
+
+`scripts/known_failures.py` is also the pytest plugin that records the run: every
+collected test, every setup, call and teardown report, and lost workers.
+
 ## Environment (Windows 11, AMD Ryzen 9 7950X)
 
 This is the local merge-test environment. Hosted CI does not install anypost,
@@ -26,6 +32,11 @@ so the listed ids are skipped there and the gate does not apply to CI results.
   pypardiso 0.4.7, pywin32 311
 - 1 BLAS thread, `OPENBLAS_CORETYPE=Haswell` and the other variables set by
   `run_portable_ci._worker_environment`; `RUNNER_TEMP` set
+- The checkout must be at least three folders below the drive root (for example
+  `C:\a\b\solver`): `run_e4_pl_burnin_gate._github_root` needs that, and four
+  tests in `tests/test_e4_pl_burnin.py` fail in a shallower checkout
+- The run script passes its pytest arguments as an `@file`, which needs pytest
+  8.2 or later (the development dependency allows 8.0)
 
 ## Commands
 
@@ -37,8 +48,7 @@ python scripts/run_known_failure_inventory.py /c/anyfesolver-run
 
 The directory must be new. The script runs the whole inventory in one process
 and applies the gate against the list on `origin/main`; add `--first-list` only
-while `origin/main` has no list. This script has not yet been used for a full
-run.
+while `origin/main` has no list.
 
 ## What the gate does not check
 
@@ -52,24 +62,21 @@ that skip unless explicitly enabled (for example the slow case in
 standalone checker trusts its `--base-list` argument; use the run script, which
 takes it from the local `origin/main` (fetch first).
 
-## How the first list was built (2026-12-03)
+## How the first list was built (2026-12-03/04)
 
-It is **derived, not from a full run of this tree**.
+1. One full run of `77b94912c` (main `b1fd37d28` plus the gate) through the run
+   script, 5 h 12 min: 11 failed, 11592 passed, 329 skipped, 19 deselected.
+2. Seven are listed: four `test_results_principal_output.py` cases (missing
+   module) and three `test_namespace_neutral_deepcopy.py` cases, which pass when
+   their module runs alone and so depend on the order of the full serial run.
+3. Four are not listed: the `test_e4_pl_burnin.py` cases failed because that
+   checkout was only two folders deep. The module passed 49 of 49 from
+   `C:\w\kf\solverdeep` on the same commit.
+4. `tests/known_skips.txt` holds the 329 skips of the run in 1.
 
-1. Full inventory of `e36cad255` (an earlier head, older sibling checkouts,
-   `RUNNER_TEMP` and `Q1M_*` unset): 17 failures and 9 errors in 8 modules.
-2. Those 8 modules were run on `b1fd37d28` with the pins above: 7 failures,
-   128 passed, 2 skipped.
-3. Three of the 7 (`test_e4_pl_burnin.py`) needed the `Q1M_*` roots; with them
-   that module passed 49 of 49. The remaining 4 are listed.
-
-Cross-check: the hosted `Tests` run 47088520920 on `b1fd37d28` is green. It
-does not cover the ids hosted CI skips. A failure that appeared between the two
-trees and only shows locally would not be in this list; the gate reports it as
-new.
-
-The 4 listed ids were run again on `b1fd37d28` with the final environment
-above (their module alone) and failed.
+Not shown: no full run has passed this gate as a whole. The run in 1 predates the
+final gate code (its record has no lost-worker field; added empty it replays with
+only the four burn-in ids as problems).
 
 ## Known intermittent tests, not listed
 

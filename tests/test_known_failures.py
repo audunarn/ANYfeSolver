@@ -124,11 +124,12 @@ def record(path, status=1, **outcomes):
     reports = [[node, when, outcome if when == "call" else "passed", False, False]
                for node, outcome in nodes.items() for when in gate.PHASES]
     return write(path, json.dumps({"exitstatus": status, "collected": sorted(nodes),
-                                   "collect": [], "reports": reports}))
+                                   "collect": [], "reports": reports, "lost_workers": []}))
 
 
-def run(tmp_path, listed, base=None, modules="t.py", records=None, **outcomes):
-    argv = ["--list", listing(tmp_path / "list.tsv", *listed), "--modules", write(tmp_path / "m.txt", modules)]
+def run(tmp_path, listed, base=None, modules="t.py", records=None, skips="", **outcomes):
+    argv = ["--list", listing(tmp_path / "list.tsv", *listed), "--modules", write(tmp_path / "m.txt", modules),
+            "--skips", write(tmp_path / "s.txt", skips)]
     argv += ["--first-list"] if base is None else ["--base-list", listing(tmp_path / "base.tsv", *base)]
     return gate.main(argv + (records or [record(tmp_path / "r.json", **outcomes)]))
 
@@ -142,9 +143,36 @@ def test_exact_match_passes(tmp_path):
 
 @pytest.mark.parametrize("outcomes", [
     {"test_a": "failed", "test_b": "failed"}, {"test_a": "passed"}, {"test_a": "skipped"}, {"test_b": "passed"},
+    {"test_a": "failed", "test_b": "skipped"},
 ])
 def test_new_failure_or_stale_entry_fails(tmp_path, outcomes):
     assert run(tmp_path, [A], **outcomes) == 1
+
+
+def test_a_recorded_skip_passes(tmp_path):
+    assert run(tmp_path, [], skips="t.py::test_a\n", test_a="skipped") == 0
+
+
+@pytest.mark.parametrize("extra", ["skipped", "xpass"])
+def test_a_failure_never_hides_a_skip_or_xpass(extra):
+    rows = [("setup", "passed", False, False), ("call", "failed", False, False),
+            ("teardown", "passed", False, False)]
+    assert gate.classify(rows) == "failed"
+    assert gate.classify(rows + [("call", extra, True, False)]) == "mixed"
+
+
+def edited(tmp_path, **changes):
+    path = Path(record(tmp_path / "e.json", test_a="failed"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.update(changes)
+    return write(path, json.dumps(data))
+
+
+def test_disagreeing_workers_and_lost_workers(tmp_path):
+    both = edited(tmp_path, collect=[["u.py", "failed"], ["u.py", "skipped"]])
+    assert gate.read_record(both)[0]["u.py"] == "mixed"
+    with pytest.raises(ValueError):
+        gate.read_record(edited(tmp_path, lost_workers=["gone"]))
 
 
 def test_list_may_only_shrink(tmp_path):
@@ -158,7 +186,7 @@ def test_list_may_only_shrink(tmp_path):
 ])
 def test_bad_list_is_refused(tmp_path, text):
     argv = ["--list", write(tmp_path / "bad.tsv", text), "--modules", write(tmp_path / "m.txt", "t.py"),
-            "--first-list", record(tmp_path / "r.json", test_a="passed")]
+            "--skips", write(tmp_path / "s.txt", ""), "--first-list", record(tmp_path / "r.json", test_a="passed")]
     assert gate.main(argv) == 2
 
 
@@ -174,9 +202,12 @@ def test_untrustworthy_input_is_refused(tmp_path):
 def test_base_list_must_be_a_different_file(tmp_path):
     path = listing(tmp_path / "list.tsv", A)
     argv = ["--list", path, "--modules", write(tmp_path / "m.txt", "t.py"), "--base-list", path,
+            "--skips", write(tmp_path / "s.txt", ""),
             record(tmp_path / "r.json", test_a="failed")]
     assert gate.main(argv) == 2
 
 
-def test_recorded_list_is_well_formed():
+def test_recorded_lists_are_well_formed():
     gate.load_list(ROOT / "tests/known_failures.tsv")
+    lines = (ROOT / "tests/known_skips.txt").read_text(encoding="utf-8").splitlines()
+    assert lines and len(lines) == len(set(lines))
