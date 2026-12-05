@@ -5,11 +5,10 @@ Run against any checkout: ``python tests/reproducers/main_duplicate_cancellation
 2^56, -1, -2^56, 1: exactly 0, so DOF 6 is a mechanism; floating summation
 gives 1.
 
-Expected output on main 4f15493: ``resolved`` (false pass). On the two-stage
-branch stage 1 decides this 8-DOF case within its budget, so the default run
-prints main's ``resolved`` too (owner contract 2026-12-05); the second line
-forces the handover (budget 0) and, with a usable PyPardiso, prints
-``unresolved duplicate_cancellation``.
+Expected output on main 4f15493: ``resolved`` (false pass). KNOWN DEFECT, kept on
+the two-stage branch (owner, "limit the input", 2026-12-05): a noncanonical K is
+not admitted to the two-stage path and gets main's classifier without a budget,
+so both lines print main's ``resolved``, with or without PyPardiso.
 """
 import numpy as np
 from scipy import sparse

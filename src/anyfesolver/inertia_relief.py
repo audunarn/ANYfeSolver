@@ -296,8 +296,8 @@ _CERTIFICATE_ALLOWANCE_CAP = 1.0e-12
 # lower bound stays above the gate after rounding it down to a float.
 _GATE_MARGIN = 2.**-40
 _MECHANISM_METHOD = "bordered_inertia_count_at_gate"
-# The only stage-2 refusals that stand (owner D1, D2, duplicates); see _mechanism_check.
-_STAGE2_REFUSALS = ("D1_refused_band", "D2_magnitude_range", "duplicate_cancellation")
+# The only stage-2 refusals that stand (owner D1, D2); see _mechanism_check.
+_STAGE2_REFUSALS = ("D1_refused_band", "D2_magnitude_range")
 
 
 def _q(value: float) -> Fraction:
@@ -586,33 +586,70 @@ def _exactly_positive_definite(G: np.ndarray, shift: float) -> bool:
     return True
 
 
-def _is_canonical_csr(K: Any) -> bool:
-    """Whether K is a CSR matrix in canonical form, checked from its arrays:
-    consistent index arrays, strictly increasing column indices in every row
-    (sorted, no duplicate entries). scipy's has_canonical_format flag can be
-    set by hand, so it is not trusted."""
-    if not (sparse.issparse(K) and K.format == "csr"):
+def _plain_array(array: Any, kinds: tuple) -> bool:
+    """A writeable, aligned, contiguous 1-D plain ndarray of a native admitted
+    dtype that owns its memory or is a slice of a plain ndarray that does
+    (scipy's prune leaves such slices in every assembled matrix)."""
+    if type(array) is not np.ndarray or array.ndim != 1 or array.dtype not in kinds:
         return False
-    indptr, indices = np.asarray(K.indptr), np.asarray(K.indices)
-    rows, columns = K.shape
-    if not (indptr.shape == (rows+1,) and indptr[0] == 0 and np.all(np.diff(indptr) >= 0)
-            and indptr[-1] == indices.size == np.asarray(K.data).size):
+    flags = array.flags
+    if not (array.dtype.isnative and flags.c_contiguous and flags.aligned and flags.writeable
+            and (array.size <= 1 or array.strides == (array.itemsize,))):
         return False
-    if indices.size and not (indices.min() >= 0 and indices.max() < columns):
-        return False
+    base = array.base
+    return base is None or (type(base) is np.ndarray and base.base is None and base.flags.owndata)
+
+
+def _stage2_admission(K: Any) -> tuple[Optional[Any], str]:
+    """(read-only twin of K, "") when K is admitted to the two-stage path, else (None, reason).
+
+    Admitted: exactly ``csr_matrix`` or ``csr_array`` (no subclass), square,
+    float64 data and int32/int64 indices (see ``_plain_array``), three
+    non-overlapping arrays of consistent lengths, indptr from 0 and monotone,
+    column indices in range and strictly increasing in every row (sorted, no
+    duplicates) and finite data, all verified from the arrays (scipy's
+    cached flags are never read). Nothing is written to K. The twin is a new
+    object of K's type over read-only views of K's arrays (or private copies
+    made by scipy's constructor), marked canonical; stage 1 on it computes
+    exactly what main's classifier computes on K.
+    """
+    if type(K) not in (sparse.csr_matrix, sparse.csr_array):
+        return None, "stiffness is not exactly a scipy csr_matrix or csr_array"
+    state = vars(K)
+    data, indices, indptr = (state.get(name) for name in ("data", "indices", "indptr"))
+    shape = state.get("_shape")
+    floats, integers = (np.dtype(np.float64),), (np.dtype(np.int32), np.dtype(np.int64))
+    if not (_plain_array(data, floats) and _plain_array(indices, integers) and _plain_array(indptr, integers)):
+        return None, "stiffness arrays are not plain writeable contiguous float64/int32/int64 arrays"
+    if any(np.may_share_memory(a, b) for a, b in ((data, indices), (data, indptr), (indices, indptr))):
+        return None, "stiffness arrays overlap"
+    if not (isinstance(shape, tuple) and len(shape) == 2 and all(type(s) is int for s in shape)
+            and shape[0] == shape[1] and shape[0] > 0):
+        return None, "stiffness is not a nonempty square matrix"
+    n = shape[0]
+    steps = np.diff(indptr)
+    if not (indptr.size == n+1 and indptr[0] == 0 and np.all(steps >= 0)
+            and indptr[-1] == indices.size == data.size):
+        return None, "stiffness index pointer is inconsistent"
+    if indices.size and not (indices.min() >= 0 and indices.max() < n):
+        return None, "stiffness column indices are out of range"
     new_row = np.zeros(indices.size, dtype=bool)
-    new_row[indptr[:-1][np.diff(indptr) > 0]] = True
-    return bool(np.all((np.diff(indices) > 0) | new_row[1:]))
-
-
-def _stage2_ineligibility(K: Any) -> Optional[str]:
-    """Why stage 2 cannot certify K (None when it can): it needs a canonical,
-    finite CSR stiffness (stage 2 never sums duplicates)."""
-    if not _is_canonical_csr(K):
-        return "stiffness is not a canonical CSR matrix (sorted, without duplicate entries)"
-    if not np.all(np.isfinite(K.data)):
-        return "stiffness is not finite"
-    return None
+    new_row[indptr[:-1][steps > 0]] = True
+    if not np.all((np.diff(indices) > 0) | new_row[1:]):
+        return None, "stiffness is not canonical (unsorted or duplicate entries)"
+    if not np.all(np.isfinite(data)):
+        return None, "stiffness is not finite"
+    views = []
+    for array in (data, indices, indptr):
+        view = array.view()
+        view.flags.writeable = False
+        views.append(view)
+    twin = type(K)(tuple(views), shape=shape, copy=False)
+    for array in (twin.data, twin.indices, twin.indptr):
+        if array.flags.writeable and any(np.may_share_memory(array, a) for a in (data, indices, indptr)):
+            return None, "a writeable twin would share the caller's arrays"
+    twin.has_canonical_format = True
+    return twin, ""
 
 
 # Inertia (1, 1); stage 2 runs only when PARDISO counts it exactly.
@@ -622,8 +659,7 @@ _PARDISO_REFERENCE = ((2., 1.), (1., -2.))
 def _pardiso_unusable() -> Optional[str]:
     """Why PARDISO cannot be used (None when it can), decided at handover by
     one count of a 2-by-2 reference: wrapper, MKL layer, factorization and
-    release must all work before any stage-2 verdict (D1, D2, duplicate
-    refusal) can stand. An exception propagates (the caller falls back)."""
+    release must all work before any stage-2 verdict (D1, D2) can stand. An exception propagates (the caller falls back)."""
     available, reason = _pardiso_available()
     if not available:
         return reason
@@ -774,8 +810,7 @@ def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.nd
         return refuse("Rigid columns or scales do not match the stiffness")
     if n <= 6:  # stage 1 settles n == 6 before any handover
         return refuse("No elastic complement")
-    if not _is_canonical_csr(K):  # never sum duplicates here (see _stage2_ineligibility)
-        return refuse("Stiffness is not a canonical CSR matrix")
+    # K is the read-only twin of an admitted stiffness (_stage2_admission).
     # Zero rows outside the rigid span are reported by stage 1 before any handover.
     cancellation_safe_point(token, "inertia_relief.mechanism_factorization")
     A, formed = _formed_scaled_stiffness(K, scale)
@@ -950,176 +985,43 @@ def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndar
             "residual_gate": _EIGENPAIR_LIMIT, "method": "scaled_projected_lanczos"}
 
 
-def _as_passed_copy(K: Any) -> Any:
-    """A copy that main's classifier treats exactly as K itself.
-
-    scipy's ``copy()`` drops cached flags (a stale ``has_sorted_indices``
-    changes how duplicates are summed) and makes read-only arrays writeable
-    (main's in-place coalescing raises on those). A deep copy keeps every
-    attribute; writeability is restored array by array.
-    """
-    duplicate = deepcopy(K)
-    if isinstance(K, np.ndarray):
-        pairs = [(K, duplicate)]
-    else:
-        state = getattr(K, "__dict__", {})
-        pairs = [(value, getattr(duplicate, name)) for name, value in state.items()
-                 if isinstance(value, np.ndarray)]
-    for original, copied in pairs:
-        if not original.flags.writeable:
-            copied.flags.writeable = False
-    return duplicate
-
-
-def _duplicate_cancellation(K: sparse.spmatrix, scale: np.ndarray) -> Optional[str]:
-    """Reason to refuse a noncanonical K whose duplicate summation is not trustworthy.
-
-    Compares the floating sums (``sum_duplicates`` of K's own format on a
-    copy: the values main's classifier uses) with the exact sums of the
-    stored entries (read without summation, whatever the format). Refused
-    when the exact scaled summation error exceeds the gate relative to a
-    certified lower bound of the scaled norm of the exactly summed matrix,
-    ``max row or column sum of D |float - exact| D > 1e-12 N``, and (fail
-    closed) when an exact sum or that norm is not finite in floating point.
-    Entries stored three or more times are summed exactly (Fraction). A pair
-    is one rounding: its exact error e (a + b = s + e) comes from TwoSum in
-    floating point when s is main's value and nothing overflows (otherwise
-    it is summed exactly too); the scaled pair errors of a row or column are
-    bounded from above (Lemma U) and added to that row's exact error, so the
-    check can err only toward refusal, by at most (k+1)u of the pair part.
-    Never modifies K.
-    """
-    scale = np.asarray(scale, dtype=float)
-    n = K.shape[0]
-    if not sparse.issparse(K) or _is_canonical_csr(K):
-        return None
-    raw = K.tocoo(copy=True)  # stored entries, duplicates kept
-    if scale.shape != (n,) or not (
-            np.all(np.isfinite(raw.data)) and np.all(np.isfinite(scale)) and np.all(scale > 0.)):
-        return None  # other inputs keep main's handling
-    unestablished = ("Noncanonical stiffness: the exact sum of duplicate entries cannot be compared with "
-                     "floating summation ({}); pass a matrix with summed duplicates")
-    order = np.lexsort((raw.col, raw.row))
-    rows, columns, data = raw.row[order], raw.col[order], np.asarray(raw.data, dtype=float)[order]
-    starts = np.flatnonzero(np.r_[True, (rows[1:] != rows[:-1]) | (columns[1:] != columns[:-1])])
-    ends = np.r_[starts[1:], rows.size]
-    summed = _as_passed_copy(K)  # main sums with K's own flags
-    with np.errstate(over="ignore", invalid="ignore"):
-        summed.sum_duplicates()
-    summed = summed.tocoo()
-    key = np.lexsort((summed.col, summed.row))
-    values = np.asarray(summed.data, dtype=float)[key]
-    if values.size != starts.size or not (np.array_equal(summed.row[key], rows[starts])
-                                          and np.array_equal(summed.col[key], columns[starts])):
-        return unestablished.format("floating summation does not keep one entry per position")
-    if not np.all(np.isfinite(values)):
-        return unestablished.format("floating summation overflows")
-    sizes = ends-starts
-    pairs = np.flatnonzero(sizes == 2)
-    with np.errstate(over="ignore", invalid="ignore"):
-        a, b = data[starts[pairs]], data[starts[pairs]+1]
-        s = a+b
-        t = s-a
-        e = (a-(s-t))+(b-t)  # TwoSum: a + b = s + e exactly when nothing overflows
-    twosum = np.isfinite(s) & np.isfinite(e) & (s == values[pairs])
-    rounded, pair_error = pairs[twosum & (e != 0.)], np.abs(e[twosum & (e != 0.)])
-    exact_values, errors = values.copy(), {}
-    for group in np.r_[np.flatnonzero(sizes > 2), pairs[~twosum]].astype(int):
-        exact = sum((Fraction(t) for t in data[starts[group]:ends[group]].tolist()), Fraction(0))
-        if exact != Fraction(float(values[group])):
-            errors[int(group)] = abs(Fraction(float(values[group])) - exact)
-            try:
-                exact_values[group] = float(exact)
-            except OverflowError:
-                return unestablished.format("the exact sum overflows")
-    if not errors and not rounded.size:
-        return None
-    r, c = rows[starts], columns[starts]
-    by_row: dict[int, Fraction] = {}
-    by_column: dict[int, Fraction] = {}
-    for group, error in errors.items():
-        scaled = _q(scale[r[group]])*error*_q(scale[c[group]])
-        by_row[r[group]] = by_row.get(r[group], Fraction(0)) + scaled
-        by_column[c[group]] = by_column.get(c[group], Fraction(0)) + scaled
-    # Underflow in fl(s_r x) is multiplied by s_c afterwards.
-    amplification = max(1., float(np.max(scale)))
-    pair_row, pair_column = np.zeros(n), np.zeros(n)
-    pair_bound = lambda value: 0.  # noqa: E731
-    if rounded.size:
-        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            terms_pair = (scale[r[rounded]]*pair_error)*scale[c[rounded]]
-            pair_row, pair_column = np.bincount(r[rounded], terms_pair, n), np.bincount(c[rounded], terms_pair, n)
-        k = int(max(np.max(np.bincount(r[rounded], minlength=n)), np.max(np.bincount(c[rounded], minlength=n))))
-        # A row's pair part: two product roundings and k - 1 additions per path.
-        pair_bound = lambda value: _upper(float(value), k+1, roundings=2*rounded.size,  # noqa: E731
-                                          amplification=amplification)
-    largest_pairs = pair_bound(max(float(np.max(pair_row)), float(np.max(pair_column))))
-    if not np.isfinite(largest_pairs):
-        return unestablished.format("the bound of the rounded pairs overflows")
-    discrepancy = _q(largest_pairs)  # rows and columns without exactly summed errors
-    for totals, pair_totals in ((by_row, pair_row), (by_column, pair_column)):
-        for index, error in totals.items():
-            discrepancy = max(discrepancy, error + _q(pair_bound(pair_totals[index])))
-    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        scaled = np.abs((scale[r]*exact_values)*scale[c])
-        norm = float(max(np.max(np.bincount(r, scaled, n)), np.max(np.bincount(c, scaled, n))))
-    if not np.isfinite(norm):
-        return unestablished.format(f"scaled norm {norm:.3e}")
-    # Each scaled term: three roundings (exact sum, two products) plus the row
-    # sum; an underflow in the first product is amplified by the column scale.
-    terms = int(max(np.max(np.bincount(r, minlength=n)), np.max(np.bincount(c, minlength=n))))
-    lower = _lower(norm, terms+3, roundings=3*rows.size+terms, amplification=amplification)
-    if discrepancy <= _q(_ELASTIC_MARGIN)*_q(lower):
-        return None
-    return (f"Noncanonical stiffness: duplicate entries cancel so that floating summation differs from the "
-            f"exact sum by {float(discrepancy):.3e} in the scaled norm (exact norm {norm:.3e}, gate "
-            f"{_ELASTIC_MARGIN:.0e} relative); pass a matrix with summed duplicates")
-
-
 def _stage2(K: Any, R: np.ndarray, scale: np.ndarray, token: Any) -> dict[str, Any]:
-    """Everything after the handover, in order: PARDISO usability, admission
-    of duplicate entries, eligibility, the certificate."""
+    """Everything after the handover of an admitted K: PARDISO usability, then the certificate."""
     unusable = _pardiso_unusable()
     if unusable is not None:
         return {"status": "unresolved", "error": unusable}
-    cancellation = _duplicate_cancellation(K, scale)
-    if cancellation is not None:
-        return {"status": "unresolved", "refusal": "duplicate_cancellation", "error": cancellation,
-                "elastic_dimension": K.shape[0]-6, "eigenvalue_gate": _ELASTIC_MARGIN,
-                "operator_applications": 0, "decided_by": "input_admission"}
-    ineligible = _stage2_ineligibility(K)
-    if ineligible is not None:
-        return {"status": "unresolved", "error": ineligible}
     return _certified_mechanism_check(K, R, scale, token)
 
 
 def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                      token: Any) -> dict[str, Any]:
-    """Two stages: main's classifier under a budget, then the certificate.
+    """Main's classifier, with a budget and a certificate for admitted input only.
 
-    1. Stage 1 (main's classifier) under the operator-application budget,
-       before anything else: a verdict within it is main's, with no import,
-       environment write or warning added. scipy's abs(K) coalesces a K
-       without its canonical flag in place (main 4f15493 does too); such a K
-       is copied for stage 1 with its cached flags and array writeability
-       (``_as_passed_copy``), so the caller's arrays stay as passed.
+    0. Admission first (``_stage2_admission``): anything other than a
+       canonical, finite, plain float64 CSR stiffness gets main's classifier
+       without a budget, on the caller's K itself, exactly as main runs it.
+       Admission writes nothing to K.
+    1. Stage 1 (main's classifier) on the read-only twin of an admitted K,
+       under the operator-application budget: a verdict within it is main's,
+       with no import, environment write or warning added.
     2. After the handover (``_stage2``): PARDISO must count a reference
-       exactly; then a noncanonical K whose duplicate summation is materially
-       wrong is refused (``duplicate_cancellation``), a canonical finite CSR
-       K gets the certificate. Only ``resolved``, the D1/D2 refusals and the
-       duplicate refusal stand, and only from a run that raised nothing.
-    3. Every other outcome (PARDISO unavailable or unusable, an exception, an
-       ineligible K, a count or allowance stage 2 could not settle) reruns
-       stage 1 without a budget: main's result.
+       exactly; then the certificate. Only ``resolved`` and the D1/D2
+       refusals stand, and only from a run that raised nothing.
+    3. Every other outcome (PARDISO unavailable or unusable, an exception, a
+       count or allowance stage 2 could not settle) reruns stage 1 on the
+       twin without a budget: main's result.
     ``decided_by`` names the deciding stage.
     """
-    stage1 = K if getattr(K, "has_canonical_format", False) else _as_passed_copy(K)
+    twin, reason = _stage2_admission(K)
+    if twin is None:
+        main = _lanczos_mechanism_check(K, R, scale, token, float("inf"))
+        return {**main, "decided_by": "stage1_lanczos", "stage2_inadmissible": reason}
     budget = int(_STAGE1_APPLICATION_BUDGET)
-    first = _lanczos_mechanism_check(stage1, R, scale, token, budget)
+    first = _lanczos_mechanism_check(twin, R, scale, token, budget)
     if first is not None:
         return {**first, "decided_by": "stage1_lanczos"}
     try:
-        second = _stage2(K, R, scale, token)
+        second = _stage2(twin, R, scale, token)
     except Exception as exc:
         from .control import SolveCancelled
         if isinstance(exc, SolveCancelled):
@@ -1127,7 +1029,7 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
         second = {"status": "unresolved", "error": f"stage 2 raised {type(exc).__name__}: {exc}"}
     if second["status"] == "resolved" or second.get("refusal") in _STAGE2_REFUSALS:
         return {"decided_by": "stage2_certificate", **second, "stage1_application_budget": budget}
-    third = _lanczos_mechanism_check(stage1, R, scale, token, float("inf"))
+    third = _lanczos_mechanism_check(twin, R, scale, token, float("inf"))
     return {**third, "decided_by": "stage1_lanczos", "stage1_application_budget": budget,
             "stage2_unavailable": second.get("error") or f"stage 2 status {second['status']}"}
 

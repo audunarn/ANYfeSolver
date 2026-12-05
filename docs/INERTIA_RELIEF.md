@@ -101,18 +101,31 @@ Stage 2 (`stage2_certificate`, method `bordered_inertia_count_at_gate`,
 the gate predicate directly with one inertia count; it computes no eigenvalue,
 eigenpair or Lanczos iteration (`operator_applications` 0).
 
-Order (owner contract, 2026-12-05). Stage 1 runs first and nothing of stage 2 runs
-until its budget is exhausted: no eligibility check, no import of `pypardiso`, no
-duplicate admission, no copy for stage 2, no environment write, no MKL call. Every
-case stage 1 decides within the budget is main's result exactly (same verdict and
-fields plus `decided_by`, no added import, environment change or warning). Stage 1's
-`abs(K)` coalesces a `K` whose scipy `has_canonical_format` flag is not set in place
-(main 4f15493 does the same); such a `K` is copied for stage 1 (a deep copy keeping
-scipy's cached flags, such as a stale `has_sorted_indices`, and read-only arrays, so
-main's summation and errors are reproduced), so the caller's arrays, and what the
-admission, stage 2 and a rerun see, stay as passed.
-A `K` whose flag is set is used directly, as main does (scipy then sums nothing; the
-flag cache that the getter writes on first use is main's too).
+Input limit (owner, "limit the input", 2026-12-05). Admission is decided first, before
+any budgeted run (`_stage2_admission`), from the arrays themselves (scipy's cached
+`has_sorted_indices`/`has_canonical_format` flags are never read or trusted) and
+without writing anything to `K`. Admitted is only: exactly `csr_matrix` or
+`csr_array` (no subclass); square and nonempty; `data` native float64, `indices` and
+`indptr` native int32 or int64; each a writeable, aligned, contiguous 1-D plain
+`ndarray` that owns its memory or is a slice of a plain `ndarray` that does (scipy's
+`prune` leaves such slices in every assembled `K_red`, the tripod's included); the
+three arrays not overlapping; `indptr` of length `n + 1`, from 0, monotone, ending at
+the common length of `indices` and `data`; column indices in range and strictly
+increasing in every row (sorted, no duplicates); finite `data`. **Any other input
+behaves exactly as main**: main's classifier without a budget, on the caller's object
+itself (so main's in-place coalescing and main's errors are reproduced), with
+`decided_by` `stage1_lanczos` and the reason in `stage2_inadmissible`; it never sees a
+budgeted run or anything of stage 2. An admitted `K` is replaced, for both stages and
+the rerun, by a twin: a new object of `K`'s type over read-only views of its arrays
+(or private copies scipy's constructor makes, for example when it narrows int64
+indices of a `csr_matrix`), marked canonical; stage 1 on the twin computes exactly
+what main's classifier computes on `K`.
+
+Order (owner contract, 2026-12-05). Stage 1 runs first on the twin and nothing of
+stage 2 runs until its budget is exhausted: no import of `pypardiso`, no environment
+write, no MKL call. Every case stage 1 decides within the budget is main's result
+exactly (same verdict and fields plus `decided_by`, no added import, environment
+change or warning).
 
 After the handover (`_stage2`), in this order:
 
@@ -122,19 +135,15 @@ After the handover (`_stage2`), in this order:
    error bound of at most `1e-12` (a NaN solve makes PARDISO unusable). This exercises the wrapper,
    layer, factorization, check solve and release before any stage-2 verdict can
    stand (so a wrapper without a working `PyPardisoSolver`, a raising wrapper or an
-   ILP64 layer never yields D2 or the duplicate refusal).
-2. Duplicate admission (below) for a noncanonical `K`.
-3. Eligibility: a canonical (checked from its arrays; the settable flag is not
-   trusted), finite CSR `K`. Stage 2 never sums duplicates.
-4. The certificate.
+   ILP64 layer never yields D2).
+2. The certificate.
 
 One rule covers these outcomes: only `resolved`, the owner's D1 (`refusal`
 `D1_refused_band`: a successful count with more than six negative pivots), D2
-(`refusal` `D2_magnitude_range`) and the duplicate refusal stand, and only from a run
+(`refusal` `D2_magnitude_range`) stand, and only from a run
 that raised nothing. Everything else reruns stage 1 **without a budget** (main's
 result, `decided_by` `stage1_lanczos`, the reason in `stage2_unavailable`): PARDISO
-unavailable or unusable, any exception (including one from the admission), an
-ineligible `K`, allowances over the cap or not finite, a PARDISO failure of any kind
+unavailable or unusable, any exception, allowances over the cap or not finite, a PARDISO failure of any kind
 (perturbed pivots, a failed check solve, a factor bound over its limit) and a failed
 release of PARDISO's native memory. There are two counts, the 2-by-2 reference of
 the usability check and one count of the bordered matrix, and no retry (no other
@@ -152,29 +161,15 @@ first count; NumPy floating-point warnings (for example underflow under
 `np.errstate(under="warn")`) from forming the certified matrix; and the stage-1
 rerun's own effects (main's).
 
-Deliberate new refusal (duplicate cancellation; a defect in main), now only after the
-handover with a usable PARDISO. Main 4f15493 classifies the floating sum of duplicate
-entries. With cancelling duplicates that sum can differ materially from the exact
-sum: entry `(6, 6)` stored as `2^56, -1, -2^56, 1` is exactly 0 (a mechanism), main
-sums it as 1 and reports `resolved` (`tests/reproducers/main_duplicate_cancellation.py`).
-After the handover a noncanonical `K` (any sparse format; the stored entries are read
-without summation, the floating sums are those of `sum_duplicates` in `K`'s own
-format, as main's `abs(K)` computes them) is `unresolved` with `refusal`
-`duplicate_cancellation` (`decided_by` `input_admission`) when the exact largest row or
-column sum of `D |float sum - exact sum| D` exceeds `1e-12` times a certified lower
-bound of that of the exactly summed matrix. Entries stored three or more times are
-summed exactly (rational); a pair's exact rounding error comes from TwoSum and the
-scaled pair errors of a row are bounded from above, so pairs count too and the check
-errs only toward refusal (by a relative `(k+1)u` of the pair part). It fails
-closed when the floating sum overflows, an exact sum is beyond binary64 or the scaled
-norm is not finite. What this means: a case stage 1 resolves within its budget keeps
-main's verdict, even with materially cancelling duplicates (as the reproducer above,
-8 DOFs, does), and so does every case without a usable PARDISO; the refusal can only
-replace main's verdict for models large or hard enough to exhaust the budget.
-Canonical matrices and exactly summed duplicates are never refused; entries stored
-at most twice (one rounding, at most `u/2` relative) are refused only when underflow
-allowances dominate a tiny scaled norm. The caller's `K` is not
-modified.
+KNOWN DEFECT of main (cancelling duplicates; kept, owner 2026-12-05). Main 4f15493
+classifies the floating sum of duplicate entries. With cancelling duplicates that sum
+can differ materially from the exact sum: entry `(6, 6)` stored as `2^56, -1, -2^56, 1`
+is exactly 0 (a mechanism), main sums it as 1 and reports `resolved`
+(`tests/reproducers/main_duplicate_cancellation.py`). A noncanonical `K` is outside
+the admitted input, so it gets main's path and main's false pass, whatever its size,
+budget or PARDISO; the earlier typed refusal (`duplicate_cancellation`) is withdrawn.
+Tests that expected the refusal now assert main's verdict and are named
+`*known_defect*`.
 
 Notation: `K` the stored reduced stiffness (canonical CSR in stage 2), `D = diag(scale)`, `R` the stored rigid columns,
 `W = D^-1 R` (the rigid span), `N` the computed largest absolute row sum of the
@@ -310,9 +305,10 @@ about 1e-24) now refuse (D1); `||D K D||_inf` outside `[1e-200, 1e200]` now refu
 in stage 2 (D2; for example `diag(1e308, 5e307)` and subnormal-range stiffness,
 which the previous stage 2 resolved); the subnormal-range false pass of the
 previous stage 2 (2-DOF mechanism with `c = 1e-315`) is now refused, as are the
-review's mixed-scale underflow and duplicate-cancellation cases. Within the stage-1
-budget, budgeted stage 1 decides as on main. After the handover, without a usable
-PARDISO, for a noncanonical (not materially cancelling) or nonfinite `K`, and with
+review's mixed-scale underflow case. Input outside the admitted class (any
+noncanonical, nonfinite, non-float64 or non-plain `K`) gets main's classifier without
+a budget. Within the stage-1 budget, budgeted stage 1 decides as on main. After the
+handover, without a usable PARDISO, and with
 PARDISO but no clean count (for example perturbed pivots at 3,078 DOFs) stage 1
 without a budget decides as on main.
 

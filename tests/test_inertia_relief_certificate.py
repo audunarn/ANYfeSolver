@@ -35,6 +35,48 @@ def _stage2_only(monkeypatch):
     monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", 0)
 
 
+def _mains_path(make, R, scale, budgets=(0, 8000)):
+    """Inadmissible input (owner contract "limit the input", 2026-12-05): main's
+    classifier, unbudgeted, on the caller's object as main receives it; no
+    budgeted run and nothing of stage 2. ``make`` builds a fresh input. The
+    caller's object ends up exactly as main leaves it (main's abs(K) may
+    coalesce it in place). Returns the verdicts (main's run is not
+    bit-reproducible, so statuses are compared). Main 4f15493 raising is
+    reproduced as the same exception."""
+    assert ir._stage2_admission(make())[0] is None
+    reference = make()
+    try:
+        main = ir._lanczos_mechanism_check(reference, R, scale, None, float("inf"))
+    except Exception as exc:
+        main = exc
+    real, budgets_seen, stage2 = ir._lanczos_mechanism_check, [], []
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(ir, "_lanczos_mechanism_check",
+                        lambda K, *a: budgets_seen.append(a[-1]) or real(K, *a))
+    monkeypatch.setattr(ir, "_stage2", lambda *a: stage2.append(1))
+    results = []
+    try:
+        for budget in budgets:
+            monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
+            K = make()
+            if isinstance(main, Exception):
+                with pytest.raises(type(main)) as raised:
+                    ir._mechanism_check(K, R, scale, None)
+                assert str(raised.value) == str(main)
+                continue
+            result = ir._mechanism_check(K, R, scale, None)
+            assert result["decided_by"] == "stage1_lanczos" and "refusal" not in result, result
+            assert result["stage2_inadmissible"] and result["status"] == main["status"], (result, main)
+            for name in ("data", "indices", "indptr"):
+                if hasattr(reference, name):
+                    np.testing.assert_array_equal(getattr(K, name), getattr(reference, name))
+            results.append(result)
+    finally:
+        monkeypatch.undo()
+    assert budgets_seen == [float("inf")]*len(budgets) and not stage2
+    return [main] if isinstance(main, Exception) else results
+
+
 def _pivot_growth_case():
     E = np.diff(np.eye(4), axis=0)
     G = np.kron(np.eye(6), E.T @ E)/8
@@ -505,16 +547,17 @@ def test_rb_h1_underflow_before_rescaling_is_never_certified():
     assert certify(K, R, scale, None)["status"] != "resolved"
 
 
-def test_rb_h2_noncanonical_duplicates_are_not_coalesced_or_certified():
-    """H2: duplicates summing exactly to zero must not be rounded to a stiffness."""
-    data = np.r_[2.**56, -1., -2.**56, 1., 1.]
-    indices = np.r_[6, 6, 6, 6, 7]
-    indptr = np.r_[np.zeros(7, dtype=int), 4, 5]
-    K = sparse.csr_matrix((data, indices, indptr), shape=(8, 8))
-    before = (K.data.copy(), K.indices.copy(), K.indptr.copy())
-    assert certify(K, np.eye(8, 6), np.ones(8), None)["status"] != "resolved"
-    for kept, now in zip(before, (K.data, K.indices, K.indptr)):
-        np.testing.assert_array_equal(kept, now)
+def test_rb_h2_known_defect_noncanonical_duplicates_get_mains_false_pass():
+    """H2, KNOWN DEFECT of main 4f15493 (tests/reproducers/main_duplicate_cancellation.py):
+    duplicates summing exactly to zero are rounded to a stiffness and main
+    resolves a mechanism. Such input is not admitted to stage 2 (owner,
+    "limit the input", 2026-12-05): it gets main's path, false pass included."""
+    def make():
+        data = np.r_[2.**56, -1., -2.**56, 1., 1.]
+        indptr = np.r_[np.zeros(7, dtype=int), 4, 5]
+        return sparse.csr_matrix((data, np.r_[6, 6, 6, 6, 7], indptr), shape=(8, 8))
+    results = _mains_path(make, np.eye(8, 6), np.ones(8))
+    assert all(result["status"] == "resolved" for result in results)  # the known defect
 
 
 def test_rb_h3_backward_error_never_hides_an_overflow():
@@ -612,44 +655,47 @@ def _duplicate_mechanism():
     return sparse.csr_matrix((data, indices, indptr), shape=(8, 8))
 
 
-def test_rf_caller_matrix_is_never_mutated_by_either_stage(monkeypatch):
-    """High: stage 1's abs(K) coalesced the caller's duplicates (main 4f15493 does too).
+def test_rf_known_defect_noncanonical_caller_matrix_is_coalesced_as_on_main():
+    """KNOWN DEFECT of main 4f15493: main's abs(K) coalesces the caller's
+    duplicates in place, and exact entry (6, 6) = 0 (a mechanism) is summed
+    to 1, so main resolves. Noncanonical input keeps main's path exactly: the
+    caller's K ends up as main leaves it, and the false pass stands."""
+    results = _mains_path(_duplicate_mechanism, np.eye(8, 6), np.ones(8))
+    assert all(result["status"] == "resolved" for result in results)  # the known defect
 
-    Exact entry (6, 6) is 0 (a mechanism) while floating summation gives 1, so
-    the verdict is the typed duplicate refusal, never ``resolved``.
-    """
-    _stage2_only(monkeypatch)
-    K = _duplicate_mechanism()
-    before = (K.data.copy(), K.indices.copy(), K.indptr.copy())
-    results = [ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None) for _ in range(2)]
-    for kept, now in zip(before, (K.data, K.indices, K.indptr)):
-        np.testing.assert_array_equal(kept, now)
-    for result in results:
-        if linalg._HAS_PYPARDISO:
-            assert result["status"] == "unresolved", result
-            assert result["refusal"] == "duplicate_cancellation", result
-        else:  # no usable PARDISO at the handover: main's verdict
-            assert result["decided_by"] == "stage1_lanczos" and "refusal" not in result, result
+
+@pytest.mark.parametrize("budget", [0, 8000])
+def test_rf_admitted_caller_matrix_is_never_written(monkeypatch, budget):
+    """Owner contract 2026-12-05: an admitted K is not written to, not even a
+    cached scipy flag (07dd6ab9f ran stage 1 on K itself, caching
+    has_canonical_format), through stage 1, the handover and stage 2."""
+    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
+    solved, R, scale = _mechanism_inputs(folded_thin_plate(4))
+    # A fresh object: the solve above already passed ``solved`` through the check.
+    K = sparse.csr_matrix((solved.data.copy(), solved.indices.copy(), solved.indptr.copy()), shape=solved.shape)
+    state = dict(vars(K))
+    assert not {"_has_canonical_format", "_has_sorted_indices"} & state.keys()
+    arrays = {name: (state[name], state[name].copy(), state[name].flags.writeable)
+              for name in ("data", "indices", "indptr")}
+    mechanism = ir._mechanism_check(K, R, scale, None)
+    assert mechanism["status"] == "resolved" and "stage2_inadmissible" not in mechanism
+    assert vars(K).keys() == state.keys()
+    assert all(vars(K)[key] is value for key, value in state.items())
+    for array, copy, writeable in arrays.values():
+        np.testing.assert_array_equal(array, copy)
+        assert array.flags.writeable == writeable
 
 
 @pytest.mark.parametrize("pardiso", [True, False])
-@pytest.mark.parametrize("budget", [0, 8000])
-def test_dup_cancelling_duplicates_are_refused_after_handover(monkeypatch, pardiso, budget):
-    """Owner contract 2026-12-05: the duplicate refusal applies only after the
-    handover with a usable PARDISO; a case stage 1 decides within its budget,
-    or any case without PARDISO, keeps main's verdict (here main resolves)."""
+def test_dup_known_defect_cancelling_duplicates_get_mains_false_pass(monkeypatch, pardiso):
+    """KNOWN DEFECT of main 4f15493 (reproducer main_duplicate_cancellation.py).
+    Owner contract "limit the input" (2026-12-05) supersedes the typed
+    duplicate refusal: noncanonical input never reaches a budgeted run or
+    stage 2, with or without PARDISO; main resolves this mechanism."""
     if not pardiso:
         _no_pardiso(monkeypatch)
-    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
-    K = _duplicate_mechanism()
-    before = K.data.copy()
-    result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
-    np.testing.assert_array_equal(K.data, before)
-    if budget == 0 and pardiso and linalg._HAS_PYPARDISO:
-        assert (result["status"], result.get("refusal")) == ("unresolved", "duplicate_cancellation")
-    else:
-        assert result["decided_by"] == "stage1_lanczos" and "refusal" not in result
-        assert result["status"] == _stage1_main(K, np.eye(8, 6), np.ones(8))["status"]
+    results = _mains_path(_duplicate_mechanism, np.eye(8, 6), np.ones(8))
+    assert all(result["status"] == "resolved" for result in results)  # the known defect
 
 
 def _split_diagonal(first, second):
@@ -734,7 +780,7 @@ def test_rc_allowance_refusal_before_the_count_falls_back_to_mains_classifier(mo
     data = np.r_[[0.]*6, 2.**30, 1., -2.**30, 1.]
     K = sparse.csr_matrix((data, np.r_[np.arange(6), 6, 6, 6, 7], np.r_[np.arange(7), 9, 10]), shape=(8, 8))
     R, scale = np.eye(8, 6), np.ones(8)
-    assert "canonical" in certify(K, R, scale, None)["error"]
+    assert "canonical" in ir._stage2_admission(K)[1]  # never admitted to stage 2
     mechanism = ir._mechanism_check(K, R, scale, None)
     assert mechanism["decided_by"] == "stage1_lanczos", mechanism
     assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
@@ -746,7 +792,7 @@ def test_rc_overflowing_formation_bound_falls_back_to_mains_classifier(monkeypat
     data = np.r_[[0.]*6, 5e149, 5e149, 1e150]
     K = sparse.csr_matrix((data, np.r_[np.arange(6), 6, 6, 7], np.r_[np.arange(7), 8, 9]), shape=(8, 8))
     R, scale = np.eye(8, 6), np.ones(8)
-    assert certify(K, R, scale, None)["status"] == "unresolved"
+    assert "canonical" in ir._stage2_admission(K)[1]  # never admitted to stage 2
     mechanism = ir._mechanism_check(K, R, scale, None)
     assert mechanism["decided_by"] == "stage1_lanczos", mechanism
     assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
@@ -844,41 +890,31 @@ def _overflowing_exact_zero():
 
 
 @pytest.mark.parametrize("pardiso", [True, False])
-@pytest.mark.parametrize("budget", [0, 8000])
-def test_sc_unestablished_exact_duplicate_sum_is_refused(monkeypatch, pardiso, budget):
-    """High: fsum overflowed, admission compared inf <= inf and stage 1 resolved a mechanism."""
+def test_sc_known_defect_overflowing_exact_duplicate_sum_gets_mains_verdict(monkeypatch, pardiso):
+    """KNOWN DEFECT of main 4f15493: K[6, 6] is exactly 0 (a mechanism) but its
+    floating sum is 2h; main resolves. Formerly refused after the handover;
+    now noncanonical input gets main's path (owner, 2026-12-05)."""
     if not pardiso:
         _no_pardiso(monkeypatch)
-    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
-    K = _overflowing_exact_zero()
-    before = K.data.copy()
     scale = np.r_[np.ones(6), 2.**-485, 2.**-485]
-    result = ir._mechanism_check(K, np.eye(8, 6), scale, None)
-    np.testing.assert_array_equal(K.data, before)
-    if budget == 0 and pardiso and linalg._HAS_PYPARDISO:
-        assert (result["status"], result.get("refusal")) == ("unresolved", "duplicate_cancellation"), result
-    else:  # stage 1 decided within its budget, or no PARDISO: main's verdict
-        assert result["decided_by"] == "stage1_lanczos" and "refusal" not in result, result
-        assert result["status"] == _stage1_main(K, np.eye(8, 6), scale)["status"]
+    results = _mains_path(_overflowing_exact_zero, np.eye(8, 6), scale)
+    assert all(result["status"] == "resolved" for result in results)  # the known defect
 
 
-def test_sc_overflowing_floating_duplicate_sum_is_never_resolved(monkeypatch):
-    """Stage 1 refuses it before any operator application (main's verdict);
-    the admission's own refusal is checked directly."""
-    _stage2_only(monkeypatch)
-    K = _split_diagonal([1e308, 1e308], [1.])
-    result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
-    assert (result["decided_by"], result["status"]) == ("stage1_lanczos", "unresolved"), result
-    assert "overflows" in ir._duplicate_cancellation(K, np.ones(8))
+def test_sc_overflowing_floating_duplicate_sum_is_never_resolved():
+    """Stage 1 refuses it before any operator application (main's verdict)."""
+    results = _mains_path(lambda: _split_diagonal([1e308, 1e308], [1.]), np.eye(8, 6), np.ones(8))
+    assert all(result["status"] == "unresolved" for result in results)
 
 
-@needs_pardiso
-def test_sc_forged_canonical_flag_does_not_skip_admission(monkeypatch):
-    _stage2_only(monkeypatch)
-    K = _duplicate_mechanism()
-    K.has_canonical_format = True  # scipy trusts the flag; the admission must not
-    result = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
-    assert result.get("refusal") == "duplicate_cancellation", result
+def test_sc_known_defect_forged_canonical_flag_is_not_admitted():
+    """The admission never trusts scipy's flags: a forged has_canonical_format
+    keeps the input on main's path (main trusts the flag: known defect)."""
+    def make():
+        K = _duplicate_mechanism()
+        K.has_canonical_format = True  # scipy trusts the flag; the admission must not
+        return K
+    _mains_path(make, np.eye(8, 6), np.ones(8))
 
 
 def test_sc_exactly_summed_duplicates_never_reach_stage2(monkeypatch):
@@ -889,7 +925,7 @@ def test_sc_exactly_summed_duplicates_never_reach_stage2(monkeypatch):
     R, scale = np.eye(7, 6), np.ones(7)
     mechanism = ir._mechanism_check(K, R, scale, None)
     assert mechanism["decided_by"] == "stage1_lanczos", mechanism
-    assert ("canonical" if linalg._HAS_PYPARDISO else "pypardiso") in mechanism["stage2_unavailable"]
+    assert "canonical" in mechanism["stage2_inadmissible"]
     assert mechanism["status"] == _stage1_main(K, R, scale)["status"] == "resolved"
 
 
@@ -976,8 +1012,8 @@ def test_sf_nothing_of_stage2_runs_when_stage1_decides(monkeypatch):
 
     def forbidden(*args, **kwargs):
         raise AssertionError("stage-2 code ran before the budget was exhausted")
-    for name in ("_pardiso_available", "_pardiso_unusable", "_duplicate_cancellation",
-                 "_stage2_ineligibility", "_mkl_interface_layer", "_certified_mechanism_check"):
+    for name in ("_pardiso_available", "_pardiso_unusable", "_stage2",
+                 "_mkl_interface_layer", "_certified_mechanism_check"):
         if hasattr(ir, name):
             monkeypatch.setattr(ir, name, forbidden)
     K, R, scale = sparse.diags([0.]*6+[1., 1.], format="csr"), np.eye(8, 6), np.ones(8)
@@ -990,17 +1026,14 @@ def test_sf_nothing_of_stage2_runs_when_stage1_decides(monkeypatch):
     assert {**main, "decided_by": "stage1_lanczos"} == mechanism
 
 
-def test_sf_tiny_positive_duplicates_are_not_refused(monkeypatch):
+def test_sf_tiny_positive_duplicates_are_not_refused():
     """Medium: all-positive (1, 2^-1074, 2^-1074) with scale 0.5 was refused as
     unestablished (the scaled discrepancy 2^-1075 underflowed); main resolves."""
-    data = np.r_[1., 2.**-1074, 2.**-1074, 1.]
-    K = sparse.csr_matrix((data, np.r_[6, 6, 6, 7], np.r_[[0]*7, 3, 4]), shape=(8, 8))
-    R, scale = np.eye(8, 6), np.r_[np.ones(6), .5, 1.]
-    assert ir._duplicate_cancellation(K, scale) is None
-    for budget in ([0, 8000] if linalg._HAS_PYPARDISO else [8000]):
-        monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
-        mechanism = ir._mechanism_check(K, R, scale, None)
-        assert mechanism["status"] == "resolved" and "refusal" not in mechanism, (budget, mechanism)
+    def make():
+        data = np.r_[1., 2.**-1074, 2.**-1074, 1.]
+        return sparse.csr_matrix((data, np.r_[6, 6, 6, 7], np.r_[[0]*7, 3, 4]), shape=(8, 8))
+    results = _mains_path(make, np.eye(8, 6), np.r_[np.ones(6), .5, 1.])
+    assert all(result["status"] == "resolved" for result in results)
 
 
 def _coo_cancelling():
@@ -1010,17 +1043,12 @@ def _coo_cancelling():
     return sparse.coo_matrix((data, (rows, rows)), shape=(8, 8))
 
 
-def test_sf_coo_duplicates_are_admitted_from_the_stored_entries(monkeypatch):
-    """Medium: conversion to CSR summed the COO duplicates before the admission saw them."""
-    K = _coo_cancelling()
-    assert "cancel" in ir._duplicate_cancellation(K, np.ones(8))
-    mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)  # stage 1 decides: main's
-    assert mechanism["decided_by"] == "stage1_lanczos" and "refusal" not in mechanism
-    if linalg._HAS_PYPARDISO:
-        _stage2_only(monkeypatch)
-        K = _coo_cancelling()
-        mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
-        assert (mechanism["status"], mechanism.get("refusal")) == ("unresolved", "duplicate_cancellation")
+def test_sf_known_defect_coo_cancelling_duplicates_get_mains_false_pass():
+    """KNOWN DEFECT of main 4f15493: COO duplicates summing exactly to 0 are
+    summed to 1 and main resolves. COO is never admitted; formerly refused
+    after the handover, now main's path (owner, 2026-12-05)."""
+    results = _mains_path(_coo_cancelling, np.eye(8, 6), np.ones(8))
+    assert all(result["status"] == "resolved" for result in results)  # the known defect
 
 
 @pytest.mark.parametrize("budget", [0, 8000])
@@ -1062,10 +1090,11 @@ def test_fr_stale_sorted_flag_keeps_mains_stage1_verdict():
     assert mechanism["status"] == main["status"] == "unresolved", (main, mechanism)
 
 
-def test_fr_duplicate_admission_sums_with_the_callers_flags():
-    """Same class: the admission compares the exact sums with main's floating
-    sums; with the stale flag main keeps several entries per position."""
-    assert "one entry per position" in ir._duplicate_cancellation(_stale_sorted_flag(), np.ones(8))
+def test_fr_stale_sorted_flag_is_not_admitted():
+    """Same class: with the stale flag main keeps several entries per
+    position; such input is not admitted and gets main's path."""
+    results = _mains_path(_stale_sorted_flag, np.eye(8, 6), np.ones(8))
+    assert all(result["status"] == "unresolved" for result in results)
 
 
 def test_fr_read_only_noncanonical_arrays_behave_as_on_main():
@@ -1110,34 +1139,161 @@ def test_fr_reference_count_with_a_failed_solve_is_unusable(monkeypatch):
     assert mechanism["status"] == _main_stage1(K.copy(), R, scale)["status"] == "resolved"
 
 
-def test_fr_pair_rounding_counts_toward_the_duplicate_gate():
-    """Medium: a pair (1, 2^-54) rounds by 2^-54; with a triple in the same
-    row the exact relative discrepancy is 1.00004e-12 > 1e-12 but was ignored."""
+def test_fr_known_defect_pair_rounding_near_the_gate_gets_mains_verdict():
+    """KNOWN DEFECT class of main 4f15493: a pair (1, 2^-54) and a triple in the
+    same row give an exact relative summation discrepancy of 1.00004e-12 that
+    main ignores. Formerly refused; now noncanonical input gets main's path."""
     x, pair, H = 1e-12-2.**-56, 2.**-54, 2.**56
-    K = sparse.csr_matrix(([1., pair, H, x, -H, H, x, -H, 1.], [6, 6, 7, 7, 7, 6, 6, 6, 7],
-                           [0]*7+[5, 9]), shape=(8, 8))
-    assert "cancel" in ir._duplicate_cancellation(K, np.ones(8))
+    _mains_path(lambda: sparse.csr_matrix(([1., pair, H, x, -H, H, x, -H, 1.], [6, 6, 7, 7, 7, 6, 6, 6, 7],
+                                           [0]*7+[5, 9]), shape=(8, 8)), np.eye(8, 6), np.ones(8))
 
 
-def test_fr_pairs_alone_are_never_refused():
-    """A pair is one rounding (relative u/2): pairs alone never reach the gate."""
+def test_fr_noncanonical_coo_is_never_admitted():
+    """Formerly: pairs alone were never refused. Any COO input, duplicates or
+    not, is now outside the admitted class."""
     rng = np.random.default_rng(5)
     n = 40
     rows = np.repeat(np.arange(n), 4)
     columns = np.tile(np.arange(4), n) % n
     data = rng.normal(size=rows.size)
     K = sparse.coo_matrix((np.r_[data, data/3], (np.r_[rows, rows], np.r_[columns, columns])), shape=(n, n))
-    assert ir._duplicate_cancellation(K, rng.uniform(.5, 2., n)) is None
+    assert "csr" in ir._stage2_admission(K)[1]
 
 
-def test_fr_underflowed_norm_term_is_amplified_by_the_column_scale():
-    """Same class: fl(s_r k) rounding up to the smallest subnormal and then
-    multiplied by s_c = 2^600 inflated the norm; the lower bound ignored the
-    amplification, so an exact relative discrepancy of 1.19e-12 passed."""
+def test_fr_known_defect_underflowed_duplicate_discrepancy_gets_mains_verdict():
+    """KNOWN DEFECT class of main 4f15493: an exact relative summation
+    discrepancy of 1.19e-12 under scales 2^-600, 2^600. Formerly refused;
+    now noncanonical input gets main's path."""
     a = 2.**-461
     v = .75*2.**-474 + 2.**-514 + 2.**-520
-    K = sparse.csr_matrix(([a, v, -a], [7, 7, 7], [0]*7+[3, 3]), shape=(8, 8))
-    scale = np.r_[np.ones(6), 2.**-600, 2.**600]
     floating = (a+v)-a
     assert floating != v and abs(floating-v)/v > 1.1e-12  # exact relative discrepancy
-    assert ir._duplicate_cancellation(K, scale) is not None
+    _mains_path(lambda: sparse.csr_matrix(([a, v, -a], [7, 7, 7], [0]*7+[3, 3]), shape=(8, 8)),
+                np.eye(8, 6), np.r_[np.ones(6), 2.**-600, 2.**600])
+
+
+# --- input limit (owner "limit the input", 2026-12-05; supersedes the duplicate refusal) ---
+
+def _diagonal8(cls=sparse.csr_matrix):
+    """8-DOF canonical springs: main resolves; admitted, it would reach stage 2."""
+    return cls((np.r_[1., 1.], np.r_[6, 7].astype(np.int32), np.r_[[0]*7, 1, 2].astype(np.int32)), shape=(8, 8))
+
+
+def _replaced(**arrays):
+    def make():
+        K = _diagonal8()
+        for name, build in arrays.items():
+            setattr(K, name, build(getattr(K, name)))
+        return K
+    return make
+
+
+class _CsrSubclass(sparse.csr_matrix):
+    pass
+
+
+class _CsrArraySubclass(sparse.csr_array):
+    pass
+
+
+def _strided(values):
+    buffer = np.zeros(2*values.size, dtype=values.dtype)
+    buffer[::2] = values
+    return buffer[::2]
+
+
+def _read_only(values):
+    values = values.copy()
+    values.flags.writeable = False
+    return values
+
+
+def _foreign_buffer(values):
+    return np.frombuffer(bytearray(values.tobytes()), dtype=values.dtype)
+
+
+def _overlapping():
+    K = _diagonal8()
+    shared = np.array([6, 7], dtype=np.int64)
+    K.indices, K.data = shared, shared.view(np.float64)  # finite subnormal "values"
+    return K
+
+
+_INADMISSIBLE = {
+    "subclass": lambda: _diagonal8(_CsrSubclass),
+    "array_subclass": lambda: _diagonal8(_CsrArraySubclass),
+    "coo": lambda: _diagonal8().tocoo(),
+    "float32_data": _replaced(data=lambda a: a.astype(np.float32)),
+    "big_endian_data": _replaced(data=lambda a: a.astype(">f8")),
+    "int16_indices": _replaced(indices=lambda a: a.astype(np.int16)),
+    "strided_data": _replaced(data=_strided),
+    "zero_stride_data": _replaced(data=lambda a: np.lib.stride_tricks.as_strided(a[:1].copy(), (a.size,), (0,))),
+    "read_only_data": _replaced(data=_read_only),
+    "foreign_buffer_data": _replaced(data=_foreign_buffer),
+    "overlapping_arrays": _overlapping,
+    "long_data": _replaced(data=lambda a: np.r_[a, 1.]),
+    "nonfinite": _replaced(data=lambda a: np.r_[1., np.nan]),
+    "unsorted": lambda: sparse.csr_matrix(([1., 1., 1.], [7, 6, 7], [0]*7+[2, 3]), shape=(8, 8)),
+}
+
+
+@pytest.mark.parametrize("make", list(_INADMISSIBLE.values()), ids=list(_INADMISSIBLE))
+def test_lim_inadmissible_input_gets_mains_unbudgeted_classifier(make):
+    """Anything but a plain canonical finite float64 CSR: main's classifier
+    without a budget on the caller's object, never a budgeted run or stage 2
+    (07dd6ab9f budgeted all of these and certified the canonical ones)."""
+    _mains_path(make, np.eye(8, 6), np.ones(8))
+
+
+@pytest.mark.parametrize("make, reason", [
+    (_replaced(indices=lambda a: np.r_[6, 8].astype(np.int32)), "range"),
+    (_replaced(indptr=lambda a: np.r_[[0]*6, 2, 1, 2].astype(np.int32)), "pointer"),
+], ids=["index_out_of_range", "indptr_not_monotone"])
+def test_lim_corrupt_indices_are_routed_to_mains_classifier_unbudgeted(monkeypatch, make, reason):
+    """Main's classifier crashes the process (access violation or heap
+    corruption inside scipy) on these, so its run is stubbed here: the input
+    is routed to it, once and unbudgeted, on the caller's object."""
+    assert reason in ir._stage2_admission(make())[1]
+    calls = []
+    monkeypatch.setattr(ir, "_lanczos_mechanism_check", lambda K, *a: calls.append((K, a[-1])) or {"status": "stub"})
+    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", 0)
+    K = make()
+    assert ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)["decided_by"] == "stage1_lanczos"
+    assert len(calls) == 1 and calls[0][0] is K and calls[0][1] == float("inf")
+
+
+@pytest.mark.parametrize("make", [
+    _diagonal8, lambda: _diagonal8(sparse.csr_array),
+    lambda: sparse.csr_array((np.r_[1., 1.], np.r_[6, 7], np.r_[[0]*7, 1, 2]), shape=(8, 8)),  # int64
+    lambda: sparse.diags([0.]*6+[1., 1.], format="csr"),
+], ids=["csr_matrix", "csr_array", "csr_array_int64", "diags"])
+def test_lim_canonical_csr_is_admitted_as_a_read_only_twin(make):
+    K = make()
+    state = dict(vars(K))
+    twin, reason = ir._stage2_admission(K)
+    assert twin is not None and reason == "" and type(twin) is type(K)
+    assert vars(K).keys() == state.keys()  # nothing written, no flag cached
+    for name in ("data", "indices", "indptr"):
+        mine = getattr(twin, name)
+        np.testing.assert_array_equal(mine, getattr(K, name))
+        assert not (mine.flags.writeable and np.may_share_memory(mine, getattr(K, name)))
+
+
+def test_lim_assembled_stiffness_with_pruned_views_is_admitted():
+    """scipy's prune leaves data/indices as slices of a larger owned array in
+    every assembled K_red (also the tripod's); those are admitted."""
+    K, R, scale = _mechanism_inputs(folded_thin_plate(4))
+    assert ir._stage2_admission(K)[0] is not None
+    owned = np.zeros(K.nnz+5)
+    owned[:K.nnz] = K.data
+    view = sparse.csr_matrix((K.data, K.indices, K.indptr), shape=K.shape)
+    view.data = owned[:K.nnz]
+    assert view.data.base is owned and ir._stage2_admission(view)[0] is not None
+
+
+@needs_pardiso
+def test_lim_admitted_csr_array_resolves_via_stage2(monkeypatch):
+    _stage2_only(monkeypatch)
+    K = sparse.csr_array(sparse.diags([0.]*6+[3e-12, 1.], format="csr"))
+    mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
+    assert (mechanism["decided_by"], mechanism["status"]) == ("stage2_certificate", "resolved"), mechanism
