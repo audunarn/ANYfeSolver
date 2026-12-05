@@ -354,6 +354,18 @@ this profile. Internal MPC forces are available separately in
 projection measures elastic equilibrium. Gauge multipliers and inertial loads
 are not reported as support reactions.
 
+## Known limits
+
+Two gaps in the stage-2 input admission (`_stage2_admission`) are accepted by the
+owner as documented limits. Both are review findings, both need a deliberately
+constructed object, and no wrong result has been shown for either. For these two
+inputs the "Admitted is only" statement above is wider than intended.
+
+1. A `data` array of a float64 dtype with named fields passes the admission
+   (`_plain_array` compares the dtype's scalar type, not the whole dtype).
+2. A `csr_matrix` subclass whose metaclass compares equal to the admitted types
+   passes the `type(K) not in (...)` test, which compares by equality.
+
 ## Numerical reporting
 
 The result holds full read-only arrays for displacements, rigid accelerations,
