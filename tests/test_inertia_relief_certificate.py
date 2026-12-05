@@ -1034,3 +1034,110 @@ def test_sf_caller_arrays_are_kept_when_scipy_would_coalesce(monkeypatch, budget
     mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
     assert all(a is b for a, b in zip(arrays, (K.data, K.indices, K.indptr)))
     assert mechanism["status"] == "resolved"
+
+
+# --- final review (Astra on 0b0eefbab): copies, non-finite acceptance, pair rounding ----
+
+def _main_stage1(K, R, scale):
+    """Main 4f15493 runs the unchanged classifier on the caller's K itself."""
+    return ir._lanczos_mechanism_check(K, R, scale, None, float("inf"))
+
+
+def _stale_sorted_flag():
+    """Unsorted duplicates with a stale has_sorted_indices=True (scipy trusts it)."""
+    K = sparse.csr_matrix((np.array([2.**56, 0., -1., -2.**56, 1., 0., 1.]), [6, 7, 6, 6, 6, 7, 7],
+                           [0]*7+[6, 7]), shape=(8, 8))
+    K.has_sorted_indices = True
+    K.has_canonical_format = False
+    return K
+
+
+def test_fr_stale_sorted_flag_keeps_mains_stage1_verdict():
+    """Medium: K.copy() dropped the stale flag, so scipy summed the duplicates
+    differently: main unresolved, 0b0eefbab resolved (within the budget)."""
+    R, scale = np.eye(8, 6), np.ones(8)
+    main = _main_stage1(_stale_sorted_flag(), R, scale)
+    mechanism = ir._mechanism_check(_stale_sorted_flag(), R, scale, None)
+    assert mechanism["decided_by"] == "stage1_lanczos"
+    assert mechanism["status"] == main["status"] == "unresolved", (main, mechanism)
+
+
+def test_fr_duplicate_admission_sums_with_the_callers_flags():
+    """Same class: the admission compares the exact sums with main's floating
+    sums; with the stale flag main keeps several entries per position."""
+    assert "one entry per position" in ir._duplicate_cancellation(_stale_sorted_flag(), np.ones(8))
+
+
+def test_fr_read_only_noncanonical_arrays_behave_as_on_main():
+    """Same class: main's in-place coalescing raises on read-only arrays; a
+    writeable copy must not turn that into a verdict."""
+    def make():
+        K = sparse.csr_matrix(([1., 1.], [6, 7], [0]*7+[1, 2]), shape=(8, 8))
+        K.has_canonical_format = False
+        for array in (K.data, K.indices, K.indptr):
+            array.flags.writeable = False
+        return K
+    R, scale = np.eye(8, 6), np.ones(8)
+    with pytest.raises(ValueError) as main:
+        _main_stage1(make(), R, scale)
+    with pytest.raises(ValueError) as head:
+        ir._mechanism_check(make(), R, scale, None)
+    assert str(head.value) == str(main.value)
+
+
+class _NanReferenceSolve:
+    def __init__(self, B):
+        self.positive = self.negative = 1
+        self.release_error = None
+
+    def solve(self, rhs):
+        return np.full_like(rhs, np.nan)
+
+    def release(self):
+        pass
+
+
+def test_fr_reference_count_with_a_failed_solve_is_unusable(monkeypatch):
+    """Medium: count (1, 1) with a NaN reference solve (infinite error bound)
+    passed the usability check and gave D2; unbudgeted stage 1 resolves."""
+    _stage2_only(monkeypatch)
+    monkeypatch.setattr(ir, "_PardisoLDLT", _NanReferenceSolve)
+    monkeypatch.setattr(ir, "_pardiso_available", lambda: (True, ""))
+    assert "reference" in ir._pardiso_unusable()
+    K, R, scale = sparse.diags([0.]*6+[1e250, 1e250], format="csr"), np.eye(8, 6), np.ones(8)
+    mechanism = ir._mechanism_check(K, R, scale, None)
+    assert mechanism["decided_by"] == "stage1_lanczos" and "refusal" not in mechanism, mechanism
+    assert mechanism["status"] == _main_stage1(K.copy(), R, scale)["status"] == "resolved"
+
+
+def test_fr_pair_rounding_counts_toward_the_duplicate_gate():
+    """Medium: a pair (1, 2^-54) rounds by 2^-54; with a triple in the same
+    row the exact relative discrepancy is 1.00004e-12 > 1e-12 but was ignored."""
+    x, pair, H = 1e-12-2.**-56, 2.**-54, 2.**56
+    K = sparse.csr_matrix(([1., pair, H, x, -H, H, x, -H, 1.], [6, 6, 7, 7, 7, 6, 6, 6, 7],
+                           [0]*7+[5, 9]), shape=(8, 8))
+    assert "cancel" in ir._duplicate_cancellation(K, np.ones(8))
+
+
+def test_fr_pairs_alone_are_never_refused():
+    """A pair is one rounding (relative u/2): pairs alone never reach the gate."""
+    rng = np.random.default_rng(5)
+    n = 40
+    rows = np.repeat(np.arange(n), 4)
+    columns = np.tile(np.arange(4), n) % n
+    data = rng.normal(size=rows.size)
+    K = sparse.coo_matrix((np.r_[data, data/3], (np.r_[rows, rows], np.r_[columns, columns])), shape=(n, n))
+    assert ir._duplicate_cancellation(K, rng.uniform(.5, 2., n)) is None
+
+
+def test_fr_underflowed_norm_term_is_amplified_by_the_column_scale():
+    """Same class: fl(s_r k) rounding up to the smallest subnormal and then
+    multiplied by s_c = 2^600 inflated the norm; the lower bound ignored the
+    amplification, so an exact relative discrepancy of 1.19e-12 passed."""
+    a = 2.**-461
+    v = .75*2.**-474 + 2.**-514 + 2.**-520
+    K = sparse.csr_matrix(([a, v, -a], [7, 7, 7], [0]*7+[3, 3]), shape=(8, 8))
+    scale = np.r_[np.ones(6), 2.**-600, 2.**600]
+    floating = (a+v)-a
+    assert floating != v and abs(floating-v)/v > 1.1e-12  # exact relative discrepancy
+    assert ir._duplicate_cancellation(K, scale) is not None

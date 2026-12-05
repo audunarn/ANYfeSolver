@@ -630,6 +630,11 @@ def _pardiso_unusable() -> Optional[str]:
     count = _pardiso_inertia(sparse.csr_matrix(np.array(_PARDISO_REFERENCE)))
     if (count["positive"], count["negative"]) != (1, 1):
         return f"PARDISO counts the reference as ({count['positive']}, {count['negative']}), not (1, 1)"
+    # The count alone is not enough: its check solve must be finite and
+    # accurate (a NaN solve gives an infinite bound).
+    bound = count["factor_error_bound"]
+    if not (np.isfinite(bound) and bound <= _CERTIFICATE_ALLOWANCE_CAP):
+        return f"PARDISO reference solve is not accurate: factor error bound {bound:.3e}"
     return None
 
 
@@ -945,6 +950,27 @@ def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndar
             "residual_gate": _EIGENPAIR_LIMIT, "method": "scaled_projected_lanczos"}
 
 
+def _as_passed_copy(K: Any) -> Any:
+    """A copy that main's classifier treats exactly as K itself.
+
+    scipy's ``copy()`` drops cached flags (a stale ``has_sorted_indices``
+    changes how duplicates are summed) and makes read-only arrays writeable
+    (main's in-place coalescing raises on those). A deep copy keeps every
+    attribute; writeability is restored array by array.
+    """
+    duplicate = deepcopy(K)
+    if isinstance(K, np.ndarray):
+        pairs = [(K, duplicate)]
+    else:
+        state = getattr(K, "__dict__", {})
+        pairs = [(value, getattr(duplicate, name)) for name, value in state.items()
+                 if isinstance(value, np.ndarray)]
+    for original, copied in pairs:
+        if not original.flags.writeable:
+            copied.flags.writeable = False
+    return duplicate
+
+
 def _duplicate_cancellation(K: sparse.spmatrix, scale: np.ndarray) -> Optional[str]:
     """Reason to refuse a noncanonical K whose duplicate summation is not trustworthy.
 
@@ -955,8 +981,12 @@ def _duplicate_cancellation(K: sparse.spmatrix, scale: np.ndarray) -> Optional[s
     certified lower bound of the scaled norm of the exactly summed matrix,
     ``max row or column sum of D |float - exact| D > 1e-12 N``, and (fail
     closed) when an exact sum or that norm is not finite in floating point.
-    Without overflow two duplicates are one rounding and cannot reach the
-    gate, so only entries stored three or more times are summed exactly.
+    Entries stored three or more times are summed exactly (Fraction). A pair
+    is one rounding: its exact error e (a + b = s + e) comes from TwoSum in
+    floating point when s is main's value and nothing overflows (otherwise
+    it is summed exactly too); the scaled pair errors of a row or column are
+    bounded from above (Lemma U) and added to that row's exact error, so the
+    check can err only toward refusal, by at most (k+1)u of the pair part.
     Never modifies K.
     """
     scale = np.asarray(scale, dtype=float)
@@ -973,7 +1003,7 @@ def _duplicate_cancellation(K: sparse.spmatrix, scale: np.ndarray) -> Optional[s
     rows, columns, data = raw.row[order], raw.col[order], np.asarray(raw.data, dtype=float)[order]
     starts = np.flatnonzero(np.r_[True, (rows[1:] != rows[:-1]) | (columns[1:] != columns[:-1])])
     ends = np.r_[starts[1:], rows.size]
-    summed = K.copy()
+    summed = _as_passed_copy(K)  # main sums with K's own flags
     with np.errstate(over="ignore", invalid="ignore"):
         summed.sum_duplicates()
     summed = summed.tocoo()
@@ -984,8 +1014,17 @@ def _duplicate_cancellation(K: sparse.spmatrix, scale: np.ndarray) -> Optional[s
         return unestablished.format("floating summation does not keep one entry per position")
     if not np.all(np.isfinite(values)):
         return unestablished.format("floating summation overflows")
+    sizes = ends-starts
+    pairs = np.flatnonzero(sizes == 2)
+    with np.errstate(over="ignore", invalid="ignore"):
+        a, b = data[starts[pairs]], data[starts[pairs]+1]
+        s = a+b
+        t = s-a
+        e = (a-(s-t))+(b-t)  # TwoSum: a + b = s + e exactly when nothing overflows
+    twosum = np.isfinite(s) & np.isfinite(e) & (s == values[pairs])
+    rounded, pair_error = pairs[twosum & (e != 0.)], np.abs(e[twosum & (e != 0.)])
     exact_values, errors = values.copy(), {}
-    for group in np.flatnonzero(ends-starts > 2):
+    for group in np.r_[np.flatnonzero(sizes > 2), pairs[~twosum]].astype(int):
         exact = sum((Fraction(t) for t in data[starts[group]:ends[group]].tolist()), Fraction(0))
         if exact != Fraction(float(values[group])):
             errors[int(group)] = abs(Fraction(float(values[group])) - exact)
@@ -993,7 +1032,7 @@ def _duplicate_cancellation(K: sparse.spmatrix, scale: np.ndarray) -> Optional[s
                 exact_values[group] = float(exact)
             except OverflowError:
                 return unestablished.format("the exact sum overflows")
-    if not errors:
+    if not errors and not rounded.size:
         return None
     r, c = rows[starts], columns[starts]
     by_row: dict[int, Fraction] = {}
@@ -1002,15 +1041,34 @@ def _duplicate_cancellation(K: sparse.spmatrix, scale: np.ndarray) -> Optional[s
         scaled = _q(scale[r[group]])*error*_q(scale[c[group]])
         by_row[r[group]] = by_row.get(r[group], Fraction(0)) + scaled
         by_column[c[group]] = by_column.get(c[group], Fraction(0)) + scaled
-    discrepancy = max(max(by_row.values()), max(by_column.values()))
+    # Underflow in fl(s_r x) is multiplied by s_c afterwards.
+    amplification = max(1., float(np.max(scale)))
+    pair_row, pair_column = np.zeros(n), np.zeros(n)
+    pair_bound = lambda value: 0.  # noqa: E731
+    if rounded.size:
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            terms_pair = (scale[r[rounded]]*pair_error)*scale[c[rounded]]
+            pair_row, pair_column = np.bincount(r[rounded], terms_pair, n), np.bincount(c[rounded], terms_pair, n)
+        k = int(max(np.max(np.bincount(r[rounded], minlength=n)), np.max(np.bincount(c[rounded], minlength=n))))
+        # A row's pair part: two product roundings and k - 1 additions per path.
+        pair_bound = lambda value: _upper(float(value), k+1, roundings=2*rounded.size,  # noqa: E731
+                                          amplification=amplification)
+    largest_pairs = pair_bound(max(float(np.max(pair_row)), float(np.max(pair_column))))
+    if not np.isfinite(largest_pairs):
+        return unestablished.format("the bound of the rounded pairs overflows")
+    discrepancy = _q(largest_pairs)  # rows and columns without exactly summed errors
+    for totals, pair_totals in ((by_row, pair_row), (by_column, pair_column)):
+        for index, error in totals.items():
+            discrepancy = max(discrepancy, error + _q(pair_bound(pair_totals[index])))
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
         scaled = np.abs((scale[r]*exact_values)*scale[c])
         norm = float(max(np.max(np.bincount(r, scaled, n)), np.max(np.bincount(c, scaled, n))))
     if not np.isfinite(norm):
         return unestablished.format(f"scaled norm {norm:.3e}")
-    # Each scaled term: three roundings (exact sum, two products) plus the row sum.
+    # Each scaled term: three roundings (exact sum, two products) plus the row
+    # sum; an underflow in the first product is amplified by the column scale.
     terms = int(max(np.max(np.bincount(r, minlength=n)), np.max(np.bincount(c, minlength=n))))
-    lower = _lower(norm, terms+3, roundings=3*rows.size+terms)
+    lower = _lower(norm, terms+3, roundings=3*rows.size+terms, amplification=amplification)
     if discrepancy <= _q(_ELASTIC_MARGIN)*_q(lower):
         return None
     return (f"Noncanonical stiffness: duplicate entries cancel so that floating summation differs from the "
@@ -1043,7 +1101,8 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
        before anything else: a verdict within it is main's, with no import,
        environment write or warning added. scipy's abs(K) coalesces a K
        without its canonical flag in place (main 4f15493 does too); such a K
-       is copied for stage 1, so the caller's arrays stay as passed.
+       is copied for stage 1 with its cached flags and array writeability
+       (``_as_passed_copy``), so the caller's arrays stay as passed.
     2. After the handover (``_stage2``): PARDISO must count a reference
        exactly; then a noncanonical K whose duplicate summation is materially
        wrong is refused (``duplicate_cancellation``), a canonical finite CSR
@@ -1054,7 +1113,7 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
        stage 1 without a budget: main's result.
     ``decided_by`` names the deciding stage.
     """
-    stage1 = K if getattr(K, "has_canonical_format", False) else K.copy()
+    stage1 = K if getattr(K, "has_canonical_format", False) else _as_passed_copy(K)
     budget = int(_STAGE1_APPLICATION_BUDGET)
     first = _lanczos_mechanism_check(stage1, R, scale, token, budget)
     if first is not None:

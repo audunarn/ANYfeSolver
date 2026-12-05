@@ -107,8 +107,10 @@ duplicate admission, no copy for stage 2, no environment write, no MKL call. Eve
 case stage 1 decides within the budget is main's result exactly (same verdict and
 fields plus `decided_by`, no added import, environment change or warning). Stage 1's
 `abs(K)` coalesces a `K` whose scipy `has_canonical_format` flag is not set in place
-(main 4f15493 does the same); such a `K` is copied for stage 1 (identical values), so
-the caller's arrays, and what the admission, stage 2 and a rerun see, stay as passed.
+(main 4f15493 does the same); such a `K` is copied for stage 1 (a deep copy keeping
+scipy's cached flags, such as a stale `has_sorted_indices`, and read-only arrays, so
+main's summation and errors are reproduced), so the caller's arrays, and what the
+admission, stage 2 and a rerun see, stay as passed.
 A `K` whose flag is set is used directly, as main does (scipy then sums nothing; the
 flag cache that the getter writes on first use is main's too).
 
@@ -116,7 +118,8 @@ After the handover (`_stage2`), in this order:
 
 1. PARDISO must be usable: installed, `MKL_INTERFACE_LAYER` not ILP64, the MKL layer
    read back as LP64, and one count of the 2-by-2 reference `[[2, 1], [1, -2]]`
-   returning exactly (1, 1) with a clean release. This exercises the wrapper,
+   returning exactly (1, 1) with a clean release and a finite check-solve factor
+   error bound of at most `1e-12` (a NaN solve makes PARDISO unusable). This exercises the wrapper,
    layer, factorization, check solve and release before any stage-2 verdict can
    stand (so a wrapper without a working `PyPardisoSolver`, a raising wrapper or an
    ILP64 layer never yields D2 or the duplicate refusal).
@@ -133,7 +136,8 @@ result, `decided_by` `stage1_lanczos`, the reason in `stage2_unavailable`): PARD
 unavailable or unusable, any exception (including one from the admission), an
 ineligible `K`, allowances over the cap or not finite, a PARDISO failure of any kind
 (perturbed pivots, a failed check solve, a factor bound over its limit) and a failed
-release of PARDISO's native memory. There is one count and no retry (no other
+release of PARDISO's native memory. There are two counts, the 2-by-2 reference of
+the usability check and one count of the bordered matrix, and no retry (no other
 backend). Main's stage 1 is not bit-reproducible run to run (its
 operator-application count varies), so "as on main" means the same code path and
 gates, not identical counts.
@@ -158,14 +162,18 @@ without summation, the floating sums are those of `sum_duplicates` in `K`'s own
 format, as main's `abs(K)` computes them) is `unresolved` with `refusal`
 `duplicate_cancellation` (`decided_by` `input_admission`) when the exact largest row or
 column sum of `D |float sum - exact sum| D` exceeds `1e-12` times a certified lower
-bound of that of the exactly summed matrix. Exact sums are rational. It fails
+bound of that of the exactly summed matrix. Entries stored three or more times are
+summed exactly (rational); a pair's exact rounding error comes from TwoSum and the
+scaled pair errors of a row are bounded from above, so pairs count too and the check
+errs only toward refusal (by a relative `(k+1)u` of the pair part). It fails
 closed when the floating sum overflows, an exact sum is beyond binary64 or the scaled
 norm is not finite. What this means: a case stage 1 resolves within its budget keeps
 main's verdict, even with materially cancelling duplicates (as the reproducer above,
 8 DOFs, does), and so does every case without a usable PARDISO; the refusal can only
 replace main's verdict for models large or hard enough to exhaust the budget.
-Canonical matrices, entries stored at most twice without overflow, exactly summed
-duplicates and roundoff-level differences are never refused. The caller's `K` is not
+Canonical matrices and exactly summed duplicates are never refused; entries stored
+at most twice (one rounding, at most `u/2` relative) are refused only when underflow
+allowances dominate a tiny scaled norm. The caller's `K` is not
 modified.
 
 Notation: `K` the stored reduced stiffness (canonical CSR in stage 2), `D = diag(scale)`, `R` the stored rigid columns,
@@ -303,9 +311,10 @@ in stage 2 (D2; for example `diag(1e308, 5e307)` and subnormal-range stiffness,
 which the previous stage 2 resolved); the subnormal-range false pass of the
 previous stage 2 (2-DOF mechanism with `c = 1e-315`) is now refused, as are the
 review's mixed-scale underflow and duplicate-cancellation cases. Within the stage-1
-budget, without a usable PARDISO, for a noncanonical (not materially cancelling) or
-nonfinite `K`, and with PARDISO but no clean count (for
-example perturbed pivots at 3,078 DOFs) stage 1 without a budget decides as on main.
+budget, budgeted stage 1 decides as on main. After the handover, without a usable
+PARDISO, for a noncanonical (not materially cancelling) or nonfinite `K`, and with
+PARDISO but no clean count (for example perturbed pivots at 3,078 DOFs) stage 1
+without a budget decides as on main.
 
 Diagnostics (stage 2): `status`, `method`, `elastic_dimension`, `eigenvalue_gate`,
 `operator_applications` (0), `allowance_cap`, `stiffness_scale`,
