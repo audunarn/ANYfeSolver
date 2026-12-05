@@ -1219,6 +1219,35 @@ def _overlapping():
     return K
 
 
+
+def _view_of_other_dtype(values):
+    """A contiguous float64 view whose (owning, plain) base is int64."""
+    owner = np.zeros(values.size+2, dtype=np.int64)
+    view = owner.view(np.float64)[:values.size]
+    view[:] = values
+    assert view.base is owner
+    return view
+
+
+def _size_one_strided_view():
+    """One stored entry whose data is a size-1 slice of a strided view (stride 16)."""
+    K = sparse.csr_matrix((np.r_[1.], np.r_[7].astype(np.int32), np.r_[[0]*8, 1].astype(np.int32)), shape=(8, 8))
+    owner = np.zeros(4)
+    owner[0] = 1.
+    K.data = owner[::2][:1]
+    assert K.data.base is owner and K.data.strides == (16,) and K.data.flags.c_contiguous
+    return K
+
+
+class _Shape(tuple):
+    pass
+
+
+def _tuple_subclass_shape():
+    K = _diagonal8()
+    K._shape = _Shape((8, 8))
+    return K
+
 _INADMISSIBLE = {
     "subclass": lambda: _diagonal8(_CsrSubclass),
     "array_subclass": lambda: _diagonal8(_CsrArraySubclass),
@@ -1234,6 +1263,11 @@ _INADMISSIBLE = {
     "long_data": _replaced(data=lambda a: np.r_[a, 1.]),
     "nonfinite": _replaced(data=lambda a: np.r_[1., np.nan]),
     "unsorted": lambda: sparse.csr_matrix(([1., 1., 1.], [7, 6, 7], [0]*7+[2, 3]), shape=(8, 8)),
+    "view_of_int64_base": _replaced(data=_view_of_other_dtype),
+    "size_one_strided_view": _size_one_strided_view,
+    "longdouble_data": _replaced(data=lambda a: a.astype(np.longdouble)),
+    "metadata_dtype_data": _replaced(data=lambda a: a.astype(np.dtype(np.float64, metadata={"tag": 1}))),
+    "tuple_subclass_shape": _tuple_subclass_shape,
 }
 
 
@@ -1245,10 +1279,21 @@ def test_lim_inadmissible_input_gets_mains_unbudgeted_classifier(make):
     _mains_path(make, np.eye(8, 6), np.ones(8))
 
 
+def _wrapping_indptr(dtype):
+    """Decreasing pointer whose np.diff wraps to non-negative steps (5f2d1eee2
+    admitted it to the canonical check, which then raised IndexError)."""
+    top = np.iinfo(dtype).max
+    indptr = np.array([0, top, -top, 0, 2, 2, 2, 2, 2], dtype=dtype)
+    assert np.all(np.diff(indptr) >= 0)
+    return indptr
+
+
 @pytest.mark.parametrize("make, reason", [
     (_replaced(indices=lambda a: np.r_[6, 8].astype(np.int32)), "range"),
     (_replaced(indptr=lambda a: np.r_[[0]*6, 2, 1, 2].astype(np.int32)), "pointer"),
-], ids=["index_out_of_range", "indptr_not_monotone"])
+    (_replaced(indptr=lambda a: _wrapping_indptr(np.int32)), "pointer"),
+    (_replaced(indptr=lambda a: _wrapping_indptr(np.int64)), "pointer"),
+], ids=["index_out_of_range", "indptr_not_monotone", "indptr_wraps_int32", "indptr_wraps_int64"])
 def test_lim_corrupt_indices_are_routed_to_mains_classifier_unbudgeted(monkeypatch, make, reason):
     """Main's classifier crashes the process (access violation or heap
     corruption inside scipy) on these, so its run is stubbed here: the input
@@ -1289,6 +1334,31 @@ def test_lim_assembled_stiffness_with_pruned_views_is_admitted():
     view = sparse.csr_matrix((K.data, K.indices, K.indptr), shape=K.shape)
     view.data = owned[:K.nnz]
     assert view.data.base is owned and ir._stage2_admission(view)[0] is not None
+
+
+def test_lim_scipy_pruned_view_is_admitted():
+    """scipy's own prune (in the constructor) leaves data/indices as slices of
+    larger owned arrays of the same dtype; those are admitted."""
+    K = sparse.csr_matrix((np.r_[1., 1., 0.], np.r_[6, 7, 0].astype(np.int32),
+                           np.r_[[0]*7, 1, 2].astype(np.int32)), shape=(8, 8))
+    for array in (K.data, K.indices):
+        assert type(array.base) is np.ndarray and array.base.flags.owndata and array.base.dtype == array.dtype
+    assert ir._stage2_admission(K)[0] is not None
+
+
+def test_lim_ownership_predicate_on_stand_ins():
+    """A base-less array that does not own its memory cannot be built through
+    public numpy, so the ownership predicate is tested with stand-ins
+    (5f2d1eee2 accepted any base-less array without reading owndata)."""
+    from types import SimpleNamespace as NS
+    f8 = np.dtype(np.float64)
+    assert not ir._owned_or_plain_view(NS(base=None, flags=NS(owndata=False), dtype=f8))
+    assert ir._owned_or_plain_view(NS(base=None, flags=NS(owndata=True), dtype=f8))
+    owner = np.zeros(4)
+    assert ir._owned_or_plain_view(owner[:2])
+    assert not ir._owned_or_plain_view(np.zeros(4, dtype=np.int64).view(np.float64)[:2])
+    assert not ir._owned_or_plain_view(NS(base=NS(base=None, flags=NS(owndata=True), dtype=f8),
+                                          flags=NS(owndata=False), dtype=f8))  # base not an ndarray
 
 
 @needs_pardiso

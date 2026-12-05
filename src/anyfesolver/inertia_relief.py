@@ -590,14 +590,33 @@ def _plain_array(array: Any, kinds: tuple) -> bool:
     """A writeable, aligned, contiguous 1-D plain ndarray of a native admitted
     dtype that owns its memory or is a slice of a plain ndarray that does
     (scipy's prune leaves such slices in every assembled matrix)."""
-    if type(array) is not np.ndarray or array.ndim != 1 or array.dtype not in kinds:
+    if type(array) is not np.ndarray or array.ndim != 1:
+        return False
+    dtype = array.dtype
+    # Floats by exact scalar type (on Windows longdouble == float64 as dtypes);
+    # integers by dtype equality (intc and long are both int32 on Windows).
+    exact = any(dtype.type is kind.type for kind in kinds)
+    integer = dtype.kind == "i" and any(kind.kind == "i" and dtype == kind for kind in kinds)
+    if not (exact or integer):
+        return False
+    if not (dtype.isnative and dtype.metadata is None):
         return False
     flags = array.flags
-    if not (array.dtype.isnative and flags.c_contiguous and flags.aligned and flags.writeable
-            and (array.size <= 1 or array.strides == (array.itemsize,))):
+    if not (flags.c_contiguous and flags.aligned and flags.writeable and array.strides == (array.itemsize,)):
         return False
+    return _owned_or_plain_view(array)
+
+
+def _owned_or_plain_view(array: Any) -> bool:
+    """``array`` owns its memory, or is a view whose base is an exact plain
+    ndarray of the same dtype that owns its memory (a base-less array that
+    does not own its memory is refused)."""
     base = array.base
-    return base is None or (type(base) is np.ndarray and base.base is None and base.flags.owndata)
+    if base is None:
+        return bool(array.flags.owndata)
+    return (type(base) is np.ndarray and base.base is None and bool(base.flags.owndata)
+            and base.dtype == array.dtype and base.dtype.type is array.dtype.type
+            and base.dtype.metadata is None)
 
 
 def _stage2_admission(K: Any) -> tuple[Optional[Any], str]:
@@ -623,19 +642,21 @@ def _stage2_admission(K: Any) -> tuple[Optional[Any], str]:
         return None, "stiffness arrays are not plain writeable contiguous float64/int32/int64 arrays"
     if any(np.may_share_memory(a, b) for a, b in ((data, indices), (data, indptr), (indices, indptr))):
         return None, "stiffness arrays overlap"
-    if not (isinstance(shape, tuple) and len(shape) == 2 and all(type(s) is int for s in shape)
+    if not (type(shape) is tuple and len(shape) == 2 and all(type(s) is int for s in shape)
             and shape[0] == shape[1] and shape[0] > 0):
         return None, "stiffness is not a nonempty square matrix"
     n = shape[0]
-    steps = np.diff(indptr)
-    if not (indptr.size == n+1 and indptr[0] == 0 and np.all(steps >= 0)
+    # Adjacent values compared directly: np.diff wraps around for corrupt
+    # pointers (e.g. [0, max, -max, ...]) and would let a decreasing one pass.
+    if not (indptr.size == n+1 and indptr[0] == 0 and np.all(indptr[1:] >= indptr[:-1])
             and indptr[-1] == indices.size == data.size):
         return None, "stiffness index pointer is inconsistent"
     if indices.size and not (indices.min() >= 0 and indices.max() < n):
         return None, "stiffness column indices are out of range"
+    # indptr is now monotone from 0 to nnz, so every row start below is < nnz.
     new_row = np.zeros(indices.size, dtype=bool)
-    new_row[indptr[:-1][steps > 0]] = True
-    if not np.all((np.diff(indices) > 0) | new_row[1:]):
+    new_row[indptr[:-1][indptr[1:] > indptr[:-1]]] = True
+    if not np.all((indices[1:] > indices[:-1]) | new_row[1:]):
         return None, "stiffness is not canonical (unsorted or duplicate entries)"
     if not np.all(np.isfinite(data)):
         return None, "stiffness is not finite"
