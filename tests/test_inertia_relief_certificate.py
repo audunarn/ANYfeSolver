@@ -1026,7 +1026,17 @@ def test_sf_nothing_of_stage2_runs_when_stage1_decides(monkeypatch):
         mechanism = ir._mechanism_check(K, R, scale, None)
     assert dict(os.environ) == environment and not caught
     main = _stage1_main(K, R, scale)
-    assert {**main, "decided_by": "stage1_lanczos"} == mechanism
+    # Two identical Lanczos runs are not bit-identical on every BLAS kernel
+    # (Haswell, main 4f15493, 20,000 calls: 11 or 12 applications, eigenvalue 1
+    # or 1 - 2^-53, residual 0 to 2.02e-16). Only these four may differ.
+    expected, actual = {**main, "decided_by": "stage1_lanczos"}, dict(mechanism)
+    a, b = actual.pop("operator_applications"), expected.pop("operator_applications")
+    assert abs(a - b) <= 1 and max(a, b) <= ir._STAGE1_APPLICATION_BUDGET
+    for key in ("minimum_eigenvalue", "eigenvalue_lower_margin"):
+        assert actual.pop(key) == pytest.approx(expected.pop(key), rel=1e-12, abs=0.), key
+    a, b = actual.pop("eigenpair_residual"), expected.pop("eigenpair_residual")
+    assert abs(a - b) <= 1e-15 and max(a, b) <= ir._EIGENPAIR_LIMIT
+    assert actual == expected
 
 
 def test_sf_tiny_positive_duplicates_are_not_refused():
