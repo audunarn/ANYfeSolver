@@ -610,9 +610,12 @@ def test_rb_m2_positive_definiteness_uses_the_exact_shift():
     H = np.array([[0, -8, -8], [-8, -3, -5], [-8, -5, 0]])
     G = np.eye(6)
     G[:3, :3] = 1.+u*H
+    # eigvalsh(G)[0] under OPENBLAS_CORETYPE=SkylakeX, pinned: it differs by BLAS
+    # kernel (Haswell: 3.93e-16), and the premise below depends on its last bits.
+    eigmin = float.fromhex("0x1.ae1eb23680222p-52")
     disagreed_with_rounded = False
     for fraction in (.999, .5, .1, 1e-3):
-        tau = fraction*float(np.linalg.eigvalsh(G)[0])
+        tau = fraction*eigmin
         exact = _exact_leading_minors_positive(
             [[Fraction(float(G[i, j]))-(Fraction(tau) if i == j else 0) for j in range(6)] for i in range(6)])
         rounded = _exact_leading_minors_positive([[Fraction(float(x)) for x in row] for row in G-tau*np.eye(6)])
