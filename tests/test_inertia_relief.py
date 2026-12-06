@@ -225,8 +225,12 @@ def test_refined_beam_keeps_converged_spectral_classification():
     assert result.converged, result.to_dict()
     mechanism = result.diagnostics["mechanism"]
     assert mechanism["elastic_dimension"] == 3072
-    assert mechanism["eigenvalue_lower_margin"] > 1e-12
-    assert mechanism["eigenpair_residual"] <= 1e-13
+    if mechanism["decided_by"] == "stage2_certificate":  # owner decision D1: count, not residual
+        assert mechanism["inertia_negative"] == 6
+        assert mechanism["certified_lower_bound"] > 1e-12
+    else:
+        assert mechanism["eigenvalue_lower_margin"] > 1e-12
+        assert mechanism["eigenpair_residual"] <= 1e-13
 
 
 @pytest.mark.parametrize("element_type", [ReleasedBeam, NegativeBeam])
@@ -249,3 +253,188 @@ def test_non_gravity_rigid_load_amplitude_is_scale_invariant(amplitude):
     assert result.converged, result.to_dict()
     np.testing.assert_allclose(result.acceleration_at_center_of_mass, a[:3], rtol=1e-10, atol=amplitude*1e-12)
     np.testing.assert_allclose(result.angular_acceleration, a[3:], rtol=1e-10, atol=amplitude*1e-12)
+
+
+def folded_thin_plate(n=8, thickness=.01):
+    """Thin S355-like corrugated plate: a stiff spectrum that defeats unshifted Lanczos."""
+    from anyfesolver import create_shell_element
+    model = FEModel("folded-thin-plate")
+    model.add_material("s355", 2.1e11, .3, density=7850.)
+    for j in range(n+1):
+        for i in range(n+1):
+            x, y = 10.*i/n, 10.*j/n
+            model.add_node(1+j*(n+1)+i, x, y, .5*np.sin(2.*np.pi*x/10.))
+    for j in range(n):
+        for i in range(n):
+            a = 1+j*(n+1)+i
+            model.add_element(1+j*n+i, create_shell_element(1+j*n+i, [a, a+1, a+n+2, a+n+1], "s355",
+                                                            thickness=thickness))
+    return model
+
+
+def _capped_token(cap):
+    from anyfesolver import CancellationToken
+
+    class Capped(CancellationToken):
+        count = 0
+
+        def raise_if_cancelled(self, stage=""):
+            if stage == "inertia_relief.mechanism_iteration":
+                self.count += 1
+                if self.count > cap:
+                    self.cancel(f"mechanism certification exceeded {cap} operator applications")
+            super().raise_if_cancelled(stage)
+    return Capped()
+
+
+def _dense_elastic_spectrum(model):
+    """Independent reference: eigenvalues of the scaled elastic complement, densely."""
+    return _scaled_elastic_operator(model)[2]
+
+
+def _scaled_elastic_operator(model):
+    """Scaled stiffness A, rigid basis U and the dense spectrum of C=Z.T A Z."""
+    from scipy import sparse
+    from anyfesolver.inertia_relief import _prepare_inertia_relief
+    from anyfesolver.assembly import (assemble_system, build_constraint_transformation,
+                                      build_reduced_rigid_body_modes)
+    from types import SimpleNamespace
+    K, F, _ = assemble_system(model, None)
+    M, _ = assemble_mass_matrix(model)
+    Kr, _, T, u0, independent, ci = build_constraint_transformation(K, F, model)
+    constraint = SimpleNamespace(T=T, info=ci, K_red=Kr, u0=u0, independent_dofs=independent)
+    Q, qi = build_reduced_rigid_body_modes(model, independent, K.shape[0], transformation=T)
+    plan = _prepare_inertia_relief(model, K, M, constraint, Q, qi)
+    scale = plan.scale
+    modes = plan.R[independent, :]/scale[:, None]
+    modes /= np.linalg.norm(modes, axis=0)
+    U, _ = np.linalg.qr(modes)
+    A = (scale[:, None]*Kr.toarray())*scale[None, :]
+    A = (A+A.T)*.5
+    A /= np.max(np.abs(A).sum(axis=1))
+    Z = np.linalg.svd(U, full_matrices=True)[0][:, 6:]
+    return sparse.csr_matrix(A), U, np.linalg.eigvalsh(Z.T @ A @ Z)
+
+
+def test_thin_shell_mechanism_certificate_is_bounded_and_exact():
+    """Regression: the unshifted SA Lanczos needed >100k operator applications here
+    (6,658 already at 150 DOFs); stage 1 stops at its budget and the stage-2
+    certificate must finish within a fixed bound."""
+    from anyfesolver.inertia_relief import _STAGE1_APPLICATION_BUDGET
+    if not __import__('anyfesolver').linalg._HAS_PYPARDISO:
+        pytest.skip("stage 2 needs PyPardiso; without it main's classifier decides (test_rb_without_pardiso_*)")
+    model = folded_thin_plate()
+    token = _capped_token(_STAGE1_APPLICATION_BUDGET+1000)
+    result = solve_inertia_relief(model, cancellation_token=token)
+    assert result.converged, result.to_dict()
+    mechanism = result.diagnostics["mechanism"]
+    assert mechanism["status"] == "resolved"
+    assert mechanism["decided_by"] == "stage2_certificate"
+    assert mechanism["operator_applications"] == 0
+    reference = _dense_elastic_spectrum(model)
+    assert reference[0] > 2e-12
+    assert 1e-12 < mechanism["certified_lower_bound"] <= reference[0]
+
+
+def _negative_bar():
+    model = bar(n=40)
+    old = model.mesh.elements[20]
+    model.mesh.elements[20] = NegativeBeam(20, list(old.node_ids), "steel", dict(old.cross_section))
+    return model
+
+
+@pytest.mark.parametrize("case", ["thin_plate", "negative_bar"])
+def test_bordered_inertia_counts_every_eigenvalue_below_the_shift(case):
+    """The count behind the certificate, against a dense spectrum, near and between eigenvalues."""
+    from anyfesolver import linalg
+    from anyfesolver.inertia_relief import _InertiaUnavailable, _bordered, _pardiso_inertia
+    A, U, spectrum = _scaled_elastic_operator(folded_thin_plate(4) if case == "thin_plate" else _negative_bar())
+    if case == "negative_bar":
+        assert spectrum[0] < 0.
+    shifts = [.5*(spectrum[i]+spectrum[i+1]) for i in range(8)]
+    shifts += [spectrum[i]+d for i in range(4) for d in (-2e-12, 2e-12)]
+    if not linalg._HAS_PYPARDISO:
+        with pytest.raises(_InertiaUnavailable, match="not installed"):
+            _pardiso_inertia(_bordered(A, U, shifts[0]))
+        return
+    for shift in shifts:
+        inertia = _pardiso_inertia(_bordered(A, U, shift))
+        assert inertia["negative"]-6 == np.count_nonzero(spectrum < shift), shift
+
+
+def _stage2_only(monkeypatch):
+    import anyfesolver.inertia_relief as module
+    monkeypatch.setattr(module, "_STAGE1_APPLICATION_BUDGET", 0)
+
+
+def test_double_smallest_eigenvalue_is_certified(monkeypatch):
+    """Equal bending inertias give a double smallest elastic eigenvalue (stage 2)."""
+    if not __import__('anyfesolver').linalg._HAS_PYPARDISO:
+        pytest.skip("stage 2 needs PyPardiso; without it main's classifier decides (test_rb_without_pardiso_*)")
+    _stage2_only(monkeypatch)
+    model = FEModel("round-bar")
+    model.add_material("steel", 1.e7, .3, density=5.)
+    for i, x in enumerate(np.linspace(0., 2., 33), 1):
+        model.add_node(i, x, 0., 0.)
+    for i in range(1, 33):
+        model.add_element(i, BeamElement(i, [i, i+1], "steel",
+            {"area": 2., "Iy": .0001, "Iz": .0001, "J": .02, "consistent_mass": True}))
+    result = solve_inertia_relief(model)
+    assert result.converged, result.to_dict()
+    mechanism = result.diagnostics["mechanism"]
+    spectrum = _dense_elastic_spectrum(model)
+    assert abs(spectrum[1]-spectrum[0]) <= 1e-8*spectrum[0]
+    assert mechanism["status"] == "resolved"
+    assert mechanism["inertia_eigenvalues_below_shift"] == 0
+    assert 1e-12 < mechanism["certified_lower_bound"] <= spectrum[0]
+
+
+def test_certificate_without_pardiso_falls_back_to_mains_classifier(monkeypatch):
+    import anyfesolver.inertia_relief as module
+
+    class Unavailable:
+        def __init__(self, matrix):
+            raise module._InertiaUnavailable("pypardiso is not installed")
+    monkeypatch.setattr(module, "_PardisoLDLT", Unavailable)
+    _stage2_only(monkeypatch)
+    model = folded_thin_plate(4)
+    result = solve_inertia_relief(model)
+    assert result.converged, result.to_dict()
+    mechanism = result.diagnostics["mechanism"]
+    # Unusable PARDISO: stage 2 is unavailable and main's classifier decides (no budget).
+    assert mechanism["decided_by"] == "stage1_lanczos"
+    assert "pypardiso is not installed" in mechanism["stage2_unavailable"]
+    # The standalone certificate has no other count (no retry): it refuses, typed.
+    K, R, scale = _scaled_inputs(model)
+    certificate = module._certified_mechanism_check(K, R, scale, None)
+    assert certificate["status"] == "unresolved" and certificate["inertia_count_unavailable"]
+
+
+def _scaled_inputs(model):
+    import anyfesolver.inertia_relief as module
+    captured = {}
+    real = module._mechanism_check
+
+    def capture(K, R, scale, token):
+        captured.update(K=K, R=R, scale=scale)
+        return real(K, R, scale, token)
+    mp = pytest.MonkeyPatch()
+    mp.setattr(module, "_mechanism_check", capture)
+    try:
+        solve_inertia_relief(model)
+    finally:
+        mp.undo()
+    return captured["K"], captured["R"], captured["scale"]
+
+
+def test_negative_elastic_eigenvalue_is_never_certified(monkeypatch):
+    """Stage 2 counts every eigenvalue below the shift, negative ones included."""
+    if not __import__('anyfesolver').linalg._HAS_PYPARDISO:
+        pytest.skip("stage 2 needs PyPardiso; without it main's classifier decides (test_rb_without_pardiso_*)")
+    _stage2_only(monkeypatch)
+    model = _negative_bar()
+    assert _dense_elastic_spectrum(model)[0] < 0.
+    result = solve_inertia_relief(model)
+    assert result.status == "unresolved_elastic_stiffness", result.to_dict()
+    assert result.displacements is None
+    assert result.diagnostics["mechanism"]["inertia_eigenvalues_below_shift"] >= 1

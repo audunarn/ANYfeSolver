@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from copy import deepcopy
 import hashlib
+import math
+from fractions import Fraction
 import threading
 from types import SimpleNamespace
 from typing import Any, Optional
@@ -272,13 +274,664 @@ def _mechanism_workspace_bytes(n: int) -> int:
     return 8*(n*(ncv+16)+ncv*(ncv+8))
 
 
-def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
-                     token: Any) -> dict[str, Any]:
-    """Converged extremal Ritz pair on the scaled elastic complement.
+class _InertiaUnavailable(RuntimeError):
+    """No trustworthy symmetric inertia; the certificate fails closed."""
 
+
+# Stage-2 floating-point model (docs/INERTIA_RELIEF.md, "Stage 2 lemmas"):
+# IEEE binary64, round to nearest, fl(x op y) = (x op y)(1 + d) + e with
+# |d| <= u, |e| <= 2^-1075 (gradual underflow), d e = 0, in any summation order.
+_EPS = float(np.finfo(float).eps)
+_U = _EPS/2.
+# Absolute underflow allowance per rounding. 2^-1074 (the smallest subnormal)
+# exceeds the model's 2^-1075, which itself rounds to 0.0 in binary64.
+_ETA = 2.**-1074
+# Stage-2 magnitude range (owner D2): the largest absolute row sum of the
+# scaled stiffness D K D must lie in it.
+_STAGE2_MAGNITUDE_RANGE = (1.0e-200, 1.0e200)
+# Total of the three allowances (formation, rigid span, factor error) above
+# the gate (owner D1): eigenvalues in (gate, gate + cap] may be refused.
+_CERTIFICATE_ALLOWANCE_CAP = 1.0e-12
+# Relative margin of the shift above gate + allowances, so that the certified
+# lower bound stays above the gate after rounding it down to a float.
+_GATE_MARGIN = 2.**-40
+_MECHANISM_METHOD = "bordered_inertia_count_at_gate"
+# The only stage-2 refusals that stand (owner D1, D2); see _mechanism_check.
+_STAGE2_REFUSALS = ("D1_refused_band", "D2_magnitude_range")
+
+
+def _q(value: float) -> Fraction:
+    """The exact rational value of a finite float."""
+    return Fraction(float(value))
+
+
+def _float_up(value: Fraction) -> float:
+    """The smallest float >= value (inf when it does not fit)."""
+    try:
+        result = float(value)
+    except OverflowError:
+        return float("inf")
+    if np.isfinite(result) and Fraction(result) < value:
+        result = float(np.nextafter(result, np.inf))
+    return result
+
+
+def _float_down(value: Fraction) -> float:
+    """The largest float <= value (-inf when it does not fit)."""
+    try:
+        result = float(value)
+    except OverflowError:
+        return float("-inf") if value < 0 else float(np.finfo(float).max)
+    if np.isfinite(result) and Fraction(result) > value:
+        result = float(np.nextafter(result, -np.inf))
+    return result
+
+
+def _sqrt_up(value: Fraction) -> float:
+    """A float >= sqrt(value), checked exactly."""
+    if value <= 0:
+        return 0.
+    start = math.sqrt(_float_up(value))
+    if not np.isfinite(start):
+        return float("inf")
+    result = _float_up(Fraction(start))
+    for _ in range(64):
+        if not np.isfinite(result) or Fraction(result)**2 >= value:
+            return result
+        result = float(np.nextafter(result, np.inf)) if result > 0. else _ETA
+    return float("inf")
+
+
+def _sqrt_down(value: Fraction) -> float:
+    """A float <= sqrt(value), checked exactly (0 for value <= 0)."""
+    if value <= 0:
+        return 0.
+    result = math.sqrt(max(_float_down(value), 0.))
+    while result > 0. and Fraction(result)**2 > value:
+        result = float(np.nextafter(result, 0.))
+    return result
+
+
+def _upper(value: float, ops: int, roundings: Optional[int] = None, amplification: float = 1.) -> float:
+    """Lemma U: an upper bound of the exact value of a computed nonnegative formula.
+
+    The formula uses +, x, sqrt and division by exact floats on nonnegative
+    operands; ``ops`` bounds the roundings on any input-to-result path counted
+    with multiplicity (an intermediate used twice counts twice), ``roundings``
+    the total roundings (default ``ops``), and ``amplification`` the factor by
+    which later operations can scale an absolute error introduced at one
+    rounding. Then computed >= exact (1-u)^ops - roundings eta amplification,
+    so exact <= (computed + roundings eta amplification)/(1 - ops u).
+    """
+    if not (np.isfinite(value) and np.isfinite(amplification)) or value < 0.:
+        return float("inf")
+    roundings = ops if roundings is None else roundings
+    numerator = _q(value) + Fraction(roundings)*_q(_ETA)*_q(amplification)
+    return _float_up(numerator/(1-Fraction(ops)*_q(_U)))
+
+
+def _lower(value: float, ops: int, roundings: Optional[int] = None, amplification: float = 1.) -> float:
+    """Lemma U, other side: exact >= (computed - roundings eta amplification)(1 - ops u)."""
+    if not np.isfinite(value) or value <= 0.:
+        return 0.
+    roundings = ops if roundings is None else roundings
+    lower = (_q(value) - Fraction(roundings)*_q(_ETA)*_q(amplification))*(1-Fraction(ops)*_q(_U))
+    return max(_float_down(lower), 0.)
+
+
+def _bordered(A: sparse.csr_matrix, U: np.ndarray, shift: float) -> sparse.csr_matrix:
+    """[[A - shift I, U], [U.T, 0]]: its inertia is In(C - shift I) + (6, 6, 0)."""
+    n = A.shape[0]
+    block = A if shift == 0. else A - shift*sparse.identity(n, format="csr")
+    border = sparse.csr_matrix(U)
+    return sparse.bmat([[block, border], [border.T, sparse.csr_matrix((6, 6))]], format="csr")
+
+
+def _mkl_interface_layer(requested: int = 0) -> Optional[int]:
+    """The mkl_rt integer interface layer (0 LP64, 1 ILP64, +2 GNU), or None.
+
+    MKL has no side-effect-free query: MKL_Set_Interface_Layer(requested)
+    fixes ``requested`` when the layer is still open and returns the layer in
+    effect when it is already fixed (environment, an earlier programmatic
+    selection, or an earlier MKL call). It is therefore called only
+    immediately before PyPardiso's first MKL call of a stage-2 count, with
+    the layer that call would fix from the environment (LP64, or GNU,LP64),
+    so it adds no process-wide effect beyond using PARDISO itself.
+    """
+    import ctypes
+    import os
+    from ctypes.util import find_library
+    from . import linalg as solver_linalg
+    solver_linalg._ensure_mkl_rt_env()
+    path = os.environ.get("PYPARDISO_MKL_RT") or find_library("mkl_rt") or find_library("mkl_rt.1")
+    if not path:
+        return None
+    function = ctypes.CDLL(path).MKL_Set_Interface_Layer
+    function.argtypes, function.restype = [ctypes.c_int], ctypes.c_int
+    return int(function(int(requested)))
+
+
+def _pardiso_available() -> tuple[bool, str]:
+    """Whether PyPardiso can be used: installed, not ILP64 by environment and
+    the MKL layer in effect LP64 (read back by _mkl_interface_layer). Called
+    only after stage 1 handed over."""
+    import os
+    from . import linalg as solver_linalg
+    if not solver_linalg._HAS_PYPARDISO:
+        return False, "pypardiso is not installed"
+    setting = os.environ.get("MKL_INTERFACE_LAYER", "").upper()
+    if "ILP64" in setting:
+        # PyPardiso passes 32-bit integers; an ILP64 mkl_rt would misread them.
+        return False, "MKL_INTERFACE_LAYER selects ILP64; PyPardiso uses 32-bit integers"
+    try:
+        layer = _mkl_interface_layer(2 if "GNU" in setting else 0)
+    except Exception as exc:  # unverifiable interface: fail closed
+        return False, f"MKL interface layer not verifiable: {type(exc).__name__}: {exc}"
+    if layer is None or layer < 0 or layer & 1:
+        return False, f"MKL interface layer {layer} is not LP64; PyPardiso uses 32-bit integers"
+    return True, ""
+
+
+class _PardisoLDLT:
+    """Bunch-Kaufman LDL^T of a symmetric matrix (MKL PARDISO mtype -2).
+
+    Explicit iparm (0-based): METIS ordering, pivot perturbation threshold
+    1e-13, symmetric scaling and weighted matching for the saddle point,
+    Bunch-Kaufman pivoting. A perturbed pivot (iparm[13] > 0) raises, so the
+    factor is that of B itself; scaling and matching are congruences, so the
+    reported inertia (iparm[21]/[22]) is that of B. The library defaults
+    (perturbation 1e-8) perturb pivots of thin-shell operators.
+    The full upper triangle is factorized: B must be exactly symmetric.
+    """
+
+    def __init__(self, B: sparse.csr_matrix):
+        from . import linalg
+        from .threading_policy import current_solver_threads, native_thread_scope
+        if (B != B.T).nnz:
+            raise _InertiaUnavailable("matrix is not exactly symmetric")
+        available, reason = _pardiso_available()
+        if not available:
+            raise _InertiaUnavailable(reason)
+        self._linalg, self._scope, self._threads = linalg, native_thread_scope, current_solver_threads()
+        self.release_error: Optional[str] = None
+        linalg._ensure_mkl_rt_env()
+        self.prepared = linalg._pardiso_prepared_matrix(linalg._owned_plain_csr(B), -2)
+        with native_thread_scope(self._threads, phase="factorization"):
+            self.owner = linalg._new_mkl_owner(-2)
+            try:
+                iparm = self.owner.solver.iparm
+                iparm[:] = 0
+                iparm[0], iparm[1], iparm[9], iparm[10], iparm[12], iparm[20] = 1, 2, 13, 1, 1, 1
+                linalg._pardiso_full_factorize(self.owner.solver, self.prepared, mtype=-2, owner=self.owner)
+                iparm = np.asarray(self.owner.solver.iparm)
+                self.positive, self.negative = int(iparm[21]), int(iparm[22])
+            except BaseException as failure:
+                self.release()
+                if self.release_error and isinstance(failure, Exception):
+                    raise _InertiaUnavailable(f"{type(failure).__name__}: {failure}; "
+                                              f"release also failed: {self.release_error}") from failure
+                raise
+
+    def solve(self, rhs: np.ndarray) -> np.ndarray:
+        with self._linalg._PYPARDISO_PROCESS_LOCK, self._scope(self._threads, phase="linear_solve"):
+            solver = self.owner.solver
+            solver.set_phase(33)
+            column = np.asfortranarray(np.asarray(rhs, dtype=float).reshape(-1, 1))
+            return np.asarray(solver._call_pardiso(self.prepared, column)).ravel()
+
+    def release(self) -> None:
+        """Free native memory once; a failure is recorded, an interrupt re-raised."""
+        ran, error = self.owner.release()
+        if error is not None:
+            if not isinstance(error, Exception):
+                raise error
+            self.release_error = f"{type(error).__name__}: {error}"
+
+
+def _row_terms(B: sparse.spmatrix) -> int:
+    B = sparse.csr_matrix(B)
+    return int(np.max(np.diff(B.indptr), initial=0))
+
+
+def _infinity_norm(B: sparse.spmatrix) -> float:
+    """Computed largest absolute row sum (no bound; see _infinity_norm_upper)."""
+    return float(np.max(np.asarray(abs(B).sum(axis=1)).ravel(), initial=0.))
+
+
+def _infinity_norm_upper(B: sparse.csr_matrix) -> float:
+    """Upper bound of ||B||_inf (Lemma U: a row sum of k terms)."""
+    return _upper(_infinity_norm(B), _row_terms(B)+1)
+
+
+_LONG_ROW = 64
+
+
+def _solve_backward_error(B: sparse.csr_matrix, solve: Any) -> float:
+    """Upper bound of the exact normwise backward error of one computed solve.
+
+    eta_BE(x) = ||B x - b||_inf / (||B||_inf ||x||_inf + ||b||_inf) for the
+    returned x. Row i with k_i <= 64 terms: |(B x - b)_i| <= 1.01 (|r_i| +
+    gamma_{k_i+1} m_i), r = fl(fl(B x) - b), m = fl(|B| |x|). Longer rows (the
+    dense rigid border) are summed exactly rounded (math.fsum of the rounded
+    products and -b_i): |(B x - b)_i| <= |r_i| + 1.01 u (m_i + |r_i|), m_i the
+    fsum of the absolute products. Underflow adds at most (4 k + 8) eta per
+    row. The denominator uses a lower bound of ||B||_inf. Any overflow,
+    nonfinite value or zero denominator gives inf.
+    """
+    B = sparse.csr_matrix(B)
+    rhs = np.random.default_rng(31337).normal(size=B.shape[0])
+    x = np.asarray(solve(rhs), dtype=float).ravel()
+    if x.shape != rhs.shape or not np.all(np.isfinite(x)):
+        return float("inf")
+    lengths = np.diff(B.indptr)
+    with np.errstate(over="ignore", invalid="ignore"):
+        residual = np.abs(B @ x - rhs)
+        magnitude = np.asarray(abs(B) @ np.abs(x)).ravel()
+        k = lengths+1.
+        row = residual + 1.01*(k*_U/(1.-k*_U))*magnitude
+        for i in np.flatnonzero(lengths > _LONG_ROW):
+            start, stop = B.indptr[i], B.indptr[i+1]
+            products = B.data[start:stop]*x[B.indices[start:stop]]
+            exact_rounded = abs(math.fsum(np.r_[products, -rhs[i]].tolist()))
+            absolute = math.fsum(np.abs(products).tolist())
+            row[i] = exact_rounded + 1.01*_U*(absolute+exact_rounded)
+    if not (np.all(np.isfinite(residual)) and np.all(np.isfinite(row))):
+        return float("inf")
+    terms = int(np.max(lengths, initial=0))
+    numerator = _upper(float(np.max(row)), _LONG_ROW+6, roundings=4*terms+8)
+    norm = _lower(_infinity_norm(B), terms+1)
+    denominator = _q(norm)*_q(float(np.max(np.abs(x)))) + _q(float(np.max(np.abs(rhs))))
+    if not (np.isfinite(numerator) and denominator > 0):
+        return float("inf")
+    return _float_up(_q(numerator)/denominator)
+
+
+def _pardiso_inertia(B: sparse.csr_matrix) -> dict[str, Any]:
+    """PARDISO count; the factor's backward error is ASSUMED (owner D4) to be at
+    most one solve's normwise backward error times ||B||_inf. A failed release
+    of the native memory raises (the run is not clean)."""
+    factor = _PardisoLDLT(B)
+    try:
+        error = _solve_backward_error(B, factor.solve)
+    finally:
+        factor.release()
+    if factor.release_error:
+        raise _InertiaUnavailable(f"PARDISO release failed: {factor.release_error}")
+    bound = _float_up(_q(error)*_q(_infinity_norm_upper(B))) if np.isfinite(error) else float("inf")
+    return {"positive": factor.positive, "negative": factor.negative, "solve_backward_error": error,
+            "factor_error_bound": bound, "factor_error_bound_kind": "assumed_from_solve_backward_error"}
+
+
+def _accurate_dot(U: np.ndarray, X: np.ndarray) -> np.ndarray:
+    """U.T @ X with each entry an exactly rounded sum of the rounded products."""
+    return np.array([[math.fsum((U[:, i]*X[:, j]).tolist()) for j in range(X.shape[1])]
+                     for i in range(U.shape[1])], dtype=float).reshape(U.shape[1], X.shape[1])
+
+
+def _exactly_positive_definite(G: np.ndarray, shift: float) -> bool:
+    """Exact (rational) test that G - shift I is positive definite, G and shift floats."""
+    G = np.asarray(G, dtype=float)
+    if not np.array_equal(G, G.T) or not np.all(np.isfinite(G)) or not np.isfinite(shift):
+        return False
+    order = G.shape[0]
+    rows = [[_q(G[i, j]) - (_q(shift) if i == j else 0) for j in range(order)] for i in range(order)]
+    for k in range(order):
+        pivot = rows[k][k]
+        if pivot <= 0:
+            return False
+        for i in range(k+1, order):
+            factor = rows[i][k]/pivot
+            for j in range(k+1, order):
+                rows[i][j] -= factor*rows[k][j]
+    return True
+
+
+def _plain_array(array: Any, kinds: tuple) -> bool:
+    """A writeable, aligned, contiguous 1-D plain ndarray of a native admitted
+    dtype that owns its memory or is a slice of a plain ndarray that does
+    (scipy's prune leaves such slices in every assembled matrix)."""
+    if type(array) is not np.ndarray or array.ndim != 1:
+        return False
+    dtype = array.dtype
+    # Floats by exact scalar type (on Windows longdouble == float64 as dtypes);
+    # integers by dtype equality (intc and long are both int32 on Windows).
+    exact = any(dtype.type is kind.type for kind in kinds)
+    integer = dtype.kind == "i" and any(kind.kind == "i" and dtype == kind for kind in kinds)
+    if not (exact or integer):
+        return False
+    if not (dtype.isnative and dtype.metadata is None):
+        return False
+    flags = array.flags
+    if not (flags.c_contiguous and flags.aligned and flags.writeable and array.strides == (array.itemsize,)):
+        return False
+    return _owned_or_plain_view(array)
+
+
+def _owned_or_plain_view(array: Any) -> bool:
+    """``array`` owns its memory, or is a view whose base is an exact plain
+    ndarray of the same dtype that owns its memory (a base-less array that
+    does not own its memory is refused)."""
+    base = array.base
+    if base is None:
+        return bool(array.flags.owndata)
+    return (type(base) is np.ndarray and base.base is None and bool(base.flags.owndata)
+            and base.dtype == array.dtype and base.dtype.type is array.dtype.type
+            and base.dtype.metadata is None)
+
+
+def _stage2_admission(K: Any) -> tuple[Optional[Any], str]:
+    """(read-only twin of K, "") when K is admitted to the two-stage path, else (None, reason).
+
+    Admitted: exactly ``csr_matrix`` or ``csr_array`` (no subclass), square,
+    float64 data and int32/int64 indices (see ``_plain_array``), three
+    non-overlapping arrays of consistent lengths, indptr from 0 and monotone,
+    column indices in range and strictly increasing in every row (sorted, no
+    duplicates) and finite data, all verified from the arrays (scipy's
+    cached flags are never read). Nothing is written to K. The twin is a new
+    object of K's type over read-only views of K's arrays (or private copies
+    made by scipy's constructor), marked canonical; stage 1 on it computes
+    exactly what main's classifier computes on K.
+    """
+    if type(K) not in (sparse.csr_matrix, sparse.csr_array):
+        return None, "stiffness is not exactly a scipy csr_matrix or csr_array"
+    state = vars(K)
+    data, indices, indptr = (state.get(name) for name in ("data", "indices", "indptr"))
+    shape = state.get("_shape")
+    floats, integers = (np.dtype(np.float64),), (np.dtype(np.int32), np.dtype(np.int64))
+    if not (_plain_array(data, floats) and _plain_array(indices, integers) and _plain_array(indptr, integers)):
+        return None, "stiffness arrays are not plain writeable contiguous float64/int32/int64 arrays"
+    if any(np.may_share_memory(a, b) for a, b in ((data, indices), (data, indptr), (indices, indptr))):
+        return None, "stiffness arrays overlap"
+    if not (type(shape) is tuple and len(shape) == 2 and all(type(s) is int for s in shape)
+            and shape[0] == shape[1] and shape[0] > 0):
+        return None, "stiffness is not a nonempty square matrix"
+    n = shape[0]
+    # Adjacent values compared directly: np.diff wraps around for corrupt
+    # pointers (e.g. [0, max, -max, ...]) and would let a decreasing one pass.
+    if not (indptr.size == n+1 and indptr[0] == 0 and np.all(indptr[1:] >= indptr[:-1])
+            and indptr[-1] == indices.size == data.size):
+        return None, "stiffness index pointer is inconsistent"
+    if indices.size and not (indices.min() >= 0 and indices.max() < n):
+        return None, "stiffness column indices are out of range"
+    # indptr is now monotone from 0 to nnz, so every row start below is < nnz.
+    new_row = np.zeros(indices.size, dtype=bool)
+    new_row[indptr[:-1][indptr[1:] > indptr[:-1]]] = True
+    if not np.all((indices[1:] > indices[:-1]) | new_row[1:]):
+        return None, "stiffness is not canonical (unsorted or duplicate entries)"
+    if not np.all(np.isfinite(data)):
+        return None, "stiffness is not finite"
+    views = []
+    for array in (data, indices, indptr):
+        view = array.view()
+        view.flags.writeable = False
+        views.append(view)
+    twin = type(K)(tuple(views), shape=shape, copy=False)
+    for array in (twin.data, twin.indices, twin.indptr):
+        if array.flags.writeable and any(np.may_share_memory(array, a) for a in (data, indices, indptr)):
+            return None, "a writeable twin would share the caller's arrays"
+    twin.has_canonical_format = True
+    return twin, ""
+
+
+# Inertia (1, 1); stage 2 runs only when PARDISO counts it exactly.
+_PARDISO_REFERENCE = ((2., 1.), (1., -2.))
+
+
+def _pardiso_unusable() -> Optional[str]:
+    """Why PARDISO cannot be used (None when it can), decided at handover by
+    one count of a 2-by-2 reference: wrapper, MKL layer, factorization and
+    release must all work before any stage-2 verdict (D1, D2) can stand. An exception propagates (the caller falls back)."""
+    available, reason = _pardiso_available()
+    if not available:
+        return reason
+    count = _pardiso_inertia(sparse.csr_matrix(np.array(_PARDISO_REFERENCE)))
+    if (count["positive"], count["negative"]) != (1, 1):
+        return f"PARDISO counts the reference as ({count['positive']}, {count['negative']}), not (1, 1)"
+    # The count alone is not enough: its check solve must be finite and
+    # accurate (a NaN solve gives an infinite bound).
+    bound = count["factor_error_bound"]
+    if not (np.isfinite(bound) and bound <= _CERTIFICATE_ALLOWANCE_CAP):
+        return f"PARDISO reference solve is not accurate: factor error bound {bound:.3e}"
+    return None
+
+
+def _formed_scaled_stiffness(K: sparse.csr_matrix, scale: np.ndarray
+                             ) -> tuple[Optional[sparse.csr_matrix], dict]:
+    """The certified matrix A and the bound delta_A of its formation (Lemma A).
+
+    A* = sym(D K D)/N in exact arithmetic (K: the stored canonical matrix),
+    with N the computed (float) largest absolute row sum of the formed
+    symmetric matrix; the gate is relative to that N. Formed entry by entry:
+    p_ij = fl(fl(d_i k_ij) d_j); s = p when exactly symmetric, else
+    fl(fl(p/2) + fl(p.T/2)); a = fl(s/N). Then
+    |a_ij - a*_ij| <= 5u h_ij/N + eta (10 + 2 max d)/N + eta,
+    h_ij = (|p_ij| + |p_ji|)/2, nonzero only on the pattern of K + K.T; the
+    underflow terms use eta = 2^-1074 (one product can underflow before
+    multiplication by the other scale: the max d factor). A - A* is
+    symmetric, so ||A - A*||_2 <= its largest row sum of that bound.
+    """
+    n = K.shape[0]
+    if not (np.all(np.isfinite(K.data)) and np.all(np.isfinite(scale)) and np.all(scale > 0.)):
+        return None, {"error": "Nonfinite stiffness or nonpositive length scale"}
+    rows = np.repeat(np.arange(n), np.diff(K.indptr))
+    P = K.copy()
+    with np.errstate(over="ignore", under="ignore"):
+        P.data = (scale[rows]*K.data)*scale[K.indices]
+    raw = _infinity_norm(P)
+    low, high = _STAGE2_MAGNITUDE_RANGE
+    if not (np.all(np.isfinite(P.data)) and low <= raw <= high):
+        return None, {"scaled_stiffness_norm": raw, "refusal": "D2_magnitude_range",
+                      "error": f"Stiffness magnitude out of certified range: ||D K D||_inf = {raw:.3e} "
+                               f"is outside [{low:.0e}, {high:.0e}]"}
+    S = P if not (P != P.T).nnz else sparse.csr_matrix(P*.5 + P.T*.5)
+    norm = _infinity_norm(S)
+    if not low <= norm <= high:
+        return None, {"scaled_stiffness_norm": norm, "refusal": "D2_magnitude_range",
+                      "error": f"Stiffness magnitude out of certified range: symmetric part norm {norm:.3e}"}
+    A = sparse.csr_matrix(S, copy=True)
+    A.data = A.data/norm
+    A.sort_indices()
+    if (A != A.T).nnz:
+        return None, {"error": "Formed stiffness is not exactly symmetric"}
+    absP = abs(P)
+    h = .5*(np.asarray(absP.sum(axis=1)).ravel()+np.asarray(absP.sum(axis=0)).ravel())
+    pattern = K.copy()
+    pattern.data = np.ones_like(pattern.data)
+    pattern = sparse.csr_matrix(pattern+pattern.T)
+    count = np.diff(pattern.indptr).astype(float)
+    terms = int(np.max(count, initial=1.))
+    absolute = _ETA*(10.+2.*float(np.max(scale)))/norm + _ETA
+    with np.errstate(over="ignore"):
+        row = 5.*_U*h/norm + count*absolute
+    # Amplification of one rounding's absolute error: at most 1/N (<= 1e200)
+    # through h, times terms through count*absolute.
+    delta_A = _upper(float(np.max(row, initial=0.)), terms+12, roundings=12*terms+40,
+                     amplification=2e200*terms)
+    alpha = _infinity_norm_upper(A)  # ||A||_2 <= ||A||_inf for symmetric A
+    return A, {"stiffness_scale": norm, "delta_A": delta_A, "alpha": alpha}
+
+
+def _rigid_border(R: np.ndarray, scale: np.ndarray) -> tuple[Optional[np.ndarray], dict]:
+    """Border V (normalized R/scale columns) and the rigid-span allowance inputs (Lemma R).
+
+    W = D^-1 R diag(c) exactly, V = fl(fl(R/d) c): ||V - W||_2 <= f with
+    f = 2.01u ||V||_F + sqrt(6n) 1.01 eta (2 + max c). sigma_min(V) >= sigma_V
+    from an exact rational positive-definiteness test of G - tau I (G the
+    exactly rounded Gram matrix, tau a float) less the Gram rounding
+    |G - V.T V| <= 1.01u (1.01 sqrt(G_ii G_jj) + |G|) + 2n eta (Frobenius).
+    sin(span W, span V) <= s = f/(sigma_V - f). All scalar steps are rational
+    with outward rounding.
+    """
+    n = R.shape[0]
+    with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
+        v = R/scale[:, None]
+        norms = np.linalg.norm(v, axis=0)
+        c = 1./norms
+        V = v*c[None, :]
+        frobenius2 = float(np.sum(V*V))
+    if not (np.all(np.isfinite(V)) and np.all(np.isfinite(c)) and np.all(norms > 0.)
+            and np.isfinite(frobenius2)):
+        return None, {"error": "Nonfinite or zero rigid modes"}
+    frobenius = _sqrt_up(_q(_upper(frobenius2, 6*n+1, roundings=12*n+2)))
+    f = _float_up(Fraction(201, 100)*_q(_U)*_q(frobenius)
+                  + _q(_sqrt_up(Fraction(6*n)))*Fraction(101, 100)*_q(_ETA)*(2+_q(float(np.max(c)))))
+    G = _accurate_dot(V, V)
+    if not np.all(np.isfinite(G)):
+        return None, {"error": "Nonfinite rigid Gram matrix"}
+    squared = Fraction(0)
+    for i in range(6):
+        for j in range(6):
+            entry = (Fraction(101, 100)*_q(_U)*(Fraction(101, 100)*_q(_sqrt_up(_q(G[i, i])*_q(G[j, j])))
+                                                + abs(_q(G[i, j]))) + 2*n*_q(_ETA))
+            squared += entry*entry
+    gram_error = _sqrt_up(squared)
+    estimate = float(np.linalg.eigvalsh(G)[0])
+    tau = None
+    for fraction in (.999, .5, .1):
+        trial = fraction*estimate
+        if trial > 0. and _exactly_positive_definite(G, trial):
+            tau = trial
+            break
+    sigma = _sqrt_down(_q(tau) - _q(gram_error)) if tau is not None else 0.
+    info = {"rigid_sigma_min_bound": sigma, "rigid_perturbation_bound": f}
+    if not sigma > 2.*f:
+        return None, {**info, "error": "Rigid modes are numerically dependent; their span is not determined"}
+    s = _float_up(_q(f)/(_q(sigma)-_q(f)))
+    if not s < .5:
+        return None, {**info, "rigid_subspace_sine_bound": s,
+                      "error": "Rigid modes are numerically dependent; their span is not determined"}
+    return V, {**info, "rigid_subspace_sine_bound": s}
+
+
+def _certified_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
+                               token: Any) -> dict[str, Any]:
+    """Stage 2: certified lambda_min(C) > gate by one bordered inertia count.
+
+    C is A* compressed to the complement of the rigid span W = D^-1 R. With
+    the border V and the formed A, one LDL^T count of
+    B = [[A - t I, V], [V.T, 0]] at t = gate (1 + 2^-40) + delta_A + delta_R
+    + delta_E_allowed proves lambda_min(C) >= t - delta_E - delta_R - delta_A
+    > gate when its negative count is exactly 6 (Lemmas A, R, E in
+    docs/INERTIA_RELIEF.md). Any other outcome is unresolved; an unavailable
+    count is marked ``inertia_count_unavailable``. No Lanczos, no Ritz pair,
+    no eigenvalue is computed; only the certified lower bound.
+    The caller's K is never modified.
+    """
+    n = K.shape[0]
+    R = np.asarray(R, dtype=float)
+    scale = np.asarray(scale, dtype=float)
+    common: dict[str, Any] = {"elastic_dimension": n-6, "method": _MECHANISM_METHOD,
+                              "eigenvalue_gate": _ELASTIC_MARGIN, "operator_applications": 0,
+                              "allowance_cap": _CERTIFICATE_ALLOWANCE_CAP}
+
+    def refuse(error: str, **extra: Any) -> dict[str, Any]:
+        return {"status": "unresolved", **common, **extra, "error": error}
+
+    if R.shape != (n, 6) or scale.shape != (n,):
+        return refuse("Rigid columns or scales do not match the stiffness")
+    if n <= 6:  # stage 1 settles n == 6 before any handover
+        return refuse("No elastic complement")
+    # K is the read-only twin of an admitted stiffness (_stage2_admission).
+    # Zero rows outside the rigid span are reported by stage 1 before any handover.
+    cancellation_safe_point(token, "inertia_relief.mechanism_factorization")
+    A, formed = _formed_scaled_stiffness(K, scale)
+    if A is None:
+        return refuse(formed.pop("error"), **formed)
+    common.update(stiffness_scale=formed["stiffness_scale"])
+    V, rigid = _rigid_border(R, scale)
+    common.update({key: value for key, value in rigid.items() if key != "error"})
+    if V is None:
+        return refuse(rigid["error"])
+    alpha, s, delta_A = _q(formed["alpha"]), _q(rigid["rigid_subspace_sine_bound"]), formed["delta_A"]
+    if not np.isfinite(delta_A):
+        return refuse("Formation allowance is not finite")
+    delta_R = _float_up(2*alpha*s/(1-s))
+    allowed = _float_down(_q(_CERTIFICATE_ALLOWANCE_CAP) - _q(delta_A) - _q(delta_R))
+    common["allowances"] = {"formation": delta_A, "rigid_span": delta_R}
+    if not allowed > 0.:
+        return refuse("Formation and rigid-span allowances exceed the allowance cap")
+    gate = _q(_ELASTIC_MARGIN)
+    shift = _float_up(gate*(1+_q(_GATE_MARGIN)) + _q(delta_A) + _q(delta_R) + _q(allowed))
+    # Lemma E: kappa = phi(alpha)^2 / min(1, sigma_V)^2 with
+    # phi(a) = (a + sqrt(a^2 + 4))/2 = ||[[I, 0], [X, I]]||_2 for ||X||_2 = a;
+    # the shifted diagonal is rounded once (u (alpha + t) + eta).
+    sigma = _q(min(1., rigid["rigid_sigma_min_bound"]))
+    phi = (alpha + _q(_sqrt_up(alpha*alpha+4)))/2
+    kappa = _float_up(phi*phi/(sigma*sigma))
+    diagonal = _float_up(_q(_U)*(alpha+_q(shift)) + _q(_ETA))
+    factor_limit = _float_down(_q(allowed)/_q(kappa) - _q(diagonal))
+    common.update(inertia_shift=shift, congruence_constant=kappa, factor_error_limit=factor_limit)
+    if not factor_limit > 0.:
+        return refuse("No factor-error allowance left under the allowance cap")
+    cancellation_safe_point(token, "inertia_relief.mechanism_inertia")
+    bordered = _bordered(A, V, shift)
+    del A
+    order = bordered.shape[0]
+    try:
+        # One PARDISO count, no retry: any failure (wrapper, interface layer,
+        # perturbed pivot, release) leaves the decision to main's classifier.
+        inertia = _pardiso_inertia(bordered)
+    except Exception as exc:
+        from .control import SolveCancelled
+        if isinstance(exc, SolveCancelled):
+            raise
+        return refuse(f"Inertia count unavailable: {type(exc).__name__}: {exc}", inertia_count_unavailable=True)
+    finally:
+        del bordered
+    cancellation_safe_point(token, "inertia_relief.mechanism_inertia_done")
+    common.update(factor_error_bound=inertia["factor_error_bound"],
+                  factor_error_bound_kind=inertia["factor_error_bound_kind"],
+                  inertia_solve_backward_error=inertia["solve_backward_error"])
+    if min(inertia["positive"], inertia["negative"]) < 0 or inertia["positive"]+inertia["negative"] != order:
+        return refuse(f"Inertia ({inertia['positive']}, {inertia['negative']}) does not cover {order} pivots")
+    if not inertia["factor_error_bound"] <= factor_limit:
+        return refuse(f"PARDISO factor backward error bound {inertia['factor_error_bound']:.3e} exceeds the limit "
+                      f"{factor_limit:.3e}")
+    delta_E = _float_up(_q(kappa)*(_q(inertia["factor_error_bound"])+_q(diagonal)))
+    # Lemma E needs delta_E below the modulus nu of Gamma's six negative eigenvalues.
+    g = alpha+_q(shift)
+    nu = _float_down(2/(g+_q(_sqrt_up(g*g+4))))
+    below = inertia["negative"]-6
+    common["allowances"]["factor"] = delta_E
+    common.update(inertia_negative=inertia["negative"], inertia_positive=inertia["positive"],
+                  inertia_eigenvalues_below_shift=below, inertia_backend="pardiso")
+    if not (delta_E <= allowed and delta_E < nu):
+        return refuse(f"Factor error allowance {delta_E:.3e} exceeds {allowed:.3e}")
+    if below < 0:
+        return refuse(f"Inertia count {inertia['negative']} is below the six rigid border pivots")
+    if below != 0:
+        return refuse(refusal="D1_refused_band", error=f"Inertia count: the factored bordered matrix has {below} more negative pivot(s) "
+                      f"than the six rigid ones at the shift {shift:.3e}; the smallest elastic "
+                      f"eigenvalue is not proven above the gate {_ELASTIC_MARGIN:.0e} (it may lie in "
+                      f"the refused band ({_ELASTIC_MARGIN:.0e}, {shift:.3e}] or lower, within the allowances)")
+    lower = _float_down(_q(shift) - _q(delta_A) - _q(delta_R) - _q(delta_E))
+    common["certified_lower_bound"] = lower
+    if not lower > _ELASTIC_MARGIN:
+        return refuse("Certified lower bound does not exceed the gate")
+    return {"status": "resolved", **common}
+
+
+class _Stage1BudgetExhausted(Exception):
+    """Stage 1 used its operator-application budget without a verdict."""
+
+
+# Stage 1 (main's classifier) runs until this many operator applications.
+# Measured on main 4f15493: every inertia-relief test model except the two
+# 3,078-DOF refined bars needs <= 898; the 150-DOF thin shell panels need
+# 338-7,325; the refined bars need 25,474 (resolved) and 27,138 (refused);
+# folded or flat S355 plates of 294 DOFs and more did not finish within 40,000.
+_STAGE1_APPLICATION_BUDGET = 8000
+
+
+def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
+                             token: Any, budget: int) -> Optional[dict[str, Any]]:
+    """Stage 1: main's classifier, unchanged, under an operator-application budget.
+
+    Converged extremal Ritz pair on the scaled elastic complement.
     H=P A P+U U.T has the elastic spectrum of A and six unit eigenvalues.
     U is n-by-six; no full complement or full dense stiffness is formed.
     The lift belongs solely to this numerical classification, not the solve.
+    Returns None when the budget is exhausted inside Lanczos.
     """
     n = K.shape[0]
     if n == 6:
@@ -312,7 +965,12 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
     def multiply(vector: np.ndarray) -> np.ndarray:
         nonlocal calls
         calls += 1
+        # A pending cancellation is observed before the budget hands over.
+        # The final residual application counts too: no budgeted verdict
+        # uses more than ``budget`` applications.
         cancellation_safe_point(token, "inertia_relief.mechanism_iteration")
+        if calls > budget:
+            raise _Stage1BudgetExhausted
         projected = vector - U @ (U.T @ vector)
         action = A @ projected
         return action - U @ (U.T @ action) + U @ (U.T @ vector)
@@ -325,6 +983,8 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
         values, vectors = eigsh(operator, k=1, which="SA", tol=1.e-15,
                                maxiter=2000, ncv=ncv,
                                v0=np.random.default_rng(80613).normal(size=n))
+    except _Stage1BudgetExhausted:
+        return None
     except ArpackNoConvergence:
         return {"status": "unresolved", "operator_applications": calls,
                 "max_iterations": 2000, "krylov_dimension": ncv,
@@ -332,7 +992,11 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
     except ArpackError as exc:
         return {"status": "unresolved", "operator_applications": calls, "error": str(exc)}
     value = float(values[0])
-    residual = float(np.linalg.norm(multiply(vectors[:, 0]) - value * vectors[:, 0]))
+    try:
+        applied = multiply(vectors[:, 0])
+    except _Stage1BudgetExhausted:
+        return None
+    residual = float(np.linalg.norm(applied - value * vectors[:, 0]))
     resolved = np.isfinite(value) and residual <= _EIGENPAIR_LIMIT and value-residual > _ELASTIC_MARGIN
     return {"status": "resolved" if resolved else "unresolved", "elastic_dimension": n-6,
             "minimum_eigenvalue": value, "eigenpair_residual": residual,
@@ -341,6 +1005,54 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
             "stiffness_scale": norm, "eigenvalue_gate": _ELASTIC_MARGIN,
             "residual_gate": _EIGENPAIR_LIMIT, "method": "scaled_projected_lanczos"}
 
+
+def _stage2(K: Any, R: np.ndarray, scale: np.ndarray, token: Any) -> dict[str, Any]:
+    """Everything after the handover of an admitted K: PARDISO usability, then the certificate."""
+    unusable = _pardiso_unusable()
+    if unusable is not None:
+        return {"status": "unresolved", "error": unusable}
+    return _certified_mechanism_check(K, R, scale, token)
+
+
+def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
+                     token: Any) -> dict[str, Any]:
+    """Main's classifier, with a budget and a certificate for admitted input only.
+
+    0. Admission first (``_stage2_admission``): anything other than a
+       canonical, finite, plain float64 CSR stiffness gets main's classifier
+       without a budget, on the caller's K itself, exactly as main runs it.
+       Admission writes nothing to K.
+    1. Stage 1 (main's classifier) on the read-only twin of an admitted K,
+       under the operator-application budget: a verdict within it is main's,
+       with no import, environment write or warning added.
+    2. After the handover (``_stage2``): PARDISO must count a reference
+       exactly; then the certificate. Only ``resolved`` and the D1/D2
+       refusals stand, and only from a run that raised nothing.
+    3. Every other outcome (PARDISO unavailable or unusable, an exception, a
+       count or allowance stage 2 could not settle) reruns stage 1 on the
+       twin without a budget: main's result.
+    ``decided_by`` names the deciding stage.
+    """
+    twin, reason = _stage2_admission(K)
+    if twin is None:
+        main = _lanczos_mechanism_check(K, R, scale, token, float("inf"))
+        return {**main, "decided_by": "stage1_lanczos", "stage2_inadmissible": reason}
+    budget = int(_STAGE1_APPLICATION_BUDGET)
+    first = _lanczos_mechanism_check(twin, R, scale, token, budget)
+    if first is not None:
+        return {**first, "decided_by": "stage1_lanczos"}
+    try:
+        second = _stage2(twin, R, scale, token)
+    except Exception as exc:
+        from .control import SolveCancelled
+        if isinstance(exc, SolveCancelled):
+            raise
+        second = {"status": "unresolved", "error": f"stage 2 raised {type(exc).__name__}: {exc}"}
+    if second["status"] == "resolved" or second.get("refusal") in _STAGE2_REFUSALS:
+        return {"decided_by": "stage2_certificate", **second, "stage1_application_budget": budget}
+    third = _lanczos_mechanism_check(twin, R, scale, token, float("inf"))
+    return {**third, "decided_by": "stage1_lanczos", "stage1_application_budget": budget,
+            "stage2_unavailable": second.get("error") or f"stage 2 status {second['status']}"}
 
 
 @dataclass
