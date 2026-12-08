@@ -23,7 +23,15 @@ import sys
 if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
+# Some test modules import an example script by its bare module name.  Appended,
+# so an example can never shadow an installed or repository module.
+sys.path.append(str(_REPOSITORY_ROOT / "examples"))
+
 from scripts import retirement_policy
+import _legacy_solver_name  # tests/ is on the path: it has no __init__
+
+# Recorded reference cases still import the solver by its former name.
+_legacy_solver_name.install()
 
 
 def pytest_configure(config):
