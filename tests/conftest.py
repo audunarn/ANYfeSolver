@@ -8,6 +8,7 @@ those tests behave identically from PyCharm, PowerShell and CI.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 from pathlib import Path
 
@@ -28,9 +29,14 @@ if str(_REPOSITORY_ROOT) not in sys.path:
 sys.path.append(str(_REPOSITORY_ROOT / "examples"))
 
 from scripts import retirement_policy
-import _legacy_solver_name  # tests/ is on the path: it has no __init__
 
-# Recorded reference cases still import the solver by its former name.
+# Recorded reference cases still import the solver by its former name.  Loaded
+# by file path so that every pytest import mode finds it.
+_alias_spec = importlib.util.spec_from_file_location(
+    "_legacy_solver_name", Path(__file__).with_name("_legacy_solver_name.py"))
+_legacy_solver_name = importlib.util.module_from_spec(_alias_spec)
+sys.modules[_alias_spec.name] = _legacy_solver_name
+_alias_spec.loader.exec_module(_legacy_solver_name)
 _legacy_solver_name.install()
 
 

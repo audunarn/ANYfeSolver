@@ -25,16 +25,12 @@ CURRENT_NAME = "anyfesolver"
 class FormerSolverNameFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
     """Resolve ``anysolver[.x]`` to the module object of ``anyfesolver[.x]``."""
 
-    def __init__(self):
-        self._original_specs = {}
-
     def find_spec(self, fullname, path=None, target=None):
         head, dot, tail = fullname.partition(".")
         if head != FORMER_NAME:
             return None
-        current = CURRENT_NAME + dot + tail
         try:
-            found = importlib.util.find_spec(current)
+            found = importlib.util.find_spec(CURRENT_NAME + dot + tail)
         except ModuleNotFoundError:
             return None
         if found is None:
@@ -45,18 +41,33 @@ class FormerSolverNameFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader)
             is_package=found.submodule_search_locations is not None,
         )
 
-    def create_module(self, spec):
-        module = importlib.import_module(CURRENT_NAME + spec.name[len(FORMER_NAME):])
-        self._original_specs[spec.name] = module.__spec__
-        return module
-
     def exec_module(self, module):
-        # The import system has just replaced ``__spec__`` with the alias spec;
-        # put the real one back so the current-name module is left unchanged.
-        module.__spec__ = self._original_specs.pop(module.__spec__.name)
+        # ``module`` is an empty placeholder.  Replacing its ``sys.modules``
+        # entry hands the importer the current module without ever writing to
+        # that module (returning it from ``create_module`` would overwrite its
+        # ``__spec__``).
+        name = module.__spec__.name
+        sys.modules[name] = importlib.import_module(
+            CURRENT_NAME + name[len(FORMER_NAME):])
+
+
+def _refuse_loaded_former_modules():
+    """Refuse to run if a real former distribution is already imported."""
+    foreign = sorted(
+        name for name, module in list(sys.modules.items())
+        if (name == FORMER_NAME or name.startswith(FORMER_NAME + "."))
+        and module is not sys.modules.get(CURRENT_NAME + name[len(FORMER_NAME):])
+    )
+    if foreign:
+        raise RuntimeError(
+            f"a separate {FORMER_NAME!r} package is already imported "
+            f"({', '.join(foreign[:3])}); the tests would not exercise "
+            f"{CURRENT_NAME!r}")
 
 
 def install():
     """Install the finder once, ahead of any installed former distribution."""
-    if not any(isinstance(item, FormerSolverNameFinder) for item in sys.meta_path):
+    _refuse_loaded_former_modules()
+    if not any(type(item).__name__ == FormerSolverNameFinder.__name__
+               for item in sys.meta_path):
         sys.meta_path.insert(0, FormerSolverNameFinder())
