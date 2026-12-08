@@ -98,7 +98,9 @@ python -m pip check
 ## Use the measured runtime
 
 After activating the Python 3.14 environment, set these values before running
-any example. The verified profile uses JIT off, one numerical thread and the OpenBLAS Sandybridge kernel.
+any example. The recorded measurements were made on Python 3.12 and
+have not been repeated on 3.14.
+The verified profile uses JIT off, one numerical thread and the OpenBLAS Sandybridge kernel.
 
 PowerShell:
 

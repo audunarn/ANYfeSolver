@@ -111,7 +111,8 @@ def main():
     (bundle / "README.md").write_text(f'''# Beam-shell development candidate
 
 Version: `{VERSION}`. Committed solver/example source: `{commit}`.
-Use a fresh Windows Python3.12 environment, then from this bundle root:
+Use a fresh Windows Python 3.14 environment (the recorded measurements were made on
+Python 3.12 and have not been repeated on 3.14), then from this bundle root:
 
 ```text
 {recipe}
