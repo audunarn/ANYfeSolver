@@ -48,6 +48,15 @@ def test_identities_and_dependency_bands(gate) -> None:
     assert bands["anyfesolver-results"] == frozenset({">=2.2", "<3"})
     assert results["dependencies"] == ["numpy>=2.0"]
     assert "ANYsolver-results" not in json.dumps(solver)
+    assert solver["requires-python"] == results["requires-python"] == gate.EXPECTED_REQUIRES_PYTHON
+
+
+@pytest.mark.parametrize("declared", [None, ">=3.11", ">=3.14,<4"])
+def test_other_requires_python_is_refused(gate, declared) -> None:
+    headers = {} if declared is None else {"Requires-Python": declared}
+    with pytest.raises(gate.GateError):
+        gate._check_requires_python(headers, "candidate")
+    gate._check_requires_python({"Requires-Python": ">=3.14"}, "candidate")
 
 
 def test_source_layout_has_no_old_import_trees() -> None:

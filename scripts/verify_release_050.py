@@ -53,6 +53,7 @@ EXPECTED_SOLVER_REQUIRES = {
     "anyfesolver-results": frozenset({">=2.2", "<3"}),
 }
 EXPECTED_RESULTS_REQUIRES = {"numpy": frozenset({">=2.0"})}
+EXPECTED_REQUIRES_PYTHON = ">=3.14"
 SOLVER_DOCS = {
     "docs/ARCHITECTURE.md",
     "docs/ARC_LENGTH.md",
@@ -214,6 +215,11 @@ def _metadata(members: dict[str, bytes], label: str) -> Any:
     return BytesParser().parsebytes(members[names[0]])
 
 
+def _check_requires_python(headers: Any, label: str) -> None:
+    if headers.get("Requires-Python") != EXPECTED_REQUIRES_PYTHON:
+        raise GateError(f"{label} Requires-Python is not {EXPECTED_REQUIRES_PYTHON}")
+
+
 def _check_metadata(headers: Any, name: str, version: str, expected: dict, label: str) -> dict:
     if _normalize(headers["Name"]) != _normalize(name) or headers["Version"] != version:
         raise GateError(f"{label} metadata identity mismatch")
@@ -225,6 +231,7 @@ def _check_metadata(headers: Any, name: str, version: str, expected: dict, label
         raise GateError(f"{label} metadata omits license files")
     if _requires(headers) != expected:
         raise GateError(f"{label} Requires-Dist differs from the declared bands")
+    _check_requires_python(headers, label)
     return {"name": headers["Name"], "version": headers["Version"],
             "requires_python": headers["Requires-Python"],
             "license_expression": headers["License-Expression"],
@@ -285,6 +292,7 @@ def _check_sdist(path: Path, name: str, version: str, package: str, source: dict
         raise GateError(f"{path.name} PKG-INFO identity mismatch")
     if _requires(headers) != expected:
         raise GateError(f"{path.name} PKG-INFO Requires-Dist differs from the declared bands")
+    _check_requires_python(headers, f"{path.name} PKG-INFO")
     return {"archive": {"name": path.name, **_record(path.read_bytes())}, "files": _inventory(rel)}
 
 
