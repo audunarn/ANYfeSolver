@@ -7,7 +7,7 @@ name = "ANYfeSolver-results"
 version = "2.2.0"
 description = "NumPy-only offline runtime for ANYfeSolver recovery capsules"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = "MPL-2.0"
 license-files = ["LICENSE", "COPYRIGHT", "THIRD_PARTY_NOTICES.md"]
 authors = [

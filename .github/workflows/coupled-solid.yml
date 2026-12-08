@@ -30,8 +30,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, python-version: "3.11"}
-          - {os: ubuntu-latest, python-version: "3.13"}
+          - {os: windows-latest, python-version: "3.14"}
+          - {os: ubuntu-latest, python-version: "3.14"}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

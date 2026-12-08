@@ -47,7 +47,8 @@ bands and optional extras follow 0.4.7.
   `ANYSOLVER_GUARD_SOURCE_SHA` macro. `ANYFESOLVER_BUILD_NATIVE_GUARD=0`
   disables the build; the previous `ANYSOLVER_BUILD_NATIVE_GUARD` is honoured
   only when the new variable is absent. Other hosts keep the pure-Python
-  package.
+  package. Since the package requires Python 3.14 the guard is dormant and
+  every supported host gets the pure-Python package.
 * Both distributions declare `MPL-2.0` and ship `LICENSE`, `COPYRIGHT` and
   `THIRD_PARTY_NOTICES.md`.
 
@@ -111,8 +112,8 @@ taken from another run is the validated stage artifact described below.
   `ANYfeSolver-results` goes before `ANYfeSolver`. After uploading, each index is
   checked up to five times, 30 seconds apart, then the run fails.
 * The pure-Python gate runs on the Linux staging runner. The optional Windows
-  CPython 3.11 native guard is built and tested separately in CI; the staging
-  gate neither builds nor compares native binaries.
+  CPython 3.11 native guard is dormant since the package requires Python 3.14:
+  it is not built or tested natively anywhere.
 
 ### Retention, absent stage and re-staging
 

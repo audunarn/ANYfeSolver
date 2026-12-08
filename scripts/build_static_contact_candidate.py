@@ -85,7 +85,7 @@ the checkout). Numerical runtime: see `requirements-tested.txt`.
 
 ## Install (fresh venv, cold resolver)
 
-Use Python 3.12, create `python -m venv .venv` outside the source checkout,
+Use Python 3.14, create `python -m venv .venv` outside the source checkout,
 then activate it (`.venv\\Scripts\\Activate.ps1` on Windows PowerShell or
 `source .venv/bin/activate` on Ubuntu). From the extracted bundle root:
 
@@ -97,8 +97,10 @@ python -m pip check
 
 ## Use the measured runtime
 
-After activating the Python 3.12 environment, set these values before running
-any example. The verified profile uses JIT off, one numerical thread and the OpenBLAS Sandybridge kernel.
+After activating the Python 3.14 environment, set these values before running
+any example. The recorded measurements were made on Python 3.12 and
+have not been repeated on 3.14.
+The verified profile uses JIT off, one numerical thread and the OpenBLAS Sandybridge kernel.
 
 PowerShell:
 

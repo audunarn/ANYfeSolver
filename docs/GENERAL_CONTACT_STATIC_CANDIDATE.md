@@ -89,7 +89,11 @@ Two supported routes:
 
 ## Use the measured runtime
 
-After activating the Python 3.12 environment, set these values before running
+The recorded measurements were made on Python 3.12. A bundle built before the
+Python 3.14 requirement keeps its own Python 3.12 profile; the current repository
+source requires Python 3.14, on which the measurements have not been repeated.
+
+After activating that environment, set these values before running
 any example. The verified profile uses JIT off, one numerical thread and the OpenBLAS Sandybridge kernel.
 
 PowerShell:

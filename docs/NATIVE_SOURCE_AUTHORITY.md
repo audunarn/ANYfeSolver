@@ -1,5 +1,10 @@
 # Optional native source-authority guard
 
+**Dormant since the package requires Python 3.14 (owner decision, 2026-12-08).** The extension below builds only on
+CPython 3.11, so no supported installation builds it and the complete Python guard always runs. The source and its
+tests are kept for a possible later port; the tests skip and no workflow runs them natively. The rest of this page
+describes the design as it was when it was built.
+
 CPython 3.11 on Windows x64 can build a private C++17 metadata comparator with
 the normal setuptools backend and an installed MSVC toolchain. No NumPy or
 SciPy code is included in this extension. Its version-specific wheel does not
