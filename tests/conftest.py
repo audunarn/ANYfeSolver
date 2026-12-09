@@ -38,6 +38,11 @@ _legacy_solver_name = importlib.util.module_from_spec(_alias_spec)
 sys.modules[_alias_spec.name] = _legacy_solver_name
 _alias_spec.loader.exec_module(_legacy_solver_name)
 _legacy_solver_name.install()
+# Child processes started by a test get the same alias through a start-up hook.
+_child_site = str(Path(__file__).with_name("_legacy_child_site"))
+os.environ["PYTHONPATH"] = os.pathsep.join(
+    [_child_site] + [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep)
+                     if p and p != _child_site])
 
 
 def pytest_configure(config):

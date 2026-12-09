@@ -20,6 +20,7 @@ from docs.reference_cases.ge_beam3_curved_p5_native_material_probe import canoni
 from docs.reference_cases.ge_beam3_curved_p5_native_modal_probe import solve as research_modes
 from docs.reference_cases.ge_beam3_curved_p5_native_committed_modal_probe import solve_elastic_modes as research_current_modes
 from docs.reference_cases import ge_beam3_curved_p5_package_extract as extraction
+from _historical_source_root import use as use_former_name_view
 from test_ge_beam3_curved_p5_algebra_probe import reference
 from test_ge_beam3_curved_p5_nonlinear_mixed_probe import law
 from test_ge_beam3_curved_p5_mass_probe import section_mass
@@ -46,7 +47,8 @@ def run(model, load, **kwargs):
     return result
 
 
-def test_exact_extraction_and_closed_package_dependency_graph():
+def test_exact_extraction_and_closed_package_dependency_graph(monkeypatch, tmp_path):
+    use_former_name_view(monkeypatch, extraction, tmp_path)
     files = extraction.extract()
     for path, expected in files.items():
         assert (extraction.ROOT/path).read_text(encoding='utf-8') == expected
@@ -64,8 +66,9 @@ def test_exact_extraction_and_closed_package_dependency_graph():
 
 
 @pytest.mark.parametrize('shallow', [True,False])
-def test_missing_source_base_is_accepted_only_at_bound_shallow_boundary(monkeypatch, shallow):
+def test_missing_source_base_is_accepted_only_at_bound_shallow_boundary(monkeypatch, tmp_path, shallow):
     from types import SimpleNamespace
+    use_former_name_view(monkeypatch, extraction, tmp_path)
     monkeypatch.setattr(extraction.subprocess,'run',lambda *args,**kwargs: SimpleNamespace(returncode=1))
     monkeypatch.setattr(extraction.subprocess,'check_output',lambda *args,**kwargs: b'true\n' if shallow else b'false\n')
     if shallow:

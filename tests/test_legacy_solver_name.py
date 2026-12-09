@@ -2,6 +2,7 @@
 
 import importlib
 from pathlib import Path
+import subprocess
 import sys
 import types
 
@@ -54,3 +55,11 @@ def test_examples_are_importable_but_searched_last():
     examples = str(Path(__file__).resolve().parents[1] / "examples")
     assert examples in sys.path
     assert sys.path.index(examples) > sys.path.index(str(Path(examples).parent))
+
+
+def test_child_process_resolves_the_former_name_to_the_same_modules():
+    code = ("import anysolver.fe_core as a, anyfesolver.fe_core as b; "
+            "import sys; sys.exit(0 if a is b else 3)")
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True,
+                          text=True, timeout=120, cwd=Path(__file__).resolve().parents[1])
+    assert done.returncode == 0, done.stderr
