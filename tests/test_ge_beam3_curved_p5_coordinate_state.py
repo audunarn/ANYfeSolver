@@ -19,6 +19,7 @@ from anyfesolver._ge_beam3_p5_coordinates.core import canonical, seal
 from anyfesolver._ge_beam3_p5_coordinates.positions import from_total, validate_total_pair, POLICY, rest_mass
 from anyfesolver._ge_beam3_p5_coordinates.committed_modal import prepare, solve_elastic_modes
 from anyfesolver._ge_beam3_p5_coordinates.reference_modal import solve as reference_modes
+from _historical_source_root import use as use_former_name_view
 from test_ge_beam3_curved_p5_algebra_probe import reference
 from test_ge_beam3_curved_p5_nonlinear_mixed_probe import law
 from test_ge_beam3_curved_p5_mass_probe import section_mass
@@ -314,9 +315,10 @@ def test_two_element_native_coordinates_and_global_trace_modes():
     assert canonical(result.element_states) == before
 
 
-def test_successor_source_map_binds_all_modules_and_preserves_v1():
+def test_successor_source_map_binds_all_modules_and_preserves_v1(monkeypatch, tmp_path):
     import ast
     from docs.reference_cases import ge_beam3_curved_p5_coordinate_source_map as mapping
+    use_former_name_view(monkeypatch, mapping, tmp_path)
     record = mapping.build()
     assert mapping.source(mapping.MANIFEST) == mapping.canonical(record)
     assert len(record['outputs']) == 24
@@ -330,12 +332,13 @@ def test_successor_source_map_binds_all_modules_and_preserves_v1():
     assert not hasattr(anyfesolver,'NativeP5BeamElement')
 
 
-def test_source_map_rejects_changed_preserved_mechanics(monkeypatch):
+def test_source_map_rejects_changed_preserved_mechanics(monkeypatch, tmp_path):
     from docs.reference_cases import ge_beam3_curved_p5_coordinate_source_map as mapping
+    use_former_name_view(monkeypatch, mapping, tmp_path)
     read = mapping.source
     def changed(path):
         raw = read(path)
-        return raw+b'\n' if path == 'src/anyfesolver/_ge_beam3_p5/compensated.py' else raw
+        return raw+b'\n' if path == 'src/anysolver/_ge_beam3_p5/compensated.py' else raw
     monkeypatch.setattr(mapping,'source',changed)
     with pytest.raises(ValueError, match='preserved package mechanics'): mapping.build()
 

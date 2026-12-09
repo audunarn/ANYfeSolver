@@ -6,9 +6,9 @@ digests are pinned by tests), so they still import ``anysolver``.  This finder
 makes those imports resolve to the *same module objects* as the current names:
 nothing is loaded twice, and ``isinstance`` and module state stay shared.
 
-It is installed by ``tests/conftest.py`` for the pytest process only.  Nothing
-is added to the shipped package, and subprocesses started by a test do not see
-it.
+It is installed by ``tests/conftest.py`` in the pytest process, and in Python
+children started by a test through ``tests/_legacy_child_site/sitecustomize.py``
+(put on ``PYTHONPATH`` by the conftest).  Nothing is added to the shipped package.
 """
 
 from __future__ import annotations

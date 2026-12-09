@@ -38,6 +38,26 @@ _legacy_solver_name = importlib.util.module_from_spec(_alias_spec)
 sys.modules[_alias_spec.name] = _legacy_solver_name
 _alias_spec.loader.exec_module(_legacy_solver_name)
 _legacy_solver_name.install()
+# Child processes started by a test get the same alias through a start-up hook.
+# The children also import the same solver checkout as this process.
+_child_site = str(Path(__file__).with_name("_legacy_child_site"))
+_solver_parent = str(Path(importlib.util.find_spec("anyfesolver").origin).resolve().parents[1])
+
+
+def _child_pythonpath(current):
+    # Empty entries stay: Python reads them as the child's working directory.
+    kept = [p for p in current.split(os.pathsep) if p not in (_child_site, _solver_parent)] if current else []
+    return os.pathsep.join([_child_site, _solver_parent] + kept)
+
+
+def pytest_unconfigure(config):
+    """Do not leave the child-process hook behind in a long-lived runner."""
+    if hasattr(config, "_saved_pythonpath"):
+        saved = config._saved_pythonpath
+        if saved is None:
+            os.environ.pop("PYTHONPATH", None)
+        else:
+            os.environ["PYTHONPATH"] = saved
 
 
 def pytest_configure(config):
@@ -52,6 +72,8 @@ def pytest_configure(config):
     directory collection stays with ``pytest_ignore_collect``; retired nodes
     inside active modules stay with the deselection hook below.
     """
+    config._saved_pythonpath = os.environ.get("PYTHONPATH")
+    os.environ["PYTHONPATH"] = _child_pythonpath(config._saved_pythonpath)
     config.addinivalue_line(
         "markers",
         "slow: single test far longer than any ordinary CI test; skipped unless "
