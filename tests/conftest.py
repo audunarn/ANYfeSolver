@@ -42,22 +42,28 @@ _legacy_solver_name.install()
 # The children also import the same solver checkout as this process.
 _child_site = str(Path(__file__).with_name("_legacy_child_site"))
 _solver_parent = str(Path(importlib.util.find_spec("anyfesolver").origin).resolve().parents[1])
-_saved_pythonpath = os.environ.get("PYTHONPATH")
-os.environ["PYTHONPATH"] = os.pathsep.join(
-    [_child_site, _solver_parent] + [
-        p for p in (_saved_pythonpath or "").split(os.pathsep)
-        if p and p not in (_child_site, _solver_parent)])
+
+
+def _child_pythonpath(current):
+    return os.pathsep.join(
+        [_child_site, _solver_parent] + [
+            p for p in (current or "").split(os.pathsep)
+            if p and p not in (_child_site, _solver_parent)])
 
 
 def pytest_unconfigure(config):
     """Do not leave the child-process hook behind in a long-lived runner."""
-    if _saved_pythonpath is None:
-        os.environ.pop("PYTHONPATH", None)
-    else:
-        os.environ["PYTHONPATH"] = _saved_pythonpath
+    if hasattr(config, "_saved_pythonpath"):
+        saved = config._saved_pythonpath
+        if saved is None:
+            os.environ.pop("PYTHONPATH", None)
+        else:
+            os.environ["PYTHONPATH"] = saved
 
 
 def pytest_configure(config):
+    config._saved_pythonpath = os.environ.get("PYTHONPATH")
+    os.environ["PYTHONPATH"] = _child_pythonpath(config._saved_pythonpath)
     """Refuse explicit retired selectors before any collection or import.
 
     pytest 9 does not consult ``pytest_ignore_collect`` for explicit initial

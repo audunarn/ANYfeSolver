@@ -15,15 +15,26 @@ _module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_module)
 _module.install()
 
-# Chain to the start-up hook this one shadows (a venv, a DLL-directory setup).
+# Chain to the start-up hook this one shadows (a venv, a DLL-directory setup):
+# the next ``sitecustomize`` on ``sys.path`` after this directory, imported
+# like any module so it may be a file, a package or inside a ZIP.
+import importlib.machinery as _machinery
 import sys as _sys
 
-_here = str(pathlib.Path(__file__).resolve().parent)
-for _entry in _sys.path:
-    if not _entry or str(pathlib.Path(_entry).resolve()) == _here:
-        continue
-    _other = pathlib.Path(_entry) / "sitecustomize.py"
-    if _other.is_file():
-        exec(compile(_other.read_text(encoding="utf-8"), str(_other), "exec"),
-             {"__name__": "sitecustomize", "__file__": str(_other)})
-        break
+_here = pathlib.Path(__file__).resolve().parent
+
+
+def _same(entry):
+    try:
+        return pathlib.Path(entry or ".").resolve() == _here
+    except OSError:
+        return False
+
+
+_index = next((i for i, entry in enumerate(_sys.path) if _same(entry)), None)
+if _index is not None:
+    _next = _machinery.PathFinder.find_spec("sitecustomize", _sys.path[_index + 1:])
+    if _next is not None:
+        _chained = importlib.util.module_from_spec(_next)
+        _sys.modules["sitecustomize"] = _chained
+        _next.loader.exec_module(_chained)
