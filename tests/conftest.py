@@ -62,8 +62,6 @@ def pytest_unconfigure(config):
 
 
 def pytest_configure(config):
-    config._saved_pythonpath = os.environ.get("PYTHONPATH")
-    os.environ["PYTHONPATH"] = _child_pythonpath(config._saved_pythonpath)
     """Refuse explicit retired selectors before any collection or import.
 
     pytest 9 does not consult ``pytest_ignore_collect`` for explicit initial
@@ -75,6 +73,8 @@ def pytest_configure(config):
     directory collection stays with ``pytest_ignore_collect``; retired nodes
     inside active modules stay with the deselection hook below.
     """
+    config._saved_pythonpath = os.environ.get("PYTHONPATH")
+    os.environ["PYTHONPATH"] = _child_pythonpath(config._saved_pythonpath)
     config.addinivalue_line(
         "markers",
         "slow: single test far longer than any ordinary CI test; skipped unless "
