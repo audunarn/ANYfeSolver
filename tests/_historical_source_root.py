@@ -30,7 +30,12 @@ def build(destination: Path) -> Path:
         target = destination / "src" / FORMER / package
         target.mkdir(parents=True)
         for item in (REPOSITORY / "src" / CURRENT / package).glob("*.py"):
-            text = item.read_text(encoding="utf-8").replace(CURRENT, FORMER)
+            text = item.read_text(encoding="utf-8")
+            if FORMER in text:
+                # The view reads CURRENT as FORMER; a stale former name in the
+                # shipped source would hash identically yet fail without the alias.
+                raise AssertionError(f"stale former solver name in {item}")
+            text = text.replace(CURRENT, FORMER)
             (target / item.name).write_bytes(text.encode("utf-8"))
     return destination
 

@@ -39,10 +39,22 @@ sys.modules[_alias_spec.name] = _legacy_solver_name
 _alias_spec.loader.exec_module(_legacy_solver_name)
 _legacy_solver_name.install()
 # Child processes started by a test get the same alias through a start-up hook.
+# The children also import the same solver checkout as this process.
 _child_site = str(Path(__file__).with_name("_legacy_child_site"))
+_solver_parent = str(Path(importlib.util.find_spec("anyfesolver").origin).resolve().parents[1])
+_saved_pythonpath = os.environ.get("PYTHONPATH")
 os.environ["PYTHONPATH"] = os.pathsep.join(
-    [_child_site] + [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep)
-                     if p and p != _child_site])
+    [_child_site, _solver_parent] + [
+        p for p in (_saved_pythonpath or "").split(os.pathsep)
+        if p and p not in (_child_site, _solver_parent)])
+
+
+def pytest_unconfigure(config):
+    """Do not leave the child-process hook behind in a long-lived runner."""
+    if _saved_pythonpath is None:
+        os.environ.pop("PYTHONPATH", None)
+    else:
+        os.environ["PYTHONPATH"] = _saved_pythonpath
 
 
 def pytest_configure(config):
