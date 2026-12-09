@@ -54,7 +54,6 @@ def pytest_unconfigure(config):
     """Do not leave the child-process hook behind in a long-lived runner."""
     if hasattr(config, "_saved_pythonpath"):
         saved = config._saved_pythonpath
-        os.environ.pop("ANYFESOLVER_TEST_SOLVER_PARENT", None)
         if saved is None:
             os.environ.pop("PYTHONPATH", None)
         else:
@@ -75,7 +74,6 @@ def pytest_configure(config):
     """
     config._saved_pythonpath = os.environ.get("PYTHONPATH")
     os.environ["PYTHONPATH"] = _child_pythonpath(config._saved_pythonpath)
-    os.environ["ANYFESOLVER_TEST_SOLVER_PARENT"] = _solver_parent
     config.addinivalue_line(
         "markers",
         "slow: single test far longer than any ordinary CI test; skipped unless "

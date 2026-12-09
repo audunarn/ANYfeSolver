@@ -4,6 +4,10 @@
 process, so every Python child a test starts runs this module first and gets
 the same test-only alias as the pytest process (see ``_legacy_solver_name``).
 It is never on the path of a shipped package or of a user's interpreter.
+
+Contract (owner decision, 2026-12-09): a start-up hook chained from here (a
+user's own ``sitecustomize``) must not import the solver or re-point its
+import path; a hook that does so is outside what these tests cover.
 """
 
 import importlib.util
@@ -38,11 +42,3 @@ if _index is not None:
         _chained = importlib.util.module_from_spec(_next)
         _sys.modules["sitecustomize"] = _chained
         _next.loader.exec_module(_chained)
-
-# A chained hook may put another solver checkout first; this test run's own
-# checkout (named by the conftest) must stay ahead of it.
-_own = __import__("os").environ.get("ANYFESOLVER_TEST_SOLVER_PARENT")
-if _own:
-    if _own in _sys.path:
-        _sys.path.remove(_own)
-    _sys.path.insert(0, _own)
