@@ -2786,7 +2786,11 @@ def solve_transient_newmark(
     progress_callback: Optional[ProgressCallback] = None,
     session: Optional["AnalysisSession"] = None,
 ) -> TransientResult:
-    """Solve Newmark dynamics under one qualified-family operation lease."""
+    """Solve linear transient dynamics with the Newmark method.
+
+    The whole call runs under one qualified-family lease: it raises if a
+    qualified element or its formulation changes while the analysis runs.
+    """
 
     raw_authority_guard = _require_qualified_reference_transient_authority
     raw_authority_guard(model)

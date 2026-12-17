@@ -24,7 +24,7 @@ line measures; a B3 reference cell must be straight with its middle node at the
 midpoint. Its deformed curve retains the actual quadratic displacement interpolation.
 
 ```python
-from anysolver import RigidCappedCylinder
+from anyfesolver import RigidCappedCylinder
 
 tool = RigidCappedCylinder(
     'finite tool', point=(0., 0., 0.), normal=(1., 0., 0.),

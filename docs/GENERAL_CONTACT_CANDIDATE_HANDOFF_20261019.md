@@ -416,7 +416,7 @@ limitation (full-CI job `118539271071` failing the exact
 `maximum_reaction <= 0` refusal) is retained as historical evidence.
 
 Subsequent main ownership/push/CI update: see
-[MAIN_HOUSECLEANING_20261019.md](MAIN_HOUSECLEANING_20261019.md). The user later
+[MAIN_HOUSECLEANING_20261019.md](history/maintenance/MAIN_HOUSECLEANING_20261019.md). The user later
 assigned responsibility for every main edit and explicitly authorized push and
 fixable CI repairs without new development. The earlier no-push and dirty-main
 statements below describe the candidate handoff before that reconciliation.

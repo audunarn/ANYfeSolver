@@ -179,12 +179,12 @@ Author owns connected checks/repair/handoff; root owns contracts/Git/disposition
 
 ## Evidence and programme
 
-[Author pause](docs/d1_review_support/contact_native_multi_shell_c8_20261007/author_paused_handoff_v1.md)
+[Author pause](../../d1_review_support/contact_native_multi_shell_c8_20261007/author_paused_handoff_v1.md)
 contains exact rows, files and next commands; its JSON binds26 outcomes.
-[Supporting review](docs/d1_review_support/contact_native_multi_shell_c8_20261007/supporting_paused_handoff_v2.md),
-[paused outcome](docs/d1_review_support/contact_native_multi_shell_c8_20261007/paused_development_v5.md),
-[plan](GENERAL_CONTACT_PLAN.md),[goal](GENERAL_CONTACT_GOAL.md),
-[ledger](docs/GENERAL_CONTACT_CAPABILITIES.md). Prior note and old purse balances
+[Supporting review](../../d1_review_support/contact_native_multi_shell_c8_20261007/supporting_paused_handoff_v2.md),
+[paused outcome](../../d1_review_support/contact_native_multi_shell_c8_20261007/paused_development_v5.md),
+[plan](../../../GENERAL_CONTACT_PLAN.md),[goal](../../../GENERAL_CONTACT_GOAL.md),
+[ledger](../../GENERAL_CONTACT_CAPABILITIES.md). Prior note and old purse balances
 are preserved in restart_history_before_20261007_implementation_pause.md.
 Temporal/spatial/section qualification, independent C7/C8 acceptance, curved
 native geometry/friction/patch-union, broader shell/search/mixed contributors,
@@ -224,7 +224,7 @@ Lead owns contracts, central records, evidence reconciliation and Git.
 
 - Native multi-S3:51 current installed tests, full210 derivative/work, actual
   both-body CLI, exact full/split/tamper; unchanged owner source. Original V3
-  inaccessible-site gate stays unmet. See [current outcome](docs/d1_review_support/contact_native_multi_shell_c8_20261007/CURRENT_MAIN_OUTCOME_20261008.md).
+  inaccessible-site gate stays unmet. See [current outcome](../../d1_review_support/contact_native_multi_shell_c8_20261007/CURRENT_MAIN_OUTCOME_20261008.md).
 - Automatic guided Q4/S3 lifecycle: physical skins/offsets, actual free target
   uz, press/open/recontact, both-body reactions, explicit parity and split
   restart. Opt-in `control_projection_dev` certifies the complete seed path.
@@ -232,7 +232,7 @@ Lead owns contracts, central records, evidence reconciliation and Git.
   V2 serialization/context modules changed; mechanics/path/CLI bytes unchanged.
   Final wheel SHA fec0e27010587cc96af5ab5d4182cb82ecd0a116e53e4239d5e2acde5340fcd1.
   Lead rehashed627 source/site payloads and327 private imports, zero discrepancies.
-  See [outcome](docs/d1_review_support/contact_automatic_constraint_predictor_20261008/OUTCOME.md).
+  See [outcome](../../d1_review_support/contact_automatic_constraint_predictor_20261008/OUTCOME.md).
 
 These new results are development checks, not engineering acceptance or release.
 Named D1-interior and bounded D2 partial-shell historical acceptance is preserved.
@@ -268,15 +268,15 @@ No product change/build; same V2 wheel. One failed diagnostic-regex attempt
 retained and repaired. Raw `C:/ANYworkspaceWork/contact_automatic_sliding_20261008`,
 `SUMMARY.json` and `LEAD_INSPECTION.json`.80.10712270000658/240s used;
 159.89287729999342 remains, final reserve released. No job/lock remains.
-[Outcome](docs/d1_review_support/contact_automatic_sliding_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_automatic_sliding_20261008/OUTCOME.md).
 
 Checkpoint completed source/evidence, then sustain the owner for automatic
 S3-S3 static pairing and role reversal, using existing supported kernels.
 Inspect precise profile eligibility, both-body work and physical orientation
 before extending admission. New prospective scope; no old balance pooling,
 qualification/refinement replay or tolerance tuning.
-[Plan](GENERAL_CONTACT_PLAN.md), [goal](GENERAL_CONTACT_GOAL.md),
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md).
+[Plan](../../../GENERAL_CONTACT_PLAN.md), [goal](../../../GENERAL_CONTACT_GOAL.md),
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md).
 
 Entire previous restart note retained byte-for-byte in
 [history](GENERAL_CONTACT_RESTART_HISTORY_20261008.md). Historical authorities,
@@ -294,7 +294,7 @@ LEAD_INSPECTION.json;64.44131170000765/360s, no active job. One setup job with
 two failed cases is preserved; its repaired job passed. Earlier role-label
 metadata is hash-bound by an erratum, not overwritten or mechanically rerun.
 Legacy reference provenance recovered after execution is labelled accordingly.
-[Outcome](docs/d1_review_support/contact_automatic_s3_pair_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_automatic_s3_pair_20261008/OUTCOME.md).
 
 Completed S3 checkpointbe60e6ee. Physical-side orientation development now closed:
 explicit shell_pair_orientation physical_sides_dev fixes reference-only charts,
@@ -310,7 +310,7 @@ Lead rehashed627 payloads/4083 imports, exact102.68246909997833s, zero errors.
 Raw C:/ANYworkspaceWork/contact_s3_physical_orientation_20261008/V2-CLOSURE.json,
 V2-IMPACT.json and LEAD_INSPECTION.json;16 jobs, no active job. Five product files:
 core.py,s3_patch_static.py,static_path.py,transient.py,nonlinear_static.py.
-[Outcome](docs/d1_review_support/contact_s3_physical_orientation_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_s3_physical_orientation_20261008/OUTCOME.md).
 
 Next address remaining shell-pair breadth via existing owners; use explicit
 physical roles/phase reference selection and share repeated runner/oracle helpers
@@ -361,8 +361,8 @@ actual free target-center motion,independent extrema/support/gap/work/tangent,
 explicit parity,strict15mm opening and fresh separation restart. Final installed
 CLI and public rigid/arc/transient selector refusal pass. Arc now rejects existing
 nondefault static-path predictor/orientation too,before manager/BC mutation.
-[Outcome](docs/d1_review_support/contact_q4_pair_jet2_20261008/OUTCOME.md),
-[supporting review](docs/d1_review_support/contact_q4_pair_jet2_20261008/SUPPORTING_REVIEW_20261008.md).
+[Outcome](../../d1_review_support/contact_q4_pair_jet2_20261008/OUTCOME.md),
+[supporting review](../../d1_review_support/contact_q4_pair_jet2_20261008/SUPPORTING_REVIEW_20261008.md).
 
 Q4_PAIR_JET2_DEV480:242.6060650999716/480s used,
 237.3939349000284s remaining,final reserve released;17closed jobs,no active job.
@@ -403,9 +403,9 @@ Q4 local checkpoint23678cebfba2164fc1e1d5d2dc154aca7a7fe53d is clean before this
 ownership note. Author owns connected subsystem/tests/examples; central records
 remain lead-owned. No prior balance is pooled.
 
-[Plan](GENERAL_CONTACT_PLAN.md),[goal](GENERAL_CONTACT_GOAL.md),
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
-[capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md).
+[Plan](../../../GENERAL_CONTACT_PLAN.md),[goal](../../../GENERAL_CONTACT_GOAL.md),
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
+[capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md).
 Early source/fixture decision adopted: exact S3/Q4 predictor eligibility and
 predictor-opt-in-only endpoint-map roundoff propagation; legacy-none unchanged.
 Author also owns transient.py admission-only early non-none-predictor refusal
@@ -439,7 +439,7 @@ actual1.102um target motion,independent original-bilinear gap/work/tangent,
 explicit/per-phase parity and fresh separation restart. Existing21-coordinate
 geometry/law unchanged.3product changes: exact predictor eligibility,opt-in actual
 map-error propagation and early public transient static-only-selector refusal.
-Legacy-none inputs/defaults are preserved. [Outcome](docs/d1_review_support/contact_automatic_s3_q4_20261008/OUTCOME.md).
+Legacy-none inputs/defaults are preserved. [Outcome](../../d1_review_support/contact_automatic_s3_q4_20261008/OUTCOME.md).
 Eight focused cases plus installedCLI,9PASSjobs,no failed jobs. Lead rehashed
 628payloads/2366private imports,zero discrepancies; supporting review found no
 concrete defect under bounded elastic frictionless fixed-map assumptions.
@@ -472,9 +472,9 @@ current local checkpoint; no next numerical job started. Same author owns connec
 subsystem/tests/examples/raw; central records lead-only. Independent supporting
 review is required for consequential equations,not supplied solely by author.
 
-[Plan](GENERAL_CONTACT_PLAN.md),[goal](GENERAL_CONTACT_GOAL.md),
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
-[capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md).
+[Plan](../../../GENERAL_CONTACT_PLAN.md),[goal](../../../GENERAL_CONTACT_GOAL.md),
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
+[capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md).
 
 Dispatch checkpoint92d1178bec826b19bd4cff818f7792908db58b94 is clean before
 this note. Same author now RUNNING the connected Q4/Q4 swept-enclosure outcome
@@ -515,7 +515,7 @@ errors,point/enclosed endpoints,rounded children and every pair use the sufficie
 bound; no old128eps gap acceptance fallback on this new profile. Legacy routes/
 defaults and pressure/work/tangent laws stay unchanged. Coordinate-axis
 conservatism can refuse safe geometry; this is a bounded implementation component.
-[Outcome](docs/d1_review_support/contact_q4_q4_swept_enclosure_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_q4_q4_swept_enclosure_20261008/OUTCOME.md).
 Eleven passing checks plus installedCLI;13jobs,one preserved proof-only NONPASS
 (unjustified vertical-only tightness ignored all-coordinate tilt). Independent
 Fraction controls,exact-binary interior crossing with safe endpoints,reference
@@ -553,9 +553,9 @@ outcome; do not start an indefinite tuning/refinement campaign.
 Dispatch only after current local checkpoint; no next numerical job started.
 Central records lead-only; author owns bounded connected source/tests/raw.
 
-[Plan](GENERAL_CONTACT_PLAN.md),[goal](GENERAL_CONTACT_GOAL.md),
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
-[capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md).
+[Plan](../../../GENERAL_CONTACT_PLAN.md),[goal](../../../GENERAL_CONTACT_GOAL.md),
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
+[capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md).
 
 Local directed-sweep checkpointfebeba0e7754e527633970025c12f5d5635937b2 is
 clean before this dispatch note. Same author RUNNING measured-cost outcome:
@@ -596,7 +596,7 @@ Primary innerABBA process42.46032820s to19.01144270s (2.2334x),
 route38.64427415s to16.88753230s (2.2883x),two runs/group on this fixture.
 Actual chronologicalOO NN O; baseline1 retained outside primary. Descriptive
 measurement,not general/no-contact performance claim. Optimization stopped.
-[Outcome](docs/d1_review_support/contact_q4_pair_measured_cost_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_q4_pair_measured_cost_20261008/OUTCOME.md).
 Lead rehashed629payloads/5281private imports,zero errors. Supporting same-family
 review found no further concrete defect; engineering acceptance/release=false.
 21jobs,16passing test invocations,three preserved NONPASS jobs (two failed
@@ -636,9 +636,9 @@ verification/handoff. Author owns new fixture/oracle/tests/guide/raw and bounded
 existing contributor repair if an actual defect is demonstrated; central
 records lead-only. Existing law,guards and public contracts remain fixed.
 
-[Plan](GENERAL_CONTACT_PLAN.md),[goal](GENERAL_CONTACT_GOAL.md),
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
-[capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md).
+[Plan](../../../GENERAL_CONTACT_PLAN.md),[goal](../../../GENERAL_CONTACT_GOAL.md),
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
+[capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md).
 
 
 ## Preserved before monolithic closure,8 October2026
@@ -675,7 +675,7 @@ defects also remain. Nonlinear/linear difference1.830e-6 is not claimed1e-6
 code parity. No product source changed; current629payload d23e40b64e078f65940b9a0efd8260a98be72153f26a8ef248a0f5efc0e43c2b wheel reused.
 Lead rehashed629payloads/2919private imports,zero errors; supporting same-family
 review found no consequential defect. Engineering acceptance/release=false.
-[Outcome](docs/d1_review_support/contact_q4_pair_bending_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_q4_pair_bending_20261008/OUTCOME.md).
 Q4_PAIR_BENDING_DEV420:127.60764899998321/420s used,
 292.3923510000168remaining,60reserve protected/unused,no active job.
 Ten jobs,six passing tests+CLI,three retained NONPASS;max21.619471799989697s,
@@ -720,9 +720,9 @@ directed endpoint-child path. Alternate constantc control is1000versus2000
 regularization at unchanged hard-contact equilibrium. Source implementation and
 supporting review are running; no next other scope or numerical replay.
 
-[Plan](GENERAL_CONTACT_PLAN.md),[goal](GENERAL_CONTACT_GOAL.md),
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
-[capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md).
+[Plan](../../../GENERAL_CONTACT_PLAN.md),[goal](../../../GENERAL_CONTACT_GOAL.md),
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
+[capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md).
 
 
 ## Preserved before cyclic closure,8 October2026
@@ -754,7 +754,7 @@ exactly in saved results. Refusal/precancel/rejected-iteration checks are
 declared elastic/no accepted increment; hidden material rollback is unqualified.
 Two failed safety test setups remain. Legacy checks and installed CLI pass.
 Engineering acceptance/release=false. Same-family supporting review only.
-[Outcome](docs/d1_review_support/contact_q4_pair_monolithic_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_q4_pair_monolithic_20261008/OUTCOME.md).
 Fresh wheel92f5da4ab8c3ff5da72b380d2a5fd95b63ec74eba400f11b888a5fab88261eec.
 Lead rehashed629payloads/3286private imports,
 zero errors. Q4_PAIR_MONOLITHIC_DEV600:148.24805949999427/600s,
@@ -790,9 +790,9 @@ and raw-normal/chart alignment. General cell refinement is deferred; no
 production geometry oracle or new numerical execution at this checkpoint.
 Separate prospective scope precedes checks; old balances remain held.
 Spatial/pressure stability,finite rotations/geometry,nonlinear state and broader
-C0-C9 still required. [Plan](GENERAL_CONTACT_PLAN.md),[goal](GENERAL_CONTACT_GOAL.md),
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
-[capabilities](docs/GENERAL_CONTACT_CAPABILITIES.md).
+C0-C9 still required. [Plan](../../../GENERAL_CONTACT_PLAN.md),[goal](../../../GENERAL_CONTACT_GOAL.md),
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
+[capabilities](../../GENERAL_CONTACT_CAPABILITIES.md).
 
 
 ## Preserved before Q4 orientation closure,8 October2026
@@ -824,7 +824,7 @@ rollback remain. Eight tests+CLI,nine PASS jobs,zero failures/skips.
 Product unchanged; same629-payload wheel92f5da4a... reused, no build.
 Lead rehashed629payloads/2661private imports,zero errors. Supporting same-family
 review only; engineering acceptance/release=false.
-[Outcome](docs/d1_review_support/contact_q4_pair_monolithic_cycle_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_q4_pair_monolithic_cycle_20261008/OUTCOME.md).
 Raw C:/ANYworkspaceWork/contact_q4_pair_monolithic_cycle_20261008.
 Q4_PAIR_MONOLITHIC_CYCLE_DEV360:90.65610759999254/360s used,
 269.34389240000746remaining including60protected/unused,no active job.
@@ -857,9 +857,9 @@ structural response. All four body sign combinations and open-state restart
 are intended; fresh private build after source-ready. No new geometry/solver
 or old fixture edits. Lead owns central records/Git/acceptance.
 No refinement/optimization campaign or old authority pooling.
-[Plan](GENERAL_CONTACT_PLAN.md),[goal](GENERAL_CONTACT_GOAL.md),
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
-[capabilities](docs/GENERAL_CONTACT_CAPABILITIES.md).
+[Plan](../../../GENERAL_CONTACT_PLAN.md),[goal](../../../GENERAL_CONTACT_GOAL.md),
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
+[capabilities](../../GENERAL_CONTACT_CAPABILITIES.md).
 
 
 ## Finite-rotation shell development decisions, 8 October 2026
@@ -892,7 +892,7 @@ Q4_PHYSICAL_ORIENTATION_DEV480:257.7632303000137/480s used,
 222.23676969998633remaining including60protected,no active job.
 Max25.02633190000779s,peak205.03515625MiB.
 Raw C:/ANYworkspaceWork/contact_q4_physical_orientation_20261008.
-[Outcome](docs/d1_review_support/contact_q4_physical_orientation_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_q4_physical_orientation_20261008/OUTCOME.md).
 
 Previous checkpointad26491c is strict-opening Q4 force cycle;3962d528 is
 monolithic bending. Their evidence/authorities/failures stay unchanged.
@@ -909,9 +909,9 @@ SO3 map. Reuse existing contributor/geometry/enforcement/restart machinery.
 Freeze the new coherent ownership and prospective bounded check scope before
 execution. Scientific tolerances,pressure-space/spatial qualification,hidden
 nonlinear rollback and all remaining C0-C9 work remain required.
-[Plan](GENERAL_CONTACT_PLAN.md),[goal](GENERAL_CONTACT_GOAL.md),
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
-[capabilities](docs/GENERAL_CONTACT_CAPABILITIES.md).
+[Plan](../../../GENERAL_CONTACT_PLAN.md),[goal](../../../GENERAL_CONTACT_GOAL.md),
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
+[capabilities](../../GENERAL_CONTACT_CAPABILITIES.md).
 
 ## Active ownership after checkpoint
 
@@ -1041,8 +1041,8 @@ Peak260.390625MiB. One original V1 auxiliary pathJSON missing, stdout/JUnit/hash
 retained; no rerun/reconstruction. Setup failure launched no numerical child,
 precise process accounting unavailable.
 Raw C:/ANYworkspaceWork/contact_finite_rotation_shell_work_20261008.
-[Outcome](docs/d1_review_support/contact_finite_rotation_shell_work_20261008/OUTCOME.md)
-and [impact](docs/d1_review_support/contact_finite_rotation_shell_work_20261008/IMPACT.md).
+[Outcome](../../d1_review_support/contact_finite_rotation_shell_work_20261008/OUTCOME.md)
+and [impact](../../d1_review_support/contact_finite_rotation_shell_work_20261008/IMPACT.md).
 Lead audit passed:633payloads/5313imports rehashed, zero errors; one disclosed
 auxiliary-result retention gap. Product owner handed off; no active job.
 Local checkpoint5cf50bdaecd0bb7cd1198111769f6829d1c78243 is clean and
@@ -1089,9 +1089,9 @@ FreshV3chain required, no restart migration or fourthtolerance trial.
 Pressure-space/spatial and broader finite-rotation/warped/S3 qualification,
 hidden material rollback, applications and all required programme rows remain.
 Historical D1-interior/D2partial acceptance remains exact-source-scoped.
-[Plan](GENERAL_CONTACT_PLAN.md), [goal](GENERAL_CONTACT_GOAL.md),
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
-[capabilities](docs/GENERAL_CONTACT_CAPABILITIES.md).
+[Plan](../../../GENERAL_CONTACT_PLAN.md), [goal](../../../GENERAL_CONTACT_GOAL.md),
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md),
+[capabilities](../../GENERAL_CONTACT_CAPABILITIES.md).
 [History](GENERAL_CONTACT_RESTART_HISTORY_20261008.md) preserves decisions/failures,
 old authorities and ownership. Other old balances remain separate and unchanged.
 
@@ -1137,7 +1137,7 @@ TILTED_RELATIVE_SLIDING_DEV600:513.890820599976used/600,
 Lead audit633payloads/7435privateimports/78oracleinputs,zeroerrors.
 Raw C:/ANYworkspaceWork/contact_tilted_relative_sliding_20261008:
 CLOSURE.json,LEAD_INSPECTION.json,ORACLE_INPUT_INSPECTION.json,SUPPORTING_REVIEW.md.
-[Outcome](docs/d1_review_support/contact_tilted_relative_sliding_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_tilted_relative_sliding_20261008/OUTCOME.md).
 
 ## Next authorised connected action
 
@@ -1211,7 +1211,7 @@ impactcheck; no old checkpoint migration/reseal under newpackage.
 Raw C:/ANYworkspaceWork/contact_paired_pressure_response_20261008:
 CLOSURE.json,LEAD_INSPECTION.json,SUPPORTING_REVIEW.md,
 SOURCE_READY.md,LEAD_ADOPTION.md and immutable attempt/source/runtime snapshots.
-[Outcome](docs/d1_review_support/contact_paired_pressure_response_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_paired_pressure_response_20261008/OUTCOME.md).
 
 ## Next authorised coherent outcome
 
@@ -1278,7 +1278,7 @@ incl60protectedunused; sixpassingtests/jobs, peak211.58984375MiB, noactivejob.
 Raw C:/ANYworkspaceWork/contact_two_body_mortar_reference_20261008:
 CLOSURE.json,LEAD_INSPECTION.json,SUPPORTING_REVIEW.md,LEAD_ADOPTION.md,
 immutableattempts and sourcedeltas. No further pressure diagnostics launched.
-[Outcome](docs/d1_review_support/contact_two_body_mortar_reference_20261008/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_two_body_mortar_reference_20261008/OUTCOME.md).
 
 ## Next authorised coherent outcome
 
@@ -1335,7 +1335,7 @@ Tangent1.38404e-9; equilibrium1.23539e-12 and wrench8.47034e-18, gates unchanged
 No varying-normal/oblique/bending/partial-coverage, generic material rollback,
 normal spatial or engineering acceptance. V1 exact seam-tie refusal remains.
 Five guarded failures retained; later harness repairs do not change mechanics.
-[Outcome](docs/d1_review_support/contact_s3_friction_physical_path_20261009/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_s3_friction_physical_path_20261009/OUTCOME.md).
 
 S3_FRICTION_PHYSICAL_PATH_DEV480 closed with no active numerical job:
 262.32480699999724s exact child wall + conservative preharness0.4898563s =
@@ -2315,7 +2315,7 @@ Do not rerun tests or resume implementation during planning.
 # General contact — restart
 
 **ACTIVE after user resumption, 9 October 2026. Full C0–C9 incomplete.**
-Read the updated [plan](GENERAL_CONTACT_PLAN.md) and [goal](GENERAL_CONTACT_GOAL.md).
+Read the updated [plan](../../../GENERAL_CONTACT_PLAN.md) and [goal](../../../GENERAL_CONTACT_GOAL.md).
 No owned numerical job is active at resumption; a new bounded repair scope follows.
 
 ## Checkout and authority
@@ -2325,7 +2325,7 @@ branch `codex/contact-main-reconcile-20261001`; parent `b0e97d84cd31345a00b0340e
 identity: raw `POST_GIT_INSPECTION.json`;
 common baseline `cff55d95e905ab689efdacdf08742a60614728c1`.
 Use `git -c core.longpaths=true`. Never original/us3/main/siblings/other chats.
-[Standing prospective approval](GENERAL_CONTACT_EXECUTION_AUTHORITY.md) applies;
+[Standing prospective approval](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md) applies;
 no pooling/replay of closed authorities. No push/merge/publication/release/default
 changes. Mistral/local cached unavailable; reuse sustained fallback ownership.
 
@@ -2355,7 +2355,7 @@ and appended their original bytes to the existing histories.
 
 Raw directory: `C:/ANYworkspaceWork/contact_s3_partial_coverage_friction_20261009`.
 Read `OUTCOME.md`, `IMPACT.md`, `CURRENT_CHECKPOINT.md`, `CLOSURE.json`, `PAUSE.json`
-and `ledger.json`; [repository guide](docs/d1_review_support/contact_s3_partial_coverage_friction_20261009/README.md).
+and `ledger.json`; [repository guide](../../d1_review_support/contact_s3_partial_coverage_friction_20261009/README.md).
 Author handoff and lead metadata reconciliation are complete: zero errors across
 11,543 imports, 337 copied inputs and 292 external bindings. Lead disposition is
 `LEAD_FINAL_DISPOSITION.json`; original closure remains immutable. Capability
@@ -2399,8 +2399,8 @@ No development, numerical checks, worker launch or Git commit ran during plannin
 # General contact — restart
 
 **ACTIVE, 9 October 2026. Full C0–C9 incomplete. Current D1 delivery in progress.**
-Read the [plan](GENERAL_CONTACT_PLAN.md), [goal](GENERAL_CONTACT_GOAL.md) and
-[delivery guide](docs/GENERAL_CONTACT_DELIVERY.md). This checkpoint records a
+Read the [plan](../../../GENERAL_CONTACT_PLAN.md), [goal](../../../GENERAL_CONTACT_GOAL.md) and
+[delivery guide](../../GENERAL_CONTACT_DELIVERY.md). This checkpoint records a
 completed bounded public workflow, not full programme or engineering acceptance.
 
 ## Checkout and authority
@@ -2410,7 +2410,7 @@ Only `C:/ANYworkspaceWork/ANYsolver-contact-main-reconcile-20261001`, branch
 common baseline `cff55d95e905ab689efdacdf08742a60614728c1`.
 The fresh raw `POST_GIT_INSPECTION.json` records the next local checkpoint identity.
 Use `git -c core.longpaths=true`. Never original/us3/main/siblings/other chats.
-[Standing prospective approval](GENERAL_CONTACT_EXECUTION_AUTHORITY.md) applies;
+[Standing prospective approval](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md) applies;
 closed budgets are not pooled/replayed. No push/merge/publication/release/default
 changes. Mistral/local remain cached unavailable; use sustained fallback ownership.
 
@@ -2481,8 +2481,8 @@ registered sixteen-Q4/thirty-two-S3 fixture. No acceptance transfer is assumed.
 # General contact — restart
 
 **ACTIVE, 9 October 2026. Full C0–C9 incomplete. No owned numerical job active.**
-Read the [plan](GENERAL_CONTACT_PLAN.md), [goal](GENERAL_CONTACT_GOAL.md) and
-[delivery guide](docs/GENERAL_CONTACT_DELIVERY.md). Current installed shell and
+Read the [plan](../../../GENERAL_CONTACT_PLAN.md), [goal](../../../GENERAL_CONTACT_GOAL.md) and
+[delivery guide](../../GENERAL_CONTACT_DELIVERY.md). Current installed shell and
 rim-friction workflows are tested; scientific acceptance/release remain separate.
 
 ## Checkout and authority
@@ -2492,14 +2492,14 @@ Only `C:/ANYworkspaceWork/ANYsolver-contact-main-reconcile-20261001`, branch
 common baseline `cff55d95e905ab689efdacdf08742a60614728c1`.
 Current raw `contact_d1_current_delivery_20261009/POST_GIT_INSPECTION.json`
 records the next local checkpoint identity. Use `git -c core.longpaths=true`.
-Never original/us3/main/siblings/other chats. [Standing prospective approval](GENERAL_CONTACT_EXECUTION_AUTHORITY.md)
+Never original/us3/main/siblings/other chats. [Standing prospective approval](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md)
 applies; closed budgets are not pooled/replayed. No push/merge/publication/release
 or historical default changes. Mistral/local remain cached unavailable; use
 sustained fallback ownership. Implementation/review workers are finished.
 
 ## Current D1 installed delivery
 
-[Guide](docs/GENERAL_CONTACT_D1_CURRENT_HANDOFF.md): sixteen Q4 source/thirty-two
+[Guide](../../GENERAL_CONTACT_D1_CURRENT_HANDOFF.md): sixteen Q4 source/thirty-two
 S3 target faces, elastic/vonKarman, physical skins, fineQ1 primal mortar,
 monolithic normal enforcement,0.018N physical bump and0.04m target slide.
 Force/displacement controls, press/slide/open/recontact and two increments/phase.
@@ -2575,8 +2575,8 @@ only. Preserve all failed evidence/consumed authorities and independent reviews.
 # General contact — restart
 
 **ACTIVE, 9 October 2026. Full C0–C9 incomplete. No owned numerical job active.**
-Read the [plan](GENERAL_CONTACT_PLAN.md), [goal](GENERAL_CONTACT_GOAL.md) and
-[delivery guide](docs/GENERAL_CONTACT_DELIVERY.md). Current installed shell and
+Read the [plan](../../../GENERAL_CONTACT_PLAN.md), [goal](../../../GENERAL_CONTACT_GOAL.md) and
+[delivery guide](../../GENERAL_CONTACT_DELIVERY.md). Current installed shell and
 rim-friction workflows are tested; scientific acceptance/release remain separate.
 
 ## Checkout and authority
@@ -2587,14 +2587,14 @@ common baseline `cff55d95e905ab689efdacdf08742a60614728c1`.
 Current raw `contact_d1_current_delivery_20261009/POST_GIT_INSPECTION.json`
 records that completed handoff. Current acceptance raw POST_GIT_INSPECTION.json
 records this subsequent checkpoint identity. Use `git -c core.longpaths=true`.
-Never original/us3/main/siblings/other chats. [Standing prospective approval](GENERAL_CONTACT_EXECUTION_AUTHORITY.md)
+Never original/us3/main/siblings/other chats. [Standing prospective approval](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md)
 applies; closed budgets are not pooled/replayed. No push/merge/publication/release
 or historical default changes. Mistral/local remain cached unavailable; use
 sustained fallback ownership. Implementation/review workers are finished.
 
 ## Current D1 installed delivery
 
-[Guide](docs/GENERAL_CONTACT_D1_CURRENT_HANDOFF.md): sixteen Q4 source/thirty-two
+[Guide](../../GENERAL_CONTACT_D1_CURRENT_HANDOFF.md): sixteen Q4 source/thirty-two
 S3 target faces, elastic/vonKarman, physical skins, fineQ1 primal mortar,
 monolithic normal enforcement,0.018N physical bump and0.04m target slide.
 Force/displacement controls, press/slide/open/recontact and two increments/phase.
@@ -2694,8 +2694,8 @@ only. Preserve all failed evidence/consumed authorities and independent reviews.
 # General contact — restart
 
 **ACTIVE, 9 October2026. Full C0–C9 incomplete.** No numerical job live when this
-checkpoint was written. Read [plan](GENERAL_CONTACT_PLAN.md), [goal](GENERAL_CONTACT_GOAL.md)
-and [installed D1 handoff](docs/GENERAL_CONTACT_D1_CURRENT_HANDOFF.md).
+checkpoint was written. Read [plan](../../../GENERAL_CONTACT_PLAN.md), [goal](../../../GENERAL_CONTACT_GOAL.md)
+and [installed D1 handoff](../../GENERAL_CONTACT_D1_CURRENT_HANDOFF.md).
 
 ## Ownership and authority
 
@@ -2776,8 +2776,8 @@ invalidUTF8: append bytes only. Keep all failures, source identities and scopes.
 # General contact — restart
 
 **ACTIVE, 9 October 2026. Full C0–C9 incomplete; no numerical job live.**
-Read [plan](GENERAL_CONTACT_PLAN.md), [goal](GENERAL_CONTACT_GOAL.md),
-[current installed handoff](docs/GENERAL_CONTACT_D1_CURRENT_HANDOFF.md).
+Read [plan](../../../GENERAL_CONTACT_PLAN.md), [goal](../../../GENERAL_CONTACT_GOAL.md),
+[current installed handoff](../../GENERAL_CONTACT_D1_CURRENT_HANDOFF.md).
 
 ## Ownership / authority
 

@@ -5,9 +5,9 @@ The Q4 panel definition now has an explicit opt-in:
 ~~~python
 definition = dataclasses.replace(
     definition,
-    point_trace_policy=anysolver.stiffened_shell.B2_FIXED_END_LOADED_POINT_TRACE_V1_DEV,
+    point_trace_policy=anyfesolver.stiffened_shell.B2_FIXED_END_LOADED_POINT_TRACE_V1_DEV,
 )
-analysis = anysolver.stiffened_shell.create_analysis(definition=definition)
+analysis = anyfesolver.stiffened_shell.create_analysis(definition=definition)
 ~~~
 
 The default remains the existing homogeneous station trace. The new policy

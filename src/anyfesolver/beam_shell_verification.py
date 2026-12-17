@@ -451,6 +451,8 @@ IMPLEMENTED_PHASES: Mapping[str, Tuple[str, ...]] = {
 
 @dataclass(frozen=True)
 class VerificationCase:
+    """A registered beam/shell verification case and the tier it belongs to."""
+
     case_id: str
     tier: int
     category: str
@@ -471,6 +473,8 @@ class VerificationCase:
 
 @dataclass
 class VerificationCaseResult:
+    """Outcome of one beam/shell verification case, with its reference and evidence."""
+
     case_id: str
     status: str
     title: str
@@ -531,6 +535,7 @@ class VerificationCaseResult:
 
 
 def verification_manifest_cases() -> List[VerificationCase]:
+    """Return every registered beam/shell verification case."""
     return [VerificationCase(*row) for row in CASE_ROWS]
 
 
@@ -4721,6 +4726,7 @@ def write_beam_shell_verification_report(
     selected_ids: Optional[Iterable[str]] = None,
     external_reference_report: Optional[Path | str] = None,
 ) -> Dict[str, Any]:
+    """Run the beam/shell verification cases and write the JSON report, optionally with Markdown."""
     report = run_beam_shell_verification(
         selected_ids=selected_ids,
         external_reference_report=external_reference_report,

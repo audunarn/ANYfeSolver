@@ -1,7 +1,7 @@
 # Authentic current native vibration development workflow
 
 This fixed-case CLI uses the existing single-element public
-`anysolver.ge_beam3_native_dynamics` transaction API. It does not use or relax
+`anyfesolver.ge_beam3_native_dynamics` transaction API. It does not use or relax
 the connected facade, which cannot represent the historical curved/eccentric
 section. No full C7, impact, general spatial/section or released dynamics claim
 is made. All previous failures remain unchanged.

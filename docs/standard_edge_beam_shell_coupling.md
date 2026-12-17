@@ -5,7 +5,7 @@ boundary in ANYsolver: the adopted kinematic contract, the input admission
 rules, the array aliasing and model-update semantics, and the force/moment
 diagnostics conventions. The regression coverage lives in
 `tests/test_standard_edge_beam_shell_transfer.py` and the COUP verification
-cases in `src/anysolver/beam_shell_verification.py`.
+cases in `src/anyfesolver/beam_shell_verification.py`.
 
 ## Routes
 

@@ -62,6 +62,13 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class ContactSurface:
+    """A named set of shell or beam elements that can touch something.
+
+    ``side`` selects the physical shell skin (``midsurface``, ``top`` or ``bottom``).
+    Give ``beam_radius`` in metres for round-beam contact; ``beam_end_caps`` is then
+    ``none`` or ``hemisphere``.
+    """
+
     name: str
     element_ids: tuple[int, ...]
     side: str = "midsurface"
@@ -92,6 +99,13 @@ class ContactSurface:
 
 @dataclass(frozen=True)
 class RigidContactBody:
+    """A rigid plane, sphere or cylinder.
+
+    ``normal`` is the plane normal or the cylinder axis; spheres take a ``radius``
+    only. ``path_translation`` is an optional prescribed translation. Lengths are in
+    metres.
+    """
+
     name: str
     kind: str
     point: tuple[float, float, float]
@@ -150,6 +164,12 @@ class RigidContactBody:
 
 @dataclass(frozen=True)
 class ContactInteraction:
+    """One contact pair: a surface, its target and the normal law.
+
+    ``target`` names a rigid body or another surface. ``normal_law`` is ``penalty``,
+    ``augmented`` or ``projected_penalty``; ``gap_tolerance`` is in metres.
+    """
+
     name: str
     surface: str
     target: str
@@ -179,6 +199,11 @@ class ContactInteraction:
 
 @dataclass(frozen=True)
 class ContactDefinition:
+    """The complete contact request: surfaces, rigid bodies and interactions.
+
+    Names must be unique, and a surface cannot share its name with a rigid body.
+    """
+
     surfaces: tuple[ContactSurface, ...]
     rigid_bodies: tuple[RigidContactBody, ...]
     interactions: tuple[ContactInteraction, ...]
@@ -595,6 +620,8 @@ class ContactSolverSettings:
 
 @dataclass(frozen=True)
 class ContactValidationReport:
+    """Outcome of ``validate_general_contact``: status, issues and the matched profile."""
+
     status: str
     issues: tuple[str, ...]
     profile: str = "PLANAR_Q4_RIGID_PLANE_PENALTY_MORTAR_V1"
@@ -606,6 +633,8 @@ class ContactValidationReport:
 
 @dataclass(frozen=True)
 class ContactResults:
+    """Contact forces, moments, energy and minimum gap of one converged state."""
+
     profile: str
     minimum_gap: float
     penalty_energy: float

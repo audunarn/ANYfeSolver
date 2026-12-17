@@ -41,7 +41,7 @@ cumulative times overlap) attributes the time to per-element qualified Q4 guards
 (50,960 calls), `_model_state` (about 0.35 s per call, 16 calls), constraint
 audits (about 0.19 s per call) and ANYfem structural freezing (about 0.13 s per
 call). The cheaper-observation prototype was 10% slower and was rejected
-([static batch evidence](../static_batch_performance.md)). Changing the
+([static batch evidence](../history/performance/static_batch_performance.md)). Changing the
 ownership contract targets the dominant cost. A pattern-response route can at
 most remove the solve and load-evaluation share of the prepared direct route.
 

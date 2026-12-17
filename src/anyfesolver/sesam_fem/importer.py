@@ -22,6 +22,8 @@ from anyfileio.sesam import (
 
 @dataclass(frozen=True)
 class SesamFemImportResult:
+    """Imported SESAM document, the solver model built from it, and the import diagnostics."""
+
     document: SesamFemDocument
     model: object | None
     diagnostics: tuple[FemDiagnostic, ...]

@@ -65,7 +65,7 @@ rejects displacement, arc, adaptive, staged, external-load, line and footprint
 contexts. It does not transport supported charts, establish their full physical
 work conjugacy, or qualify F06. The measured force/moment balance and equilibrium
 checks are not independent virtual-work or energy proofs. See the
-[corrected development report](agent_plans/development/r8-ge-selective-rebase-20261009/REPORT-v2.md).
+corrected development report (archived, not in this checkout).
 
 ## Original-coordinate shell supports
 
@@ -74,7 +74,7 @@ shell nodes:
 
 ```python
 from dataclasses import replace
-from anysolver import stiffened_shell
+from anyfesolver import stiffened_shell
 
 definition = replace(
     definition,
@@ -108,4 +108,4 @@ or staged loads remain refused. Existing ANYfem formats refuse to persist this
 new law; their default policy remains compatible. Installed Q4/S3 solves,
 rebasing, restore, continued stepping, local reaction work, actual-update
 tangents, cancellation and stale-state checks passed. Full F06 and programme
-qualification remain open. See the [development disposition](agent_plans/development/r8-ge-coordinate-support-20261009/root-disposition.md).
+qualification remain open. See the development disposition (archived, not in this checkout).

@@ -1,7 +1,7 @@
 # Submodel transfer contract
 
 Status: contract proposed in C0 (2026-10-09) and implemented in slice S1 on branch
-`claude/submodel-s1` (`src/anysolver/submodel_transfer.py`, `tests/test_submodel_transfer.py`).
+`claude/submodel-s1` (`src/anyfesolver/submodel_transfer.py`, `tests/test_submodel_transfer.py`).
 This document states the current rules; section 11 records how they changed.
 Plan and evidence: `C:/Github/ANYfem/docs/handoff/submodelling-20261009/` (PLAN.md, s0/, c0/, s1s3/).
 

@@ -1,6 +1,6 @@
 # Exact equilibrium hydrodynamic coordinates
 
-`anysolver.marine_hydro_coordinates` is a public development API
+`anyfesolver.marine_hydro_coordinates` is a public development API
 (`marine_hydro_coordinates_v1`). It supplies kinematics, work-conjugate pullbacks
 and exact derivatives needed by six-DOF fluid integration. It does not admit
 a BEM source, a physical motion envelope, a hydrostatic force-basis interpretation

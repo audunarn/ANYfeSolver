@@ -2,7 +2,7 @@
 
 The bounded static workflow accepts independent load histories without assuming
 proportional variation over time. It preserves existing linear-static mechanics;
-it does not integrate dynamic response. See [the API and examples](static_batches.md).
+it does not integrate dynamic response. See [the API and examples](../../static_batches.md).
 
 ## Baselines and implementation
 

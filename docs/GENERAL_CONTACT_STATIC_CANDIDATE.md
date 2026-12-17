@@ -189,8 +189,8 @@ qualification; only the listed workflows have the stated evidence.
 - Agreement claims are for the declared finite-penalty law and chosen
   geometry, not continuum or mesh/model error estimates.
 - The earlier s2 Windows and Ubuntu Python 3.12 cold installs of the same six wheels passed on 2026-10-20: exact package origins, 20 selected assertions per host, normal/friction/archive commands, transferred active/open restart and all 29 cross-host comparison entries. See the handoff for dimensional bounds and measured differences. Full qualification and unrelated full-CI failures remain open.
-- For the current s5 candidate, consult the slice-5 [delivery receipt](C:/ANYworkspaceWork/contact-incremental-delivery-20261020/slice5/DELIVERY.json) for the installed local check, paired-host CI outcome and exact artifact identity once published; until then the s5 changes are implemented with local checks only.
-- The slice-4 bundle and its [delivery receipt](C:/ANYworkspaceWork/contact-incremental-delivery-20261020/slice4/DELIVERY.json) remain historical evidence. Earlier measurements do not automatically bind new wheel bytes.
+- For the current s5 candidate, consult the slice-5 delivery receipt (archived, not in this checkout) for the installed local check, paired-host CI outcome and exact artifact identity once published; until then the s5 changes are implemented with local checks only.
+- The slice-4 bundle and its delivery receipt (archived, not in this checkout) remain historical evidence. Earlier measurements do not automatically bind new wheel bytes.
 - The 2026-10-19 measurements remain same-host Windows historical evidence.
 - Capability/released/admitted flags are unchanged; nothing on this page
   admits the candidate into qualified production scope.

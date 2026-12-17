@@ -5,13 +5,13 @@ handoffs; it does not promote development results into engineering acceptance.
 
 | Delivery | Current status | Entry and evidence |
 |---|---|---|
-| Planar elastic small-rotation Q4/S3 interior static | Historical independent acceptance. Current registered force/displacement8-stage and2+6 restart workflow tested; current scientific acceptance remains open. | [Current usage](GENERAL_CONTACT_D1_CURRENT_HANDOFF.md); [historical acceptance](GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md); [current evidence](../../contact_d1_current_delivery_20261009/OUTCOME.md). |
-| S3 partial-rim Coulomb friction | Fresh installed seven-stage execution and actual restarted stage 7 completed; focused physical/history/safety checks passed. | [Public example](../examples/general_contact_s3_rim_replay.py); [fresh result](../../contact_s3_rim_full_workflow_20261009/OUTCOME.md); [lead audit](../../contact_s3_rim_full_workflow_20261009/LEAD_AUDIT.json). |
-| Finite-Q4 tilted relative-motion static | Fresh16 poses, independent saved skin/gap assessment and20 public checks pass; real open→recontact and zero-increment terminal restore distinguished. Development only. | [Guide](GENERAL_CONTACT_TILTED_RELATIVE_HANDOFF.md); [outcome](../../contact_tilted_relative_public_delivery_20261009/OUTCOME.md). |
-| Finite Q4-source / S3-V2D-target static | Exact elastic frictionless2+2 fixture, installed16-stage path, independent saved checks, advancing open restart and cancellation tested. Development only; formulation-owned state stays distinct. | [Guide](GENERAL_CONTACT_FINITE_Q4_V2D.md); [evidence](../../contact_finite_q4_v2d_delivery_20261009/FINAL_HANDOFF.md). |
-| Finite S3-V2D / S3-V2D static | Exact elastic frictionless2+2-triangle fixture;30 installed successes across staged checks, fresh path, actual restart and state safety. Development only. | [Guide](GENERAL_CONTACT_FINITE_V2D_PAIR.md); [evidence](../../contact_finite_v2d_pair_delivery_20261009/FINAL_HANDOFF.md). |
-| Automatic declared-domain finite shell static | Exact2+2-V2D fixture; persisted roles, lifecycle, advancing restart and saved physical checks tested. Evidence comprises19 source successes by impact,7 installed workflow checks and a separate installed inverse matrix. | [Guide](GENERAL_CONTACT_FINITE_AUTOMATIC_SHELL.md); [evidence](../../contact_finite_automatic_shell_delivery_20261009/FINAL_HANDOFF.md). |
-| Finite S3-V2D / fixed planar rigid patch static | Exact2-source/2-tool-triangle penalty fixture; matching654-payload package, fresh4/saved mechanics, active2/open3 advancement, separate terminal restore and state/legacy checks pass. Development only. | [Guide](GENERAL_CONTACT_FINITE_V2D_RIGID_PATCH.md); [evidence](../../contact_finite_v2d_rigid_patch_delivery_20261009/FINAL_HANDOFF.md). |
+| Planar elastic small-rotation Q4/S3 interior static | Historical independent acceptance. Current registered force/displacement8-stage and2+6 restart workflow tested; current scientific acceptance remains open. | [Current usage](GENERAL_CONTACT_D1_CURRENT_HANDOFF.md); [historical acceptance](GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md); current evidence (archived, not in this checkout). |
+| S3 partial-rim Coulomb friction | Fresh installed seven-stage execution and actual restarted stage 7 completed; focused physical/history/safety checks passed. | [Public example](../examples/general_contact_s3_rim_replay.py); fresh result (archived, not in this checkout); lead audit (archived, not in this checkout). |
+| Finite-Q4 tilted relative-motion static | Fresh16 poses, independent saved skin/gap assessment and20 public checks pass; real open→recontact and zero-increment terminal restore distinguished. Development only. | [Guide](GENERAL_CONTACT_TILTED_RELATIVE_HANDOFF.md); outcome (archived, not in this checkout). |
+| Finite Q4-source / S3-V2D-target static | Exact elastic frictionless2+2 fixture, installed16-stage path, independent saved checks, advancing open restart and cancellation tested. Development only; formulation-owned state stays distinct. | [Guide](GENERAL_CONTACT_FINITE_Q4_V2D.md); evidence (archived, not in this checkout). |
+| Finite S3-V2D / S3-V2D static | Exact elastic frictionless2+2-triangle fixture;30 installed successes across staged checks, fresh path, actual restart and state safety. Development only. | [Guide](GENERAL_CONTACT_FINITE_V2D_PAIR.md); evidence (archived, not in this checkout). |
+| Automatic declared-domain finite shell static | Exact2+2-V2D fixture; persisted roles, lifecycle, advancing restart and saved physical checks tested. Evidence comprises19 source successes by impact,7 installed workflow checks and a separate installed inverse matrix. | [Guide](GENERAL_CONTACT_FINITE_AUTOMATIC_SHELL.md); evidence (archived, not in this checkout). |
+| Finite S3-V2D / fixed planar rigid patch static | Exact2-source/2-tool-triangle penalty fixture; matching654-payload package, fresh4/saved mechanics, active2/open3 advancement, separate terminal restore and state/legacy checks pass. Development only. | [Guide](GENERAL_CONTACT_FINITE_V2D_RIGID_PATCH.md); evidence (archived, not in this checkout). |
 | Broader shell/beam/native/impact/application combinations | See each exact implemented/tested/accepted row. | [Capability ledger](GENERAL_CONTACT_CAPABILITIES.md); [full programme](GENERAL_CONTACT_FULL_PROGRAMME_20260929.md). |
 
 The full-programme independent status review informs the current plan; it does not
@@ -19,7 +19,7 @@ accept these development rows. Current artifact acceptance, broad pressure-space
 stability, required response/refinement evidence and release remain separate.
 The finite V2D/fixed finite planar rigid delivery remains bounded by its guide;
 it does not close finite-response or pressure-stability qualification. See the
-[review adjudication](../../contact_astra_opus_status_review_20261009/ASTRA_ADJUDICATION.md).
+review adjudication (archived, not in this checkout).
 
 ## Partial-rim example contract
 
@@ -49,16 +49,16 @@ These are different complete invocations, not a controlled speed comparison.
 
 Verified development wheel SHA256:
 `6f4f4023f0193b8c1c52fc788258091c5e6664107460b26079b97cc75680df66`.
-[Wheel](../../contact_s3_rim_recontact_delivery_20261009/candidate-final/wheel/anysolver-0.4.7-py3-none-any.whl)
-and [private install manifest](../../contact_s3_rim_recontact_delivery_20261009/current-install.json)
+Wheel (archived, not in this checkout)
+and private install manifest (archived, not in this checkout)
 bind all 648 Python payloads. Use this exact private artifact and the source-bound
 public example. Its CLI arguments are `--through-step 7 --output <new-output.json>`;
 no `--restart` was supplied for the fresh result.
 
-The [exact consumed invocation and environment](../../contact_s3_rim_full_workflow_20261009/attempt-01-fresh-cli/input.json),
-[seven-stage output](../../contact_s3_rim_full_workflow_20261009/outputs/fresh-cli.json),
-[saved-state verification](../../contact_s3_rim_full_workflow_20261009/outputs/verify-saved.json)
-and [runtime/import record](../../contact_s3_rim_full_workflow_20261009/attempt-01-fresh-cli/runtime.json)
+The exact consumed invocation and environment (archived, not in this checkout),
+seven-stage output (archived, not in this checkout),
+saved-state verification (archived, not in this checkout)
+and runtime/import record (archived, not in this checkout)
 are preserved. JIT was disabled, Numba used one thread and observed BLAS pools used
 one thread, with a serial 953 MiB process-tree limit. Closed guards are evidence,
 not reusable execution authority. A future run uses a new output and prospective

@@ -98,7 +98,7 @@ def test_oblique_fixture_mass_and_both_mode_work_match_independent_formulas():
 
 
 @pytest.fixture(scope='module',params=('coarse','half'))
-def impact(request):
+def impact(request,tmp_path_factory):
     dt=3.e-5 if request.param=='coarse' else 1.5e-5
     model,result,modes=example['solve'](dt=dt)
     q,v,a=(example['modal'](values,modes) for values in
@@ -114,7 +114,7 @@ def impact(request):
         endpoint_requests=result.event_endpoint_evaluations,
         stage_evaluations=result.plane_event_stage_evaluations,
         minimum_physical_path_gap_m=float(np.min(result.swept_minimum_gaps)))
-    folder=Path(os.environ.get('RUNNER_TEMP',str(Path(__file__).parent)))
+    folder=Path(os.environ.get('RUNNER_TEMP') or tmp_path_factory.mktemp('oblique_impact'))
     (folder/('oblique_impact_'+request.param+'.json')).write_text(json.dumps(record,indent=2),encoding='utf-8')
     return model,result,modes
 

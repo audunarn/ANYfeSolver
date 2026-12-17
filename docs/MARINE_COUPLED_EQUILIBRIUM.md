@@ -1,6 +1,6 @@
 # Coupled marine equilibrium (development)
 
-`anysolver.marine_coupled_equilibrium` exposes `evaluate_marine_static` and
+`anyfesolver.marine_coupled_equilibrium` exposes `evaluate_marine_static` and
 `solve_coupled_marine_equilibrium` under
 `marine_coupled_equilibrium_development_v1`. It consumes the same immutable
 `MarineMechanicalModel` used by the common transient solver. Static rates and

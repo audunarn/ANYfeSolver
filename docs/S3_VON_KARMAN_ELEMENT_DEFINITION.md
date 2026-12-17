@@ -1,7 +1,7 @@
 # S3 V2D element under the von Karman law (S3_V2D_VK_R1)
 
 Status: description of the code as merged at `a0781c0bc` plus this branch. Derived from the code
-(`src/anysolver/e4_pl_s3_v2d_element.py`) and checked against an independent derivation
+(`src/anyfesolver/e4_pl_s3_v2d_element.py`) and checked against an independent derivation
 (`tests/s3_vk_element_oracle.py`, validated in `tests/test_s3_vk_element_oracle.py`). Not reviewed by another
 model family. SI units (m, N, rad, Pa); `E`, `nu` isotropic elastic constants, `t` thickness.
 

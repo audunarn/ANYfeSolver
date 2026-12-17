@@ -18,6 +18,9 @@ Use evidence in this order:
 7. Executed external-solver reports with solver identity, parsed observables,
    and tolerance-controlled comparisons.
 
+Tests that are known to fail, and the gate that only lets the list shrink, are
+in [known failures](KNOWN_FAILURES.md).
+
 Generated CalculiX-style input decks without matching executed results are
 reproducible handoff artifacts, not numerical validation.
 
@@ -68,6 +71,19 @@ the run, checked when loaded, and otherwise reported unavailable. The optional
 memory ceiling requires `psutil` and samples the owned child process tree;
 stricter task-specific time/memory/thread limits always take precedence. Ordinary
 CI mode and its default timeout, inventory and matrix are unchanged.
+
+### Documentation
+
+```powershell
+python tools/generate_light_names.py
+python tools/generate_api_reference.py
+python -m pytest tests/test_documentation.py tests/test_light_import.py -q
+```
+
+Run these after a change to a public name, a module name or a guide. The first
+two commands rewrite `src/anyfesolver/_light_names.py` and `docs/API.md`. The
+tests check that both are current, that links resolve, that every guide can be
+reached from `docs/README.md`, and that the examples in the README run.
 
 ### Coherent integration and promotion
 
@@ -130,6 +146,10 @@ executed case passes only when the process succeeds, recognized results are
 parsed, and every declared comparison meets tolerance.
 
 ## Release-scope artifacts
+
+The published packages contain only the guides listed in `MANIFEST.in`. Before
+publishing, point the two repository links in the install section of `README.md`
+at the release tag, so that package readers get the guides of their own version.
 
 ```powershell
 python scripts/run_beam_shell_verification.py `

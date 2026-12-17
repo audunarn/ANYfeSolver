@@ -14,12 +14,12 @@ limit point, branch uniqueness, mesh-independent continuation or capacity.
 Other materials, external load contexts, moments and chart rebasing on this
 history are not admitted. Existing force/displacement defaults are unchanged.
 
-Construct the owner through `anysolver.stiffened_shell.create_analysis` as usual
+Construct the owner through `anyfesolver.stiffened_shell.create_analysis` as usual
 and first obtain or restore an accepted force or displacement endpoint. The
 following fragment uses that owner and a caller-supplied physical load direction:
 
 ```python
-from anysolver import stiffened_shell as ss
+from anyfesolver import stiffened_shell as ss
 
 order = analysis.preflight()["arc_metric_node_order"]
 # Supply positive reference weights in exactly this (domain, model-node-ID) order.

@@ -30,6 +30,8 @@ from .static_path import ContactPathProgram, _program_from_dead_nodal_load_case
 
 
 class ContactRequestIdentityError(ValueError):
+    """A contact request cannot be identified or does not match; ``code`` gives the reason."""
+
     def __init__(self, code: str, message: str):
         self.code = code
         super().__init__(message)

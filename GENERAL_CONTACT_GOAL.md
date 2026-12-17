@@ -196,7 +196,7 @@ lead `CLOSURE.json`: DEV900 CLOSED716.8158948s, peak451.598MiB;
 
 ## Immediate outcomes and route to acceptance
 
-The new [Mistral joint-certificate delivery](docs/GENERAL_CONTACT_JOINT_DUAL_DELIVERY_20261010.md)
+The new [Mistral joint-certificate delivery](docs/history/general_contact/GENERAL_CONTACT_JOINT_DUAL_DELIVERY_20261010.md)
 passes50 affected installed checks. It certifies the exact formerly refusing
 7/30 pair and permits a32-fold larger step in the ordinary saved search without
 changing50um/depth7/node1024 or accepting the known unsafe full proposal.
@@ -351,7 +351,7 @@ That reporting repair is now complete: actual physical-rim refusal is captured,
 above replaces further replay; old failed outputs and closed budgets stay intact.
 
 The exact648 bounded-interior acceptance review completed; its
-[adjudication](../contact_d1_prospective_acceptance_20261010/ASTRA_ACCEPTANCE_ADJUDICATION.md)
+adjudication (archived, not in this checkout)
 confirms the pre-existing domain excludes the exhibited cut-front, while broader
 C1/D2 remains mathematically blocked. Current acceptance is pending source-bound
 criteria/dependency disposition, pressure-core review, transaction mapping and
@@ -378,7 +378,7 @@ credible response/refinement/state/resource evidence, independent assessment,
 installed solver/application workflows and clear user handoffs for the full ledger.
 No full-programme date or completion percentage is currently supportable.
 The [restart](GENERAL_CONTACT_RESTART.md) holds live state/next actions;
-[goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md) preserves prior text.
+[goal history](docs/history/general_contact/GENERAL_CONTACT_GOAL_HISTORY_20261009.md) preserves prior text.
 
 Spatial evidence: ../contact_d1_current_acceptance_20261009/response-assessment/spatial-v3/.
 DEV600 CLOSED236.2939124s, peak406.957MiB;363.7060876unused CLOSED. Package unchanged.

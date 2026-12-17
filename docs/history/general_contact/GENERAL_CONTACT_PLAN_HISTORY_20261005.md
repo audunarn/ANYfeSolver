@@ -1,12 +1,12 @@
 # General contact — current delivery plan
 
-**Current result, 5 October 2026.** Actual curved native physical-fibre pair press/open/recontact and plastic split restart now pass. Source press30.493s; installed opening70.959s (zero contact, +0.900mm gap), recontact64.464s (-13.54um). Independent current-origin returns pass at every stage; byte-exact full-chain replay and each beam's support/load/contact wrench balance pass (errors<=5.89e-9 against1e-6). Fixed-mesh normal sensitivity is also closed. Native engineering acceptance and spatial/section breadth remain open. Next extend through an explicit multi-element body profile to permit real native spatial refinement, preserving existing guards, identities and complete retained work. [Lifecycle evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/curved_pair_lifecycle.json) / [restart](GENERAL_CONTACT_RESTART.md). This supersedes older next-action text; full C0-C9 remains required.
+**Current result, 5 October 2026.** Actual curved native physical-fibre pair press/open/recontact and plastic split restart now pass. Source press30.493s; installed opening70.959s (zero contact, +0.900mm gap), recontact64.464s (-13.54um). Independent current-origin returns pass at every stage; byte-exact full-chain replay and each beam's support/load/contact wrench balance pass (errors<=5.89e-9 against1e-6). Fixed-mesh normal sensitivity is also closed. Native engineering acceptance and spatial/section breadth remain open. Next extend through an explicit multi-element body profile to permit real native spatial refinement, preserving existing guards, identities and complete retained work. [Lifecycle evidence](../../d1_review_support/contact_native_fibre_s3_20261005/curved_pair_lifecycle.json) / [restart](../../../GENERAL_CONTACT_RESTART.md). This supersedes older next-action text; full C0-C9 remains required.
 
-**Current result, 5 October 2026.** Curved native physical-fibre pair normal-enforcement comparison now passes: explicit model-bound disposable virgin trial, installed k8000 solve74.680s/200192000B, all four4k/8k response changes<=0.106% against2%, penetration19.43->13.60um. Independent plastic-history, gap/wrench and exact restart pass;4installed state/admission controls pass,528package files match. Preserve the earlier cold8k timeout; no general2x speedup or native engineering-acceptance claim. Next close actual curved-pair opening/recontact and split-restart history using the demonstrated law and shared owner, then programme spatial/section breadth. No further blind enforcement doubling. [Evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/curved_pair_development.md) / [restart](GENERAL_CONTACT_RESTART.md). This supersedes older next-action text.
+**Current result, 5 October 2026.** Curved native physical-fibre pair normal-enforcement comparison now passes: explicit model-bound disposable virgin trial, installed k8000 solve74.680s/200192000B, all four4k/8k response changes<=0.106% against2%, penetration19.43->13.60um. Independent plastic-history, gap/wrench and exact restart pass;4installed state/admission controls pass,528package files match. Preserve the earlier cold8k timeout; no general2x speedup or native engineering-acceptance claim. Next close actual curved-pair opening/recontact and split-restart history using the demonstrated law and shared owner, then programme spatial/section breadth. No further blind enforcement doubling. [Evidence](../../d1_review_support/contact_native_fibre_s3_20261005/curved_pair_development.md) / [restart](../../../GENERAL_CONTACT_RESTART.md). This supersedes older next-action text.
 
-**Current action, 5 October 2026.** Cold curved-pair k8000 normal refinement timed out at120.111s with no accepted checkpoint; convergence remains unproven. Recorded contact work107.505s dominates the4.154s scalar-gap work. Preserve the failure. The same owner is assigned one disposable-trial/globalisation discriminator within unchanged mechanics, virgin origin history, gates and caps; no unchanged replay. [Evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/curved_pair_development.md). This supersedes older next-action text.
+**Current action, 5 October 2026.** Cold curved-pair k8000 normal refinement timed out at120.111s with no accepted checkpoint; convergence remains unproven. Recorded contact work107.505s dominates the4.154s scalar-gap work. Preserve the failure. The same owner is assigned one disposable-trial/globalisation discriminator within unchanged mechanics, virgin origin history, gates and caps; no unchanged replay. [Evidence](../../d1_review_support/contact_native_fibre_s3_20261005/curved_pair_development.md). This supersedes older next-action text.
 
-**Current curved-pair result, 5 October 2026.** The installed actual-curved native physical-fibre beam-pair case passes in 91.599 s within the unchanged 120 s limit, including independent plastic-history returns, gap/wrench gates and exact restart. V12 fixes the saved quadrature counterexample; V13 resolves the scalar gap cheaply; V14 certifies the actual swept path using its curvature bound. Intermediate gap queries fall from 335 in the timed-out V13 run to 14 in the completed V14 run (34.24 to 2.14 s); no twofold complete-route claim follows from censored comparisons. Development-tested only: native engineering acceptance, spatial/section breadth and full C0–C9 remain open. Next assess curved normal-enforcement sensitivity against this frozen accepted development state, then choose the remaining programme slice by the capability ledger. No cap, tolerance or physical-law rescue. [Restart](GENERAL_CONTACT_RESTART.md) / [curved evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/curved_pair_development.md). This entry supersedes conflicting historical next-action text.
+**Current curved-pair result, 5 October 2026.** The installed actual-curved native physical-fibre beam-pair case passes in 91.599 s within the unchanged 120 s limit, including independent plastic-history returns, gap/wrench gates and exact restart. V12 fixes the saved quadrature counterexample; V13 resolves the scalar gap cheaply; V14 certifies the actual swept path using its curvature bound. Intermediate gap queries fall from 335 in the timed-out V13 run to 14 in the completed V14 run (34.24 to 2.14 s); no twofold complete-route claim follows from censored comparisons. Development-tested only: native engineering acceptance, spatial/section breadth and full C0–C9 remain open. Next assess curved normal-enforcement sensitivity against this frozen accepted development state, then choose the remaining programme slice by the capability ledger. No cap, tolerance or physical-law rescue. [Restart](../../../GENERAL_CONTACT_RESTART.md) / [curved evidence](../../d1_review_support/contact_native_fibre_s3_20261005/curved_pair_development.md). This entry supersedes conflicting historical next-action text.
 
 ### Current bounded development slice
 
@@ -22,7 +22,7 @@ exhausted, preserve the candidate and diagnose one specific discrepancy rather
 than increase the limit. Spatial/section qualification and broader programme
 dependencies remain separate; this is not native engineering acceptance.
 
-**Current development result, 5 October 2026.** Opt-in native physical-fibre beam-pair solve now completes at k4000; independent material/restart verification passes from its saved state. k8000 sensitivity case passes within unchanged limits; all integrated response changes <0.11%, penetration19.61→13.78um. Installed28focused controls pass. This is development evidence, not independent native acceptance. Next resolve curved pair ownership and spatial coverage; fullC0–C9 and all retained gates remain. [Restart](GENERAL_CONTACT_RESTART.md) / [evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/fibre_pair_event_control.md).
+**Current development result, 5 October 2026.** Opt-in native physical-fibre beam-pair solve now completes at k4000; independent material/restart verification passes from its saved state. k8000 sensitivity case passes within unchanged limits; all integrated response changes <0.11%, penetration19.61→13.78um. Installed28focused controls pass. This is development evidence, not independent native acceptance. Next resolve curved pair ownership and spatial coverage; fullC0–C9 and all retained gates remain. [Restart](../../../GENERAL_CONTACT_RESTART.md) / [evidence](../../d1_review_support/contact_native_fibre_s3_20261005/fibre_pair_event_control.md).
 
 ### Latest native pair cost/continuation checkpoint - 5 October 2026
 
@@ -37,7 +37,7 @@ using existing Timoshenko reference to distinguish enforcement feasibility from
 nonlinear path/globalization. No cap/tolerance/stiffness rescue or regrade.
 Mistral cached unavailable; supporting same-family review only. No live owned
 jobs; fullC0-C9/native engineering acceptance incomplete.
-[Evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/fibre_pair_cost.md).
+[Evidence](../../d1_review_support/contact_native_fibre_s3_20261005/fibre_pair_cost.md).
 
 
 ### Latest native beam-pair checkpoint - 5 October 2026
@@ -51,7 +51,7 @@ no accepted target; retain without unchanged replay. Supporting same-family
 review findings resolved; native engineering acceptance remains incomplete.
 Next profile bounded first-Newton endpoint/swept costs, then one measured fix;
 no cap/tolerance/stiffness increases. No live owned jobs; cached Mistral unavailable.
-[Evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/fibre_pair.md).
+[Evidence](../../d1_review_support/contact_native_fibre_s3_20261005/fibre_pair.md).
 
 
 ### Latest development decision - 5 October 2026
@@ -70,19 +70,19 @@ finds no consequential delta defect. Native engineering acceptance, spatial and
 material breadth, friction/dynamics/applications and full C0-C9 remain incomplete.
 Earlier entries below retain history; this decision supersedes proposed next
 actions where they conflict.
-[Current evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/two_beam_two_patch.md).
+[Current evidence](../../d1_review_support/contact_native_fibre_s3_20261005/two_beam_two_patch.md).
 **Revision:** 2026-10-05.2. **Status:** ACTIVE after explicit user resumption; full programme incomplete.
-**Authority:** [goal](GENERAL_CONTACT_GOAL.md), revision 2026-10-05.2, and the adopted risk-proportionate philosophy.
+**Authority:** [goal](../../../GENERAL_CONTACT_GOAL.md), revision 2026-10-05.2, and the adopted risk-proportionate philosophy.
 **Worktree:** `C:/ANYworkspaceWork/ANYsolver-contact-main-reconcile-20261001`.
 **Branch:** `codex/contact-main-reconcile-20261001`; current Git HEAD and linked package hashes bind subsequent changes. Historical assessed baseline remains8be4c355.
 
 This plan changes execution priorities and workflow prospectively. It preserves the
-[full C0–C9 programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md), all scientific
+[full C0–C9 programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md), all scientific
 criteria, exact qualification boundaries and historical failures. No consumed run
 authority is renewed. No merge, publication, release or default change is authorized.
-[Previous plan](docs/d1_review_support/GENERAL_CONTACT_PLAN_HISTORY_20261004_REV96.md)
+[Previous plan](../../d1_review_support/GENERAL_CONTACT_PLAN_HISTORY_20261004_REV96.md)
 retains the detailed chronology; current evidence remains in the
-[capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md).
+[capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md).
 
 ## 1. Status and diagnosis
 
@@ -93,7 +93,7 @@ station results are detached; actual checkpoint histories and origins bind recov
 Six installed checks pass21.5244s/184647680B,525files/219imports match,JIT0/pools1.
 CLI recovery advances no target. Existing physical checkpoints/solve evidence
 remain compatible; no expensive solve replay was needed for reporting.
-[Evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/material_results.md).
+[Evidence](../../d1_review_support/contact_native_fibre_s3_20261005/material_results.md).
 Next choose one bounded native enforcement-convergence discriminator using the
 existing curved/S3 fixture, immutable mechanical inputs and explicit stiffness
 levels. Reuse the existing coarse solved state; compare reaction, displacement,
@@ -118,7 +118,7 @@ Use the saved rejected pose first, independent residual/directional tangent and
 default replay before any full candidate. Keep64intervals/120s953MiB and physical
 reference measure, all coordinates and response/gap gates unchanged. Local
 budget-efficiency hypothesis is not mechanics failure or a whole-route saving.
-[Evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/geometry_only_path.md).
+[Evidence](../../d1_review_support/contact_native_fibre_s3_20261005/geometry_only_path.md).
 
 Latest D3 material/history slice: explicit physical fibres Y2Pa/H1e5Pa through
 the same owner now press, unload/open and recontact with actual committed history.
@@ -127,7 +127,7 @@ cases include nonvirgin rollback, invented-history rejection and complete staged
 chain replay. Coupled stages105.6947/44.4019/100.6586s, within unchanged120s bounds.
 No production kernel or wheel changed. This closes development workflow coverage,
 not convergence or independent native/material engineering acceptance.
-[Evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/plastic_history.md).
+[Evidence](../../d1_review_support/contact_native_fibre_s3_20261005/plastic_history.md).
 This preceding history evidence is reused by impact analysis; do not replay its
 expensive solves unless inputs or mechanics change.
 
@@ -139,7 +139,7 @@ supporting-review findings without resetting resource authority. Installed guard
 candidate verification passes14checks;524files/219imports match,JIT0/pools1.
 Coupled installed route105.9044s/181051392B. This is an elastic fixture, not
 plastic/contact acceptance or a full section/material qualification.
-[Evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/README.md).
+[Evidence](../../d1_review_support/contact_native_fibre_s3_20261005/README.md).
 The following records the preceding elastic-family coverage. Do not add another
 geometry owner to extend material scope.
 
@@ -152,7 +152,7 @@ both-active local work/tangent. The added energy-derivative gate passes separate
 do not inflate that count. Failed full batches remain NONPASS due to later test
 assertions. Production core bytes remain12ae5bbc; no new wheel is needed after
 523file/218import checks. No scientific admission or speedup follows.
-[Evidence](docs/d1_review_support/contact_native_curved_multifacet_20261005/README.md).
+[Evidence](../../d1_review_support/contact_native_curved_multifacet_20261005/README.md).
 
 Next close a D3 section/material or enforcement-convergence requirement. The
 shared curved owner and multiple-facet maps are now checked; avoid more duplicate
@@ -171,8 +171,8 @@ The combined opening batch exhausted120s and stays NONPASS, outside these counts
 Full patch containment, one elastic fixture and explicit law1e7N/m³/30um gap are
 the development boundary. No finite-overlap, convergence, independent engineering
 acceptance, application admission or balanced speedup claim follows.
-[Evidence](docs/d1_review_support/contact_native_material_s3_20261004/curved_s3_summary.json),
-[guide](docs/GENERAL_CONTACT_NATIVE_CURVED_S3_WORK_DEV.md).
+[Evidence](../../d1_review_support/contact_native_material_s3_20261004/curved_s3_summary.json),
+[guide](../../GENERAL_CONTACT_NATIVE_CURVED_S3_WORK_DEV.md).
 
 **Prospective worker-policy transition:** current global AGENTS.md makes Mistral
 the default available worker for complete bounded subsystem implementations,
@@ -195,7 +195,7 @@ or broader material/engineering acceptance follows.38installed checks pass;
 522source files/220imports match,JIT0/pools1. Two complete test batches take
 93.583/93.572s, peak185892864B; source whole-cycle62.794s. These are measured new
 route costs, not balanced speedup claims.
-[Evidence](docs/d1_review_support/contact_native_material_s3_20261004/curved_static_summary.json).
+[Evidence](../../d1_review_support/contact_native_material_s3_20261004/curved_static_summary.json).
 
 The measured bottleneck was repeated reference-surface geometry:34.885/51.586s in
 one instrumented evaluation. Preparing it once per axial station reduces that
@@ -208,7 +208,7 @@ root brackets preserve whole-band work budgets. Fallback positive quadrature
 measure is accounted for; unresolved cases still reject. An installedV6 reference
 regression is preserved, with its correctedV7 candidate explicitly identified.
 No guard/default/cap relaxation or extra solver stack. Supporting scrutiny is not
-independent acceptance. [Current guide](docs/GENERAL_CONTACT_NATIVE_CURVED_PLANE_WORK_DEV.md).
+independent acceptance. [Current guide](../../GENERAL_CONTACT_NATIVE_CURVED_PLANE_WORK_DEV.md).
 
 Latest coupled delivery`ce3e5495` closes the specific native material-area
 first-contact overshoot through explicit globalization in the existing owner.
@@ -217,7 +217,7 @@ targets with exact split restart, nonzero monotone resultant-law history and
 19.203um maximum penetration under50um. Complete plastic-increment tangent and
 support wrench meet existing development gates. Three patches/two deformable
 facets and staged cancellation/restart pass.15installed checks,518package files
-and216imports verified. [Evidence](docs/d1_review_support/contact_native_material_s3_20261004/activation_summary.json).
+and216imports verified. [Evidence](../../d1_review_support/contact_native_material_s3_20261004/activation_summary.json).
 
 Default historical gap/merit failures stay NONPASS; no fixture load/penalty tuning,
 scientific admission or general speed comparison follows. Geometry sourcefbdd5c27
@@ -242,8 +242,8 @@ translating-cylinder route verified 26. Independent axial/line references agree 
 6.506e-18 m in the moving fixture; gap is about 0.1 micrometre within its explicit
 10 micrometre development tolerance. These results establish bounded code/workflow
 verification, not mesh/enforcement qualification or engineering acceptance.
-[Fixed guide](docs/GENERAL_CONTACT_HEMISPHERE_CYLINDER_DEV.md),
-[moving guide](docs/GENERAL_CONTACT_HEMISPHERE_CYLINDER_MOTION_DEV.md).
+[Fixed guide](../../GENERAL_CONTACT_HEMISPHERE_CYLINDER_DEV.md),
+[moving guide](../../GENERAL_CONTACT_HEMISPHERE_CYLINDER_MOTION_DEV.md).
 
 The earlier conservative route produced 284 accepted states for four requested
 tool targets. The opt-in correction now produces 16 in the matched fixtures;
@@ -348,7 +348,7 @@ literal radius through activation/work and exact affine centre through line/cap,
 search/sweep, work and cache. Reporting persists exact rational coordinates;
 restart binds revised numerical identities. A tiny left-end Q2 front is resolved;
 its reversed unrepresentable station interval returns explicit non-success.
-[Correction/evidence](docs/d1_review_support/contact_radial_contract_20261004/README.md).
+[Correction/evidence](../../d1_review_support/contact_radial_contract_20261004/README.md).
 The admission discriminator now demonstrates an energy-space defect. For a B3
 terminal bubble with fixed endpoint/section rotations, structural energy is
 `h*(GA*a²/6+EA*a⁴/40)` while the active tangent-owned rim cap energy changes by
@@ -357,7 +357,7 @@ both independent expressions. This is a regularity counterexample, not evidence
 that every finite rim solve diverges. Guided discrete rim checks remain valid;
 unconstrained free-rim continuum admission remains unavailable. Existing plane/
 sphere rim branches need the same scrutiny when orientation affects their work.
-[Derivation and bounded discriminator](docs/d1_review_support/contact_rim_energy_trace_20261004/README.md).
+[Derivation and bounded discriminator](../../d1_review_support/contact_rim_energy_trace_20261004/README.md).
 
 **Decided next action:** bring forward the required swept round material-section
 profile from D4. Reuse existing native surface and classical structural work maps;
@@ -369,7 +369,7 @@ surface definitions distinct. Deliver one integrated normal-contact slice using
 that declared work map before friction; retain D3 pairings and all later outcomes.
 Do not infer general nonlinear or rim engineering acceptance from these
 guided tests or start another optimization/mesh sweep without a discriminator.
-[Evidence](docs/d1_review_support/contact_curved_cylinder_response_20261004/summary_final.json).
+[Evidence](../../d1_review_support/contact_curved_cylinder_response_20261004/summary_final.json).
 
 That slice is now installed-tested: one native interior material patch against a
 fixed plane uses the retained owner, explicit area penalty, physical section
@@ -382,7 +382,7 @@ native owners toward required material-surface/deformable-target pairings/workfl
 rather than starting an unrelated prototype. Check the shell work map and complete
 normal path first; parked grazing-friction work is not reusable authority. Retain
 enforcement/spatial convergence and independent acceptance as open requirements.
-[Scope/usage](docs/GENERAL_CONTACT_NATIVE_MATERIAL_PLANE_DEV.md).
+[Scope/usage](../../GENERAL_CONTACT_NATIVE_MATERIAL_PLANE_DEV.md).
 
 Use existing analytical and independently integrated references where applicable;
 no new reference engine or broad mesh sweep. One failed check permits one targeted
@@ -486,14 +486,14 @@ correction passes independent work/tangents and38installed checks under unchange
 integration/resource limits. Old numerical identities reject; original failure and
 source-local zero-slope defect retained. Supporting scrutiny found weight underflow,
 fixed with explicit rejection and a regression.
-[Evidence](docs/d1_review_support/contact_native_material_s3_20261004/angular_summary.json).
+[Evidence](../../d1_review_support/contact_native_material_s3_20261004/angular_summary.json).
 
 **Curved geometry/search slice closed at5818670d:** formulation-owned station work
 and existing area controls reused; full current/swept Q2 material boxes now include
 retained lift/rotation at fixed external nodes, reference twist and both traces.
 Exact Bernstein parameter restriction and transported-frame error bounds preserve
 sub-ULP intervals.26installed checks and supporting scrutiny pass. Curved contact
-owner admission stays guarded. [Evidence](docs/d1_review_support/contact_native_material_s3_20261004/curved_bounds_summary.json).
+owner admission stays guarded. [Evidence](../../d1_review_support/contact_native_material_s3_20261004/curved_bounds_summary.json).
 
 **Curved local normal work closed atdfd884aa:** whole-patch sufficient orientation,
 direct physical plane-gap enclosure and actual fixed-area Jet2 work retain all42
@@ -501,7 +501,7 @@ native coordinates. Independent parabolic/twisted references and full spatial
 tangents pass in12installed checks. A real large tangential-origin defect was
 reproduced and corrected without larger caps; preserve both failure traces.
 Open/fully compressed local poses are tested, not accepted engineering solves.
-Mixed fronts reject. [Evidence](docs/d1_review_support/contact_native_material_s3_20261004/curved_work_summary.json).
+Mixed fronts reject. [Evidence](../../d1_review_support/contact_native_material_s3_20261004/curved_work_summary.json).
 
 **Partial angular segmentation installed-tested at78c622de:** same kernel, existing
 PreciseNormalAngles at curved axial stations; moving boundaries add no terms
@@ -512,7 +512,7 @@ minimum-only axial safeguards: whole-band angular minimum, maximum and endpoints
 must keep their signs. Thin empty and broad-plus-thin axial pockets, plus a narrow
 angular endpoint transition, reject explicitly. The exact-zero owned-roll bound
 omits only its identically zero axis-rotation derivative; historical geometry
-bound stays. [Evidence](docs/d1_review_support/contact_native_material_s3_20261004/curved_partial_summary.json).
+bound stays. [Evidence](../../d1_review_support/contact_native_material_s3_20261004/curved_partial_summary.json).
 
 **Simple axial-front slice installed-tested at8b3671c9:** endpoint/extremum root
 isolation, retained uncertainty-band work, exact curvature and variable-change
@@ -552,11 +552,11 @@ accepted-pose residual/work sensitivity passes. Native engineering acceptance
 and full C0–C9 remain incomplete. Stop enforcement doubling; next restore the
 saved fine8e7 checkpoint for separately bounded opening/recontact/state coverage.
 No changed defaults/caps/tolerances or automatic policy switching.
-[Current evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/component_enclosure.md).
+[Current evidence](../../d1_review_support/contact_native_fibre_s3_20261005/component_enclosure.md).
 Fine opening resource NONPASS120.155s, no accepted target2/checkpoint. Corrected
 one actual opening Newton observation passes20.047s with unchanged physical
 prefix/history and cleanup. Dominant cost: full step root uncertainty1.717674e-6
 rejects; half step contact12.350s/64intervals rejects; quarter trial/path pass.
 Next local anchored-gradient root-bound discriminator, keeping all work/uncertainty/
 tolerances. No full opening retry or recontact. No live jobs.
-[Evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/fine_lifecycle.md).
+[Evidence](../../d1_review_support/contact_native_fibre_s3_20261005/fine_lifecycle.md).

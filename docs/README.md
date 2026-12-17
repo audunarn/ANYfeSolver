@@ -1,72 +1,137 @@
 # Documentation guide
 
-Start with the [solver overview](../README.md) and [current development status](STATUS.md).
-The status page distinguishes source on local main, dated verification evidence,
-and remaining qualification work. A dated handoff or a log is not a current
-capability declaration.
+New here? Read the [solver overview](../README.md) first: it has the install
+steps, two short examples and the production limits. Then use this page to find
+the guide for one topic.
 
-## Using the solver
+| Question | Page |
+|---|---|
+| Which function or class do I call? | [API reference](API.md) |
+| How is the package built up? | [Architecture](ARCHITECTURE.md) |
+| What is integrated, and what is open? | [Current status](STATUS.md) |
+| Which formulations are used, and where do they stop? | [Theory](THEORY.md) |
+| Is there an example? | [Examples](../examples/README.md) |
+| What changed between versions? | [Changelog](../CHANGELOG.md), [migration](../MIGRATION.md), [release notes](releases/) |
+
+## Analyses
 
 | Topic | Guide |
 |---|---|
-| Package ownership and analysis flow | [Architecture](ARCHITECTURE.md) |
-| Formulations and validity limits | [Theory](THEORY.md) |
-| Continuation | [Arc length](ARC_LENGTH.md) |
-| Beam-shell connections | [Connection options](BEAM_SHELL_CONNECTION.md) |
-| Free-body linear statics | [Inertia relief](INERTIA_RELIEF.md) |
+| Continuation past a limit point | [Arc length](ARC_LENGTH.md) |
+| Many load cases on one model | [Static batches](static_batches.md) |
+| Prepared evaluators for repeated linear statics (opt-in) | [Evaluator](PREPARED_STATIC_EVALUATOR.md), [source responses](PREPARED_STATIC_RESPONSE.md), [certified route](PREPARED_STATIC_M16_CERTIFIED_ROUTE.md), [vectorized route](PREPARED_STATIC_M17_VECTORIZED_ROUTE.md) |
+| Free-free linear statics | [Inertia relief](INERTIA_RELIEF.md) |
 | Attached mass and inertia | [Concentrated mass](concentrated_mass.md) |
-| Floating-body response and wind feedback | [Floating response](FLOATING_RESPONSE.md) |
-| General contact candidate | [Static candidate guide](GENERAL_CONTACT_STATIC_CANDIDATE.md) and [capability ledger](GENERAL_CONTACT_CAPABILITIES.md) |
-| Results and recovery | [Result capsule](RESULT_CAPSULE.md) |
-| Prepared static workflows | [Prepared static response](PREPARED_STATIC_RESPONSE.md) |
-| Import and ownership changes | [Migration](../MIGRATION.md) |
+| Nonlinear speed, sparse backends and threads | [Nonlinear performance](NONLINEAR_PERFORMANCE.md) |
 
-## Formulation and performance details
+## Elements and connections
 
-- [Q4 assumed-strain plasticity](Q4_ASSUMED_STRAIN_PLASTICITY_20261023.md) and
-  [S3 von Karman definition](S3_VON_KARMAN_ELEMENT_DEFINITION.md) describe the
-  adopted laws and their limitations. Historical results using different laws
-  are not interchangeable.
-- [Native beam workflows](GE_BEAM3_NATIVE_WORKFLOWS.md),
-  [B3 production opt-in](B3_GE_PRODUCTION_OPT_IN.md), and
-  [native source authority](NATIVE_SOURCE_AUTHORITY.md) retain the exact
-  admission and source-identity boundaries.
-- [Nonlinear performance](NONLINEAR_PERFORMANCE.md) and
-  [performance architecture](PERFORMANCE_ARCHITECTURE.md) describe runtime paths.
-  Dated measurements apply to their recorded candidates and environments.
-- Marine development routes have separate contracts: [linear radiation](MARINE_LINEAR_DEVELOPMENT.md),
-  [rigid mechanics](MARINE_RIGID_DEVELOPMENT.md), [potential flow](MARINE_POTENTIAL_FLOW_DEVELOPMENT.md),
-  [Morison loading](MARINE_MORISON_DEVELOPMENT.md), and [mooring equilibrium](MARINE_MOORING_EQUILIBRIUM.md).
+| Topic | Guide |
+|---|---|
+| Four- and three-node shell defaults, and rollback | [E4-PL migration](E4_PL_MIGRATION.md) |
+| Q4 plasticity law | [Q4 assumed-strain plasticity](Q4_ASSUMED_STRAIN_PLASTICITY_20261023.md) |
+| S3 von Karman law and triangle angles | [S3 definition](S3_VON_KARMAN_ELEMENT_DEFINITION.md), [S3 angle extension](S3_ANGLE_EXTENSION.md) |
+| Beam-shell connection | [Connection options](BEAM_SHELL_CONNECTION.md), [standard edge coupling](standard_edge_beam_shell_coupling.md) |
+| Native geometrically exact beams (opt-in) | [Production opt-in](B3_GE_PRODUCTION_OPT_IN.md), [workflows](GE_BEAM3_NATIVE_WORKFLOWS.md) |
+| Stiffened shells with native beams (experimental) | [Workflows](STIFFENED_SHELL_EXPERIMENTAL.md), and the [development notes](#stiffened-shell-development-notes) |
+
+Results computed with different element laws are not interchangeable. Each guide
+says which law it describes.
+
+## Results
+
+| Topic | Guide |
+|---|---|
+| Recovery capsules for offline use | [Result capsule](RESULT_CAPSULE.md), [results runtime](../packages/results/README.md) |
+| Capsule details | [Replay versions](DETERMINISTIC_CAPSULE_REPLAY.md), [numeric publication](NUMERIC_CAPSULE_PUBLICATION.md), [storage prediction](STORAGE_PREDICTION.md) |
+| Principal axes for display | [Principal axes](RESULTS_PRINCIPAL_AXES.md) |
+
+## Submodels and solids
+
+| Topic | Guide |
+|---|---|
+| Shell submodels driven by displacements | [Transfer contract](SUBMODEL_TRANSFER_CONTRACT.md) |
+| One-way shell to solid | [Solid submodel](SOLID_SUBMODEL.md) |
+| Two-way shell-solid solve (private, used by ANYfem) | [Solid coupling](SOLID_COUPLING.md) |
+| Edge traces for solid connections | [Solid trace](SOLID_TRACE_EXTENSIONS.md) |
+
+## Contact (opt-in, development)
+
+Start with the [static candidate guide](GENERAL_CONTACT_STATIC_CANDIDATE.md) for
+the supported workflow and the [capability ledger](GENERAL_CONTACT_CAPABILITIES.md)
+for what each profile covers. The other `GENERAL_CONTACT_*` pages each describe
+one profile, and the `GENERAL_CONTACT_*` files in the repository root hold the
+programme's goal, plan and execution authority.
+[Elastic sphere on a stiffened panel](ELASTIC_SPHERE_STIFFENED_PANEL.md) is a
+worked development case.
+
+## Floating bodies and marine mechanics (development)
+
+These routes have their own contracts and carry no general marine qualification.
+
+| Topic | Guide |
+|---|---|
+| Six-DOF response, wind feedback, pressure regions | [Floating response](FLOATING_RESPONSE.md) |
+| Rigid bodies and time integration | [Rigid mechanics](MARINE_RIGID_DEVELOPMENT.md), [mechanical solver](MARINE_MECHANICAL_DEVELOPMENT.md), [contributions and clock](MARINE_CLOCK_DEVELOPMENT.md) |
+| Hydrodynamic loads | [Linear radiation](MARINE_LINEAR_DEVELOPMENT.md), [excitation](MARINE_EXCITATION_DEVELOPMENT.md), [potential flow](MARINE_POTENTIAL_FLOW_DEVELOPMENT.md), [hydro coordinates](MARINE_HYDRO_COORDINATES_DEVELOPMENT.md), [Morison](MARINE_MORISON_DEVELOPMENT.md) |
+| Mooring | [Mooring](MARINE_MOORING_DEVELOPMENT.md), [mooring equilibrium](MARINE_MOORING_EQUILIBRIUM.md), [coupled equilibrium](MARINE_COUPLED_EQUILIBRIUM.md), [line hydrodynamics](MARINE_LINE_HYDRODYNAMICS.md), [seabed contact](MARINE_SEABED_CONTACT.md) |
 
 ## Verification and development
 
-- [Quality control](QUALITY_CONTROL.md): focused development checks, integration
-  checks, and release requirements.
-- [Reference cases](reference_cases/README.md): analytical/external comparison
-  inputs and their execution status.
-- [Changelog](../CHANGELOG.md) and [release records](releases/): version history.
-- [Repository instructions](../AGENTS.md) and [ecosystem guide](../ECOSYSTEM_GUIDE.md):
-  current engineering procedure and worker policy. Locally ignored workflow
-  notes are not distributed repository policy.
-
-## Historical records and logs
-
-Required records remain available because tests, scripts, scientific reviews or
-source-identity records depend on their exact paths and contents. Bulk historical
-outputs were removed from the checkout on 2026-10-29; see the
-[development archive and restoration guide](DEVELOPMENT_ARCHIVE.md).
-
-| Location | Purpose and interpretation |
+| Topic | Guide |
 |---|---|
-| [agent_plans/](agent_plans/) | Dated plans, registrations, candidate evidence and consumed execution allowances; not an automatic work queue. |
-| [d1_review_support/](d1_review_support/) | Contact review inputs, reference cases and retained failures. |
-| [.development/](../.development/) | Retained integration task record; archived attempts and source snapshots are held outside the checkout. |
-| [.qualification/](../.qualification/) | Retained regression inputs. Bulk historical qualification outputs and failed attempts are preserved in the external archive. |
-| [reports/](../reports/) | Generated measurements and reports. Read their command, source identity and environment before relying on a result. |
-| Root `GENERAL_CONTACT_*` files | Contact programme decisions, history and execution authority. Use the static candidate guide for the supported user workflow. |
-| Dated `*_HANDOFF`, `*_STATUS`, `*_PLAN` and trust-ledger files | Historical checkpoints. Later dated entries may close an earlier open item; consult [current status](STATUS.md) first. |
+| Checks for each development, integration and release step | [Quality control](QUALITY_CONTROL.md) |
+| Tests that are known to fail | [Known failures](KNOWN_FAILURES.md) |
+| External and analytical comparisons | [Reference cases](reference_cases/README.md), [SESTRA comparisons](SESTRA_LINEAR_VERIFICATION.md) |
+| Performance design and measurements | [Performance architecture](PERFORMANCE_ARCHITECTURE.md), [static guard speed](NONLINEAR_STATIC_GUARD_SPEEDUP.md), [Q4 planar batch](Q4_PLANAR_BATCH_SPEEDUP.md), [static runtime](STATIC_RUNTIME_PERFORMANCE.md), [spectral and recovery gate](SPECTRAL_AUTHORITY_AND_RECOVERY_PERFORMANCE.md), [spectral results](SPECTRAL_MEDIUM_FINE_RESULTS.md) |
+| Source-identity guards | [Native source authority](NATIVE_SOURCE_AUTHORITY.md), [native authority matching](NATIVE_AUTHORITY_DAG.md) |
+| Working rules | [Repository instructions](../AGENTS.md), [ecosystem guide](../ECOSYSTEM_GUIDE.md) |
 
-Do not rewrite old logs to make them look current. Record a new result with its
-actual command and source identity. Do not delete a file merely because it is
-old, ignored by Git, or absent from a simple import search: dynamic imports,
-compatibility routes and source-bound certificates are part of this repository.
+### Adding or changing a public name
+
+1. Export it in the matching group of `__all__` in `src/anyfesolver/__init__.py`,
+   with a docstring whose first sentence says what it does.
+2. Run `python tools/generate_light_names.py` and
+   `python tools/generate_api_reference.py`.
+3. `tests/test_documentation.py` and `tests/test_light_import.py` fail if either
+   page is out of date, or if a public name has no description.
+
+### Adding a guide
+
+Put it in `docs/`, link it from this page, and give it a title that says what the
+reader can do with it. Dated reports and handoffs go in `docs/history/`.
+
+### Stiffened-shell development notes
+
+[Arc continuation](stiffened_shell_arc_development.md),
+[B2 loaded points](stiffened_shell_b2_loaded_points_development.md),
+[BL5 affine density](stiffened_shell_bl5_affine_density_development.md),
+[curved material](stiffened_shell_curved_material_development.md),
+[distributing material](stiffened_shell_distributing_material_development.md),
+[BL5 mixed J2](stiffened_shell_native_bl5_mixed_j2_development.md),
+[chart rebasing](stiffened_shell_native_chart_development.md),
+[point displacement control](stiffened_shell_native_displacement_development.md),
+[staged zero load](stiffened_shell_staged_zero_load_development.md).
+
+## Records and history
+
+Records are kept because tests, scripts, reviews or source-identity files depend
+on them. They describe the code at their own date. They are not instructions and
+not a list of current capabilities.
+
+| Location | Content |
+|---|---|
+| [history/](history/README.md) | Dated handoffs, reports and measurements that nothing else depends on |
+| `E3_*`, `E4_*`, `E4_PL_Q*`, `S4_*` in this folder | Derivations, proofs and reviews behind the shell formulations |
+| `GE_BEAM3_G*`, `GE_BEAM3_Q4_*` in this folder | Contracts and reviews behind the native beam |
+| [Trust ledger](TRUST_LEDGER_20261023.md) | Findings and fixes from the October 2026 correctness programme |
+| [agent_plans/](agent_plans/) | Dated plans, registrations and consumed execution allowances; not a work queue |
+| [d1_review_support/](d1_review_support/) | Contact review inputs, reference cases and retained failures |
+| [reports/](../reports/) | Generated measurements; read their command and source identity first |
+| [Development archive](DEVELOPMENT_ARCHIVE.md) | How to restore the bulk outputs that were removed from the checkout |
+
+Many of these files have their SHA-256 recorded elsewhere, so editing or moving
+one breaks a check. That is why they stay in place, and why some still say
+`anysolver`, the import name before 0.5: read it as `anyfesolver`. To correct a
+record, add a dated note in a new file. Do not delete a file only because a simple
+search finds no use of it.

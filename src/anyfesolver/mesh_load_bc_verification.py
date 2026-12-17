@@ -28,6 +28,8 @@ DEFAULT_MESH_LOAD_BC_VERIFICATION_PATH = Path("reports/mesh_load_bc_verification
 
 @dataclass(frozen=True)
 class MeshLoadBCCase:
+    """A registered mesh, load or boundary-condition verification case."""
+
     case_id: str
     category: str
     title: str
@@ -44,6 +46,8 @@ class MeshLoadBCCase:
 
 @dataclass(frozen=True)
 class MeshLoadBCCaseResult:
+    """Outcome of one mesh, load or boundary-condition verification case."""
+
     case_id: str
     status: str
     category: str
@@ -84,6 +88,7 @@ CASE_ROWS: Tuple[MeshLoadBCCase, ...] = (
 
 
 def mesh_load_bc_manifest_cases() -> List[MeshLoadBCCase]:
+    """Return every registered mesh, load and boundary-condition case."""
     return list(CASE_ROWS)
 
 
@@ -517,6 +522,7 @@ RUNNERS: Mapping[str, Callable[[MeshLoadBCCase], MeshLoadBCCaseResult]] = {
 
 
 def run_mesh_load_bc_verification(selected_ids: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+    """Run the mesh, load and boundary-condition cases and return the report."""
     selected = None if selected_ids is None else {str(case_id) for case_id in selected_ids}
     results: List[MeshLoadBCCaseResult] = []
     for case in mesh_load_bc_manifest_cases():
@@ -581,6 +587,7 @@ def write_mesh_load_bc_verification_report(
     markdown: Path | str | None = None,
     selected_ids: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
+    """Run the mesh, load and boundary-condition cases and write the report, optionally with Markdown."""
     report = run_mesh_load_bc_verification(selected_ids=selected_ids)
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -6,7 +6,7 @@ NumPy-only offline runtime for ANYfeSolver recovery capsules
 The package reconstructs solver response fields from the plain-data
 recovery capsules exported by ANYfeSolver's `export_recovery_capsule`
 (contract `anysolver.recovery_capsule`, versions 1 and 2) without importing
-anyfesolver, scipy, ANYfem or ANYpost:
+anyfesolver, scipy, ANYfem or ANYpostFE:
 
 - `shell_surface_component(record, surface, component)` returns the requested
   local `xx`, `yy` or `xy` top/bottom stress using only its membrane/bending

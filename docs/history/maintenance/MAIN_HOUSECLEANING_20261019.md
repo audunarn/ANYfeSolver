@@ -23,7 +23,7 @@ Archive size: 17,974,386 bytes. SHA256:
 `bff21d38c5efebb2ad7aafbd2cbe1749352c9b909a49719d5c43e965d6020f3a`.
 Only verified redundant originals were removed. Readable top-level historical
 handoffs are copied in `development-history-20261019/`; their old paths/authorities
-are historical. The complete [archive manifest](MAIN_HOUSECLEANING_20261019_ARCHIVE.json)
+are historical. The complete [archive manifest](../../MAIN_HOUSECLEANING_20261019_ARCHIVE.json)
 maps exact original paths, sizes, hashes and recovery instructions. No contact
 evidence, environment, tracked source or historical numerical lock was selected.
 Generated output/results-wheel/test-temp locations now have narrow ignore rules.
@@ -65,8 +65,8 @@ skipped, not passed. No passed broad batch was repeated.
 leaked into the core wheel. Source and core-wheel license compliance checks pass.
 These are packaging checks, not an installed/full/native qualification. The fresh
 900-second local allowance is CLOSED; unused time is forfeited. See the compact
-[check results](main-housecleaning-20261019/RECONCILIATION_RESULTS.json) and
-[execution closure](main-housecleaning-20261019/EXECUTION_CLOSURE.json). Full command,
+[check results](../../main-housecleaning-20261019/RECONCILIATION_RESULTS.json) and
+[execution closure](../../main-housecleaning-20261019/EXECUTION_CLOSURE.json). Full command,
 process-wall, sampled RSS, stdout/stderr and JUnit receipts remain in the task folder.
 
 Main was pushed as `4074eb8b163c1d04cd5e1faed742a237680c01fd`; its
@@ -86,15 +86,15 @@ class-admission seam, independent stdlib deepcopy probe, and trusted warmup
 instrumentation. Original Q4 admission/revalidation has real guard cost and is
 separately counted; no overall speedup or guard-free capture is claimed. No
 `src/` file or scientific tolerance changed in this follow-up. See
-[CI repair results](main-housecleaning-20261019/CI_REPAIR_RESULTS.json).
+[CI repair results](../../main-housecleaning-20261019/CI_REPAIR_RESULTS.json).
 
 The old Q4 binding record remains unchanged. Its new20261019 successor preserves
 strict whole-file hashes and the original47-root/159-symbol mechanics payload,
 with a separately reviewed disjoint beam/coupling carrier delta and previously
 accepted `fe_core` identity-lifecycle repair. Historical41-case/123-phase evidence
 remains historical; physical acceptance, C5 exception and CI credit do not transfer.
-The [source review](reference_cases/Q4_SOURCE_BINDING_REVIEW_20261019.md) and
-[new exact record](reference_cases/e4_pl_q4_source_binding_20261019.json) state this
+The [source review](../../reference_cases/Q4_SOURCE_BINDING_REVIEW_20261019.md) and
+[new exact record](../../reference_cases/e4_pl_q4_source_binding_20261019.json) state this
 boundary. The fresh200s repair allowance is CLOSED; earlier failed checks are
 retained and unused authority forfeited.
 
@@ -106,7 +106,7 @@ the exact committed LF bytes (`2377a0b492113a6ac80b009cebc9849c83867f7ac367f0a7d
 retaining the previous CRLF observation and failed CI evidence. Source statements
 are unchanged. All three existing binding/refusal checks passed in a fresh
 60-second ordinary check scope, now closed; no earlier allowance was reused.
-See [byte-correction evidence](main-housecleaning-20261019/CI_BINDING_BYTE_CORRECTION.json).
+See [byte-correction evidence](../../main-housecleaning-20261019/CI_BINDING_BYTE_CORRECTION.json).
 The replacement CI run is not a complete qualification or a green-CI claim.
 
 - SESTRA development tests depend on five uncommitted ANYfileIO files:
@@ -114,7 +114,7 @@ The replacement CI run is not a complete qualification or a green-CI claim.
   `sesam/sif.py`. That owner's committed baseline is still `db73950`. No sibling
   edits/publication or parser/physics changes were attempted here.
 - C5's strict original reaction assertion still fails at
-  `1.0312477801088957e-5`. The [original scoped acceptance](main-housecleaning-20261019/C5_SCOPED_ACCEPTANCE_20261016.json)
+  `1.0312477801088957e-5`. The [original scoped acceptance](../../main-housecleaning-20261019/C5_SCOPED_ACCEPTANCE_20261016.json)
   accepts a named historical observation, expressly creates no future envelope,
   forbids skip/xfail/threshold edits and requires reassessment after identity
   changes. It is not an automatic current-CI waiver; the original FAIL remains.
@@ -122,7 +122,7 @@ The replacement CI run is not a complete qualification or a green-CI claim.
   gap assay, bound to18 files and3896 historical source identities. One of its
  18 immediate hashes already differs. Copying one binding JSON is insufficient.
   A current portable binding and fresh scientific authority need their own scope.
-  The [Read review](main-housecleaning-20261019/ENRICHED_REFERENCE_REVIEW.md) proposes
+  The [Read review](../../main-housecleaning-20261019/ENRICHED_REFERENCE_REVIEW.md) proposes
   an opt-in/skip route; **that proposal was not adopted**. The existing full test
   and all seven assertions remain unchanged and failures visible.
 - Native curved checkpoint bit equality and changed-definition replay failures,
@@ -162,4 +162,4 @@ The reviews performed no numerical runs. Mistral/local availability remained
 cached unavailable; this supporting assessment does not establish different-family
 independence. Full reports remain in the task directory. For the general-contact
 candidate's measured accuracy, operating limits and prioritized scientific work,
-start with [the contact handoff](GENERAL_CONTACT_CANDIDATE_HANDOFF_20261019.md).
+start with [the contact handoff](../../GENERAL_CONTACT_CANDIDATE_HANDOFF_20261019.md).

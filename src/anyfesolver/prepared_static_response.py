@@ -212,6 +212,8 @@ def _native_affinity_record(fallback, local):
 
 @dataclass(frozen=True)
 class PatternCase:
+    """One load combination: a factor for each named load pattern, with an optional time."""
+
     case_id: str
     coefficients: Mapping[str, float]
     time: Optional[float] = None

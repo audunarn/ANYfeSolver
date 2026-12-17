@@ -4,7 +4,7 @@
 Simo--Reissner beam workflow. Select it explicitly with `b3-ge`:
 
 ```python
-from anysolver import b3_ge
+from anyfesolver import b3_ge
 
 # definition = b3_ge.define_beam(b3_ge.SELECTOR, ...)
 # analysis = b3_ge.create_analysis(b3_ge.SELECTOR, (definition,), boundaries)

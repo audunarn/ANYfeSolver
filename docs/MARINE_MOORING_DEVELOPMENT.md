@@ -1,6 +1,6 @@
 # Sparse mooring mechanics — development contract
 
-`anysolver.marine_mooring` owns a stateless line assembler. The common
+`anyfesolver.marine_mooring` owns a stateless line assembler. The common
 `marine_mechanical` Newmark driver now integrates its body/node equations.
 This development route does not establish W6 acceptance.
 Line hydrodynamics, contact, catenary equilibrium and project/replay integration

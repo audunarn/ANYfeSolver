@@ -1,28 +1,68 @@
-# Move to ANYfeSolver 0.5
+# Migration
 
-Install the solver with `python -m pip install ANYfeSolver==0.5.0`. This installs the separate `ANYfeSolver-results` runtime. For offline recovery alone, install `ANYfeSolver-results==2.2.0`.
+## From ANYsolver to ANYfeSolver 0.5
 
-| Previous Python name | Current Python name |
+The distribution and the import package were renamed. The results runtime is now
+a separate distribution, which the solver installs as a dependency.
+
+| Previous | Current |
 | --- | --- |
-| `anysolver` | `anyfesolver` |
-| `anysolver_results` | `anyfesolver_results` |
+| `pip install ANYsolver` | `pip install ANYfeSolver` |
+| `import anysolver` | `import anyfesolver` |
+| `import anysolver_results` | `import anyfesolver_results` (`ANYfeSolver-results`) |
 | `python -m anysolver.sesam_fem` | `python -m anyfesolver.sesam_fem` |
 
-Update application imports and dependency declarations together. For existing environments, upgrade the solver consumers first (ANYfem 0.4.2 and ANYstructure 6.4.2 for the released lines). Run `python -m pip check`, confirm your applications use the new imports, and remove the old distributions when no installed consumer needs them. A fresh environment installs just the new names.
+Version 0.5.0 is not published yet; PyPI has the pre-releases
+`ANYfeSolver==0.5.0a1` and `ANYfeSolver-results==2.2.0a1`. Install from source
+for the version in this repository: see [Install](README.md#install).
 
-Existing recovery capsules and detached result archives retain their format identifiers. Supported nonlinear restart files retain their original model fingerprints. Exact-build and unsupported-state refusals still apply.
+Steps:
 
-# Migration to ANYsolver
+1. Change application imports and dependency declarations together.
+2. Upgrade the packages that use the solver first (ANYfem 0.4.2 and ANYstructure
+   6.4.2 for the released lines).
+3. Run `python -m pip check`, and confirm that your applications import the new
+   names.
+4. Remove the old distributions when nothing installed needs them.
 
-ANYsolver is a curated snapshot, not a filtered-history import.
+**What did not change.** These names still start with `anysolver`, because saved
+files and scripts depend on them:
 
-## Provenance
+- schema and runtime identifiers in saved files, such as
+  `anysolver.recovery_capsule`, `anysolver.source_fields` and
+  `anysolver-results/2`;
+- environment variables that start with `ANYSOLVER_` or `FE_SOLVER_`.
 
-- Numerical solver source: `audunarn/ANYintelligent` starting at `96ec92e00e977415c5fed71eee39d1484f6dd068`, finalized at `9e4c59f` by the annotated tag `pre-anysolver-transfer-2026-07-22`.
-- Headless runtime source: `audunarn/ANYstructure` at `738004fb1ac1cf033e71099e2a4057c5319ab878`.
-- Target seed: `audunarn/ANYsolver` at `f9e80c7113be8b3aa217f36302eb075fe845459a`.
+Existing recovery capsules and detached result archives remain readable.
+Supported nonlinear restart files keep their model fingerprints. Refusals for a
+different build or an unsupported state still apply: a checkpoint of a model with
+warped qualified Q4 facets that was written before the drilling floor is refused
+(see the [changelog](CHANGELOG.md)).
 
-## Import changes
+**Python.** ANYfeSolver requires Python 3.14.
+
+**Shell formulations.** The default four- and three-node shells changed during
+0.4. See [E4-PL migration](docs/E4_PL_MIGRATION.md) for how to identify, keep or
+roll back a formulation.
+
+## Earlier moves (history)
+
+The tables below describe versions before 0.5 and use the names of their time.
+
+### 0.2: materials, meshing and file formats moved out
+
+| Former ANYsolver surface | Canonical implementation |
+| --- | --- |
+| `anysolver.materials`, material curves | `anymaterial` |
+| neutral parts of `anysolver.mesh_gen` | `anymesher` |
+| SESAM records, documents, SIF and CalculiX readers and writer | `anyfileio` |
+
+The old imports stayed as thin facades, and the names are still available from
+`anyfesolver`. The solver keeps `FEModel` construction, exact MPC constraints,
+support-label interpretation, CalculiX execution and provenance, and comparison
+evaluation.
+
+### 0.1: split from ANYintelligent and ANYstructure
 
 | Previous import | Replacement |
 | --- | --- |
@@ -33,35 +73,18 @@ ANYsolver is a curated snapshot, not a filtered-history import.
 
 There is intentionally no `fe_solver` compatibility package.
 
-## 0.2 extraction boundary
+The repository started as a curated snapshot, not a filtered-history import:
 
-Version 0.2 removes the in-repository copies of material, neutral meshing, and
-file-format implementations. Their canonical homes are now:
+- Numerical solver source: `audunarn/ANYintelligent` starting at
+  `96ec92e00e977415c5fed71eee39d1484f6dd068`, finalized at `9e4c59f` by the
+  annotated tag `pre-anysolver-transfer-2026-07-22`.
+- Headless runtime source: `audunarn/ANYstructure` at
+  `738004fb1ac1cf033e71099e2a4057c5319ab878`.
+- Target seed: `audunarn/ANYsolver` at
+  `f9e80c7113be8b3aa217f36302eb075fe845459a`.
 
-| Former ANYsolver surface | Canonical implementation |
-| --- | --- |
-| `anysolver.materials`, material curves | `anymaterial` |
-| neutral parts of `anysolver.mesh_gen` | `anymesher` |
-| SESAM records/documents/SIF and CalculiX readers/writer | `anyfileio` |
-
-The old ANYsolver imports remain as thin compatibility facades through the
-0.2.x line. Solver-owned behavior stays here: FEModel construction, exact MPC
-constraints, support-label interpretation, CalculiX execution/provenance and
-comparison evaluation. The extraction provenance and import replacements are
-recorded here; each extracted package carries its own detailed migration note
-and parity tests.
-
-## Included
-
-- Numerical model, element, assembly, linear, modal, buckling, nonlinear, continuation, dynamic, contact, damage, recovery, and validation modules.
-- Generated-geometry and headless runtime analysis facades.
-- Neutral SESAM-to-`FEModel` adapters and 0.2 compatibility imports over
-  `ANYfileio`; SESAM syntax, documents, SIF parsing, and writing live in that
-  package.
-- FE-only tests, deterministic baseline, benchmarks, qualification scripts, and current solver documentation.
-
-## Excluded
-
-- PULS, machine-learning, training-data, and predictor artifacts.
-- Generated reports and quality-control output directories.
-- Python bytecode, IDE files, historical result dumps, and obsolete standalone cylinder/demo prototypes.
+Included were the numerical modules, the generated-geometry and runtime facades,
+the SESAM-to-`FEModel` adapters, and the FE tests, baseline, benchmarks,
+qualification scripts and documentation. Left out were PULS, machine-learning and
+predictor artifacts, generated reports, bytecode, IDE files, historical result
+dumps and obsolete prototypes.

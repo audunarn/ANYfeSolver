@@ -8,10 +8,10 @@ defaults to blocks of at most 32 cases. Existing `solve_linear` and
 
 ```python
 from contextlib import closing
-from anysolver import (AnalysisSession, EnvelopeReducer, FixedSupport, LoadCase,
+from anyfesolver import (AnalysisSession, EnvelopeReducer, FixedSupport, LoadCase,
     RecoveryConfig, ResourceConfig, StaticCase, iter_linear_batches)
-from anysolver.elements import BeamElement
-from anysolver.fe_core import FEModel
+from anyfesolver.elements import BeamElement
+from anyfesolver.fe_core import FEModel
 
 model = FEModel("cantilever history")
 model.add_material("steel", 210e9, 0.3, density=7850.0)

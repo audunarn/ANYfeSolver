@@ -1,6 +1,6 @@
 # Experimental stiffened-shell workflows
 
-`anysolver.stiffened_shell.create_analysis(definition=definition)` dispatches
+`anyfesolver.stiffened_shell.create_analysis(definition=definition)` dispatches
 the explicitly selected GE or physical B2 profile. Both remain experimental;
 implemented behavior is distinct from programme qualification. Legacy selectors,
 element mass kernels and package versions are unchanged.
@@ -130,7 +130,7 @@ Missing mass remains valid for static use; the owner rejects a modal request
 without complete mass. Density and inertia are never inferred from stiffness.
 
 ```python
-from anysolver import stiffened_shell
+from anyfesolver import stiffened_shell
 
 analysis = stiffened_shell.create_analysis(definition=definition)
 result = analysis.modes(stiffened_shell.B2ReferenceModesRequest(count=3))
@@ -211,7 +211,7 @@ Q4 point panels can explicitly select a separate force-map policy:
 
 ```python
 from dataclasses import replace
-from anysolver import stiffened_shell
+from anyfesolver import stiffened_shell
 
 definition = replace(definition,
     q4_pullback_policy=stiffened_shell.Q4_ALGORITHMIC_PULLBACK_V1)
@@ -262,7 +262,7 @@ history with a midpoint; neither result qualifies full G3.
 ## Optional adaptive finite increments
 
 ```python
-from anysolver.stiffened_shell import AdaptiveIncrementControl
+from anyfesolver.stiffened_shell import AdaptiveIncrementControl
 
 control = AdaptiveIncrementControl(max_cutbacks=4, max_attempts=24)
 result = analysis.solve(actions, targets=(.5, 1., .5),
@@ -595,7 +595,7 @@ A chart event does not constitute a new equilibrium increment or a capacity clai
 For the coupled Q4-J2/generalized-beam BL5 displacement route, explicitly select
 `DisplacementControl("beam", 105, 2, trial_policy=GENERALIZED_BRANCH_EVENT_TRIAL)`
 from an accepted force-controlled seed. The constant is exported by
-`anysolver.stiffened_shell`. The default remains `trial_policy=None`.
+`anyfesolver.stiffened_shell`. The default remains `trial_policy=None`.
 
 This experimental policy estimates generalized-beam material branch crossings
 from the fixed accepted predecessor and implicit cell sensitivity. It proposes

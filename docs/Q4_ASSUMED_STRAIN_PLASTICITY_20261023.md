@@ -1,6 +1,6 @@
 # Qualified Q4 plastic shells: assumed-strain layered plasticity (2026-10-23)
 
-Module: `src/anysolver/_q4_assumed_strain_plasticity.py`. Tests:
+Module: `src/anyfesolver/_q4_assumed_strain_plasticity.py`. Tests:
 `tests/test_q4_assumed_strain_plasticity.py` (slow mesh/step sweep with
 `ANYSOLVER_RUN_SLOW_TESTS=1`).
 

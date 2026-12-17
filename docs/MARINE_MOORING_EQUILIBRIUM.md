@@ -1,6 +1,6 @@
 # Fixed-fairlead staged mooring equilibrium (development)
 
-`anysolver.marine_equilibrium` is an optional marine public module, API
+`anyfesolver.marine_equilibrium` is an optional marine public module, API
 `marine_fixed_fairlead_equilibrium_v1`. It uses the existing sparse
 `MooringLineAssembler` and preserves its tension-only, reference weight/volume,
 steady-current and compliant frictionless contact laws. It adds no mass,

@@ -2093,13 +2093,16 @@ def solve_eigenvalue_buckling(
     current_state_num_layers: int = 5,
     current_state_load_scale: float = 1.0,
 ) -> BucklingResult:
-    """Solve buckling under one non-renewable qualified-family lease.
+    """Solve for buckling load factors and modes about a reference or committed state.
 
     For reference-state buckling the prestress comes only from
     ``element_states``; ``reference_load_case`` and
     ``reference_displacements`` feed only the follower-load tangent.  To
     buckle under a linear static solution ``u`` pass
     ``element_states=recover_prestress_from_static_result(model, u)[0]``.
+
+    The whole call runs under one qualified-family lease: it raises if a
+    qualified element or its formulation changes while the analysis runs.
     """
 
     exact_guard = _EXACT_QUALIFIED_COMPONENT_LIFECYCLE_GUARD

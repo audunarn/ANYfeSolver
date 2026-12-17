@@ -1099,7 +1099,11 @@ def recover_element_stresses_with_report(
     return_global: bool = False,
     resource_config: Optional[ResourceConfig] = None,
 ) -> Tuple[Dict[int, Dict[str, np.ndarray]], RecoveryExecutionReport]:
-    """Recover stresses under one complete-operation authority lease."""
+    """Recover element stresses from a displacement vector, with a report of how they were computed.
+
+    The whole call runs under one lease: it raises if a qualified element or
+    its formulation changes while stresses are recovered.
+    """
 
     recovery = default_recovery_config(recovery_config)
     if not recovery.include_stresses:

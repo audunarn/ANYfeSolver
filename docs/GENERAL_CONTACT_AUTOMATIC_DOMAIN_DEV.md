@@ -1,6 +1,6 @@
 # Declared automatic shell/rigid domains (development)
 
-`anysolver.general_contact.automatic_domain` compiles an explicit declaration
+`anyfesolver.general_contact.automatic_domain` compiles an explicit declaration
 once into an ordinary `ContactDefinition`. It does not infer physical bodies
 from coordinates or rediscover contacts during a solve. Existing static
 validators/managers own executable geometry, mechanics and material admission.

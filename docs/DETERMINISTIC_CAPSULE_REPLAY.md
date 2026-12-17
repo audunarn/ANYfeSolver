@@ -76,8 +76,8 @@ corrects source/replay differences rather than asserting those variants have
 identical floating-point arithmetic. Explicit `replay_version=1` export retains
 legacy replay/parity behavior and limitations; it does not repair old archives.
 
-ANYpost must route version2 response reads through the named ordered operation,
+ANYpostFE must route version2 response reads through the named ordered operation,
 honor global/per-displacement portability and per-case unavailability, prefer
 stored corrections before dependencies, and keep original persistent-ID/sample
-associations and tie identities. ANYpost integration and cross-platform,
+associations and tie identities. ANYpostFE integration and cross-platform,
 actual-scale and independent scientific acceptance remain separate owner gates.

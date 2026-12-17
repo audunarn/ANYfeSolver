@@ -1,8 +1,14 @@
 # FE solver architecture
 
-This document describes the current `anyfesolver` package architecture. See
-[`README.md`](../README.md) for the capability index and production limits, and
-[`THEORY.md`](THEORY.md) for the formulations.
+This document describes how the `anyfesolver` package is built up: its
+invariants, its modules and the order in which an analysis uses them. See the
+[`README`](../README.md) for capabilities and production limits, the
+[API reference](API.md) for every public name, and [`THEORY.md`](THEORY.md) for
+the formulations.
+
+Sections: [boundaries](#design-boundaries), [invariants](#core-invariants),
+[package layers](#package-layers), [analysis data flow](#analysis-data-flow) and
+[verification](#verification-workflow).
 
 ## Design boundaries
 
@@ -71,11 +77,19 @@ contact/fracture coverage.
 | `materials.py` | Compatibility facade over ANYmaterial's structural protocol, isotropic/orthotropic compliance, Hill-48 data, validation, and shell/beam reductions. |
 | `sections.py` | Public runtime-checkable generalized shell/beam section contracts, component orders, coercion, and validation. |
 | `shell_sections.py` / `beam_sections.py` | Concrete pre-integrated `A/B/D/As` shell and coupled 6x6 beam section implementations. |
-| `elements.py` | Triangle/quad shells, linear/quadratic Timoshenko beams, coupling elements, element matrices, nonlinear response, Mindlin initial-stress operators, and stress recovery. |
+| `elements.py` | Triangle/quad shells, linear/quadratic Timoshenko beams, coupling elements, element matrices, nonlinear response, Mindlin initial-stress operators, stress recovery, and the `create_element`/`create_shell_element` factories that select the default formulations. |
+| `e4_pl_element.py` / `e4_pl_s3_v2d_element.py` | The default four-node (E4-PL) and three-node (S3 V2D) shells. The other `e4_pl_s3*` modules hold earlier S3 formulations that saved models and evidence still refer to. |
+| `concentrated_mass.py` | Rigid mass and inertia attached to a node, with offset coupling. |
+| `pressure_regions.py` | Consistent nodal loads of a pressure on part of a shell element. |
+| `constraint_audit.py` | Provenance, feasibility and rank of supports and MPC equations before assembly. |
+| `beam_axes_check.py` | Report of where default beam axes switch on orientation-sensitive sections. |
 | `boundary.py` | Supports, prescribed DOFs, load cases, combinations, dead/current-area follower pressure, acceleration loads, in-plane edge loads, and the exact follower-pressure load tangent. |
 | `mesh_gen.py` | Solver adapters over ANYmesher's neutral panel/beam meshes, including FEModel conversion, support conventions, and exact interpolated eccentric coupling. |
 
-`ShellElement` accepts 3-, 4-, 6-, or 8-node connectivity. Production mesh
+`create_shell_element` gives E4-PL for four nodes, S3 V2D for three, and
+`ShellElement` for six and eight. `ShellElement` itself accepts 3-, 4-, 6-, or
+8-node connectivity; constructing it directly with three or four nodes gives the
+former formulations. Production mesh
 generation currently focuses on quadrilateral panel layouts, while normalized
 generated geometry and SESAM import may supply mixed supported shell topology.
 Reduced-integration Q8R is experimental, is not listed as production-qualified,
@@ -135,7 +149,9 @@ director contribution.
 | `matrix_assembly.py` | Canonical K/M/C/KG/F assembly, current-configuration external force/tangent assembly, matrix checks, vectorized shell batches, and sparsity caching. |
 | `assembly.py` | Constraint transformation, free-free nullspace solve, static single/multiple RHS, reactions, and compatibility wrappers. |
 | `linalg.py` | Matrix classes, SuperLU/PyPardiso selection, factorization handles, content-signature caches, multi-RHS solves, and inverse operators. |
-| `cases.py` | Analysis/load/prestress/result provenance objects and signatures. |
+| `analysis_session.py` | Reuse of assembled matrices and factors between analyses of one model, keyed by model revisions. |
+| `cases.py` / `outcomes.py` | Analysis/load/prestress/result provenance objects and signatures, and the common outcome of a solve. |
+| `control.py` / `threading_policy.py` | Progress, cancellation, and scoped native/Numba thread limits. |
 
 Model topology, geometry, material, boundary, mass, and MPC revisions are used
 to invalidate cached matrices, sparsity patterns, element reference data, and
@@ -151,6 +167,9 @@ against another mesh cannot leak into the model.
 
 | Module | Responsibility |
 | --- | --- |
+| `static_batch.py` / `static_envelopes.py` | Blocks of independent linear-static cases on one unchanged model, with bounded envelopes. |
+| `prepared_static.py` / `prepared_static_response.py` | Opt-in evaluators that prepare a model once and then evaluate many linear cases. `prepared_static_*` modules hold their parts. |
+| `inertia_relief.py` | Linear statics of a connected free-free model in its accelerating frame. |
 | `modal.py` | Constrained/free-free vibration modes using dense or sparse eigensolvers. |
 | `buckling.py` | Linear eigenvalue buckling, initial-stress and admissible follower-load tangents, root filtering, residuals, range targeting, and repeated-mode grouping. |
 | `nonlinear.py` | Lightweight proportional tangent-stability/limit-point monitor. |
@@ -159,6 +178,8 @@ against another mesh cannot leak into the model.
 | `arc_length.py` | Bounded spherical arc-length continuation, including current-area follower pressure, through a first limit point and guarded descending branch. |
 | `dynamics.py` | Linear implicit Newmark/HHT-alpha transient response and prescribed pressure patches. |
 | `contact.py` | Rigid-sphere impact, shell and opt-in beam contact, linear/nonlinear structural response, event subdivision, and impact damage orchestration. |
+| `activity.py` | Element softening and deletion state, what happens to loads and couplings of a deleted element, and its restart record. |
+| `nonlinear_restart.py` | Checkpoints that let a nonlinear static analysis continue in a new process. |
 
 The nonlinear paths are intentionally distinct:
 
@@ -168,9 +189,8 @@ The nonlinear paths are intentionally distinct:
   equilibrium solve with force or displacement control. Current-area follower
   pressure contributes both external force and its generally nonsymmetric
   tangent.
-- `solve_static_arc_length()` follows a bounded equilibrium path and is called
-  from `anyfesolver.arc_length`; the same follower-pressure residual/tangent is
-  available in continuation.
+- `solve_static_arc_length()` follows a bounded equilibrium path past a limit
+  point, with the same follower-pressure residual and tangent.
 - `solve_transient_sphere_impact()` chooses the linear structural path unless
   `NonlinearTransientConfig(enabled=True)` is supplied.
 
@@ -190,6 +210,9 @@ earlier loads as constant equilibrium terms.
 | `fracture.py` | Scalar damage measures, mesh-scaled/RTCL helpers, simplified erosion records, and load filtering. |
 | `recovery.py` | Unified elastic/material-history recovery, guarded shell patch recovery, selected node/element/component recovery, deterministic provenance/threading, memory estimates, and policy enforcement. |
 | `results.py` | Result containers, unified element/nodal stress recovery, reactions, and post-processing summaries. |
+| `quantities.py` | Description of each result quantity (meaning, unit, location, frame) for user interfaces. |
+| `shell_axes_outputs.py` | Opt-in shell results in chosen axes, derived from the element's own recovery. |
+| `result_capsule.py` | Export of recovery capsules, which `anyfesolver_results` evaluates later without the solver. |
 | `mass_properties.py` | Integrated mass, center of mass, and inertia diagnostics. |
 
 Corotational kinematics supports the existing layered shell and fiber-beam
@@ -287,7 +310,36 @@ resultants for compatibility and additionally carry membrane forces and bending
 moments at each Gauss point. Recovery source, history use, warnings, and any
 explicit elastic fallback are retained in result provenance.
 
+### Optional and development routes
+
+These are imported by module path. Nothing in the ordinary analyses depends on
+them, and each states its limits in its guide; the [API reference](API.md#modules-imported-by-path)
+lists them with their main names.
+
+| Package or module | Responsibility |
+| --- | --- |
+| `general_contact/` | Contact definitions and one module per static or transient contact profile. |
+| `b3_ge.py`, `ge_beam3_native.py` | Native geometrically exact three-node beam: production opt-in facade and workflow interface. |
+| `stiffened_shell.py` | Experimental shells with native or physical-point beams. |
+| `submodel_transfer.py` | Driven boundary, interface forces and error allowance of a shell submodel. |
+| `solid_submodel.py`, `solid_coupling.py`, `solid_trace.py` | One-way and two-way connection of shells to ANYsolid solids. |
+| `floating_*.py`, `marine_*.py` | Floating-body response and separate marine mechanics modules. |
+| `_light_import.py`, `_light_names.py` | Opt-in light package import for ANYfem's shell-axes child processes; an ordinary import does not use it. |
+
 ### Public API boundaries
+
+There are three levels:
+
+1. names exported by the package root, the normal entry point;
+2. modules imported by path: the facades above, `runtime` and `sesam_fem`;
+3. implementation modules: every name with a leading underscore, and the modules
+   listed at the end of the API reference. They can change without notice.
+
+[`API.md`](API.md) is generated from the source by
+`tools/generate_api_reference.py`, and `tests/test_documentation.py` fails when it
+is out of date or a public name has no description. Many files have their hash
+recorded by a source-identity record, and saved files refer to module names.
+That is why some implementation modules have no leading underscore.
 
 The package root exports the native model/analysis APIs and the generic
 generated-geometry names `GeneratedGeometryFEMConfig`,

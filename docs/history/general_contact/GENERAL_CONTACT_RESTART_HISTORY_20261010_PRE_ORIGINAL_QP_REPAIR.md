@@ -133,8 +133,8 @@ installed-artifact, force/pressure and all remaining programme gates required.
 No other-chat communication, sibling/main/original edits, publication or merging.
 Earlier chronology below is retained history; this section controls next action.
 **RESUMED,10October2026. Full C0–C9 incomplete. Check fresh scope active.json before any numerical launch.**
-Read [plan](GENERAL_CONTACT_PLAN.md), [goal](GENERAL_CONTACT_GOAL.md),
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md).
+Read [plan](../../../GENERAL_CONTACT_PLAN.md), [goal](../../../GENERAL_CONTACT_GOAL.md),
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md).
 
 ## Ownership and current source
 

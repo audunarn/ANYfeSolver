@@ -1,10 +1,10 @@
-"""Opt-in S3 V2D native-parity successor.
+"""The S3 V2D shell, the default three-node element.
 
 V2D preserves the accepted V2C MIN3/CST/PL small-strain operator and adds
 native generalized-section integration, model-bound constitutive state, and
 an element-independent corotational response.  Activity, contact, and the
-bounded stiffness-plan path are formulation-owned; activation remains
-fail-closed until its later reviewed gates are complete.
+bounded stiffness-plan path are formulation-owned, and requests outside the
+accepted scope are refused.
 
 No legacy TRI3 or qualified-Q4 mechanics are dispatched from this module.
 """

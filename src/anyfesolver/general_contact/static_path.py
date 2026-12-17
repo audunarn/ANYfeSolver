@@ -141,6 +141,12 @@ def _reported_lower_gap(certificate) -> float:
 
 @dataclass(frozen=True)
 class ContactPathControl:
+    """One displacement control: a weighted sum of nodal degrees of freedom.
+
+    Each term is ``(node_id, dof, weight)``. Use ``ContactPathControl.node`` for a
+    single degree of freedom.
+    """
+
     terms: tuple[tuple[int, str, float], ...]
     coordinate_profile: str = "translation_v1"
 
@@ -189,6 +195,12 @@ class ContactPathNodalForce:
 
 @dataclass(frozen=True)
 class ContactPathProgram:
+    """The controls, waypoints and nodal forces that a contact path solve follows.
+
+    The first waypoint is the reference pose (all zeros). Every later waypoint gives
+    one value per control, and each segment is divided into ``steps_per_segment``.
+    """
+
     controls: tuple[ContactPathControl, ...]
     waypoints: tuple[tuple[float, ...], ...]
     steps_per_segment: int = 2

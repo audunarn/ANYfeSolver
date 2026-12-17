@@ -6,13 +6,13 @@ two-body problem. Owner repository: `ANYsolver`. Governing contract:
 (read 2026-10-08). Policy: `ANY_ECOSYSTEM_RISK_PROPORTIONATE_ENGINEERING_V1`,
 revision `2026-09-24.2` (Level A development evidence only).
 
-This document describes the additive `anysolver.marine_linear` module, its
+This document describes the additive `anyfesolver.marine_linear` module, its
 admission rules, its verification evidence and its limits. It is development
 documentation, not a qualification claim.
 
 ## Scope boundary
 
-`anysolver.marine_linear` solves only the fixed-equilibrium-frame linear
+`anyfesolver.marine_linear` solves only the fixed-equilibrium-frame linear
 equation of motion with constant matrices, fixed time step and an explicit
 causal radiation-memory convolution:
 
@@ -38,7 +38,7 @@ scientific qualification.
 
 ## Public API
 
-`src/anysolver/marine_linear.py` exposes:
+`src/anyfesolver/marine_linear.py` exposes:
 
 - `MarineLinearSpec` — frozen input dataclass: `labels`, `dt`, `times`,
   `forces`, `mass_dry`, `added_mass_infinite`, `damping`, `stiffness`,
@@ -109,7 +109,7 @@ in the API and in the result force decomposition.
 ## Cancellation contract
 
 `cancel` accepts a callable returning a truthy value, or an
-`anysolver.control.CancellationToken` (duck-typed via `is_cancelled`).
+`anyfesolver.control.CancellationToken` (duck-typed via `is_cancelled`).
 It is polled at accepted-step boundaries only, after each accepted step.
 Chosen API: cancellation returns normally — never an exception — with a
 result whose `cancelled` is `True` and `complete` is `False`, and whose
@@ -121,7 +121,7 @@ are fresh copies marked read-only.
 ## Development checkpoint (final status)
 
 Implemented and verified against the assigned development criteria. New
-files only: `src/anysolver/marine_linear.py`,
+files only: `src/anyfesolver/marine_linear.py`,
 `tests/test_marine_linear.py`, `scripts/marine_linear_demo.py` and this
 document. No existing file, root `__init__`, shared integrator or sibling
 repository was touched. No blocker remains within this slice's scope.
@@ -148,7 +148,7 @@ C:/ANYworkspaceWork/anymarine-evidence/runtime/Scripts/python.exe
 - Resources: process wall 12.2 s (limit 120 s), peak sampled process-tree
   RSS 184 MiB (limit 1024 MiB), one numerical thread, JIT off, plugin
   autoload off; runner runtime record reports no source-checkout import
-  escapes and `anysolver.marine_linear` loaded from this checkout.
+  escapes and `anyfesolver.marine_linear` loaded from this checkout.
 - Evidence: `C:/ANYworkspaceWork/anymarine-evidence/solver-marine-linear-dev-02/`
   (`result.json`, `stdout.log`, `worker-record/selection.json`,
   `worker-record/runtime.json`, `worker-record/resource.json`). The
