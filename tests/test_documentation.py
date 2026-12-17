@@ -159,7 +159,9 @@ def test_readme_element_table_matches_the_factory():
         with pytest.raises(TypeError, match="reference_normal"):
             build(3, formulation=name)
     former = fe.LegacyShellElement.__name__
-    assert build(4, formulation="legacy") == build(3, formulation="legacy-s3") == former
+    assert build(4, formulation="legacy") == former
+    for name in ("legacy-s3", "legacy", "legacy-shell", "legacy-s4"):  # no reference_normal
+        assert build(3, formulation=name) == former
     assert build(6) == former
     assert build(8) == (former, 9)  # full 3 by 3 integration
     assert build(8, reduced_integration=True) == (former, 4)  # Q8R

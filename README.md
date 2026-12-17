@@ -41,7 +41,7 @@ python -m pip install ANYfeSolver==0.5.0a1
 ```
 
 The published packages contain only some of the guides linked from this page. If
-you read it there, use the repository's copy of the
+you read it there, use the checkout it was built from, or the repository's copy of the
 [API reference](https://github.com/audunarn/ANYfeSolver/blob/main/docs/API.md) and the
 [documentation guide](https://github.com/audunarn/ANYfeSolver/blob/main/docs/README.md).
 
@@ -169,12 +169,12 @@ matrix is produced by `write_production_readiness_artifacts()`.
 | Nodes | Default | Alternatives |
 | --- | --- | --- |
 | 4 | E4-PL | `formulation="legacy"`, the former Q4: deprecated, still present in 0.5.0 |
-| 3 | E4-PL S3 V2D | `formulation="legacy-s3"`, the former S3; `"e4-pl-s3-v2"`, `"e4-pl-s3-v2b"` and `"e4-pl-s3-v2c"`, study elements for flat, linear, isotropic shells |
+| 3 | E4-PL S3 V2D | `formulation="legacy-s3"`, the former S3; `"e4-pl-s3-v2"`, `"e4-pl-s3-v2b"` and `"e4-pl-s3-v2c"`, study elements for flat, linear shells of one homogeneous isotropic material per element |
 | 6 | T6 | none |
 | 8 | Q8 with full integration | `reduced_integration=True` gives Q8R, which is experimental |
 
 Use `create_shell_element`; it applies these defaults. Every three-node choice
-except `legacy-s3` needs `reference_normal`, the direction of the shell normal.
+except the former S3 needs `reference_normal`, the direction of the shell normal.
 Constructing
 `ShellElement(...)` directly gives the former formulations. Saved triangles
 without a formulation identity load as `legacy-s3`. `formulation="e4-pl-s3"` also

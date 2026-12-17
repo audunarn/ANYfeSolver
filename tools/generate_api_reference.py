@@ -339,8 +339,8 @@ DESCRIPTIONS: dict[str, str] = {
     "SHELL_MEMBRANE_VOIGT_ORDER": "Order of the in-plane shell components",
     "SHELL_TRANSVERSE_SHEAR_ORDER": "Order of the transverse shear components",
     # Elements
-    "create_shell_element": "Create a shell element for its node count: 3, 4, 6 or 8; all three-node choices except `legacy-s3` also "
-    "need `reference_normal`",
+    "create_shell_element": "Create a shell element for its node count: 3, 4, 6 or 8; every three-node choice except the former S3 "
+    "also needs `reference_normal`",
     "create_element": "Create a beam, shell or coupling element from its type name",
     "LegacyShellElement": "The shell class that holds the former Q4 and S3 formulations, and T6, Q8 and Q8R",
     "DEFAULT_Q4_FORMULATION": "Formulation `create_shell_element` uses for four-node shells",

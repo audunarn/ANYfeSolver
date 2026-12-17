@@ -120,7 +120,7 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `BeamElement` | 2-node Timoshenko beam element with 6 DOF per node | `elements` |
 | `CoupledBeamShellElement` | Kinematic MPC coupling between one eccentric beam node and one shell node | `elements` |
 | `create_element(element_type, element_id, node_ids, ...)` | Create a beam, shell or coupling element from its type name | `elements` |
-| `create_shell_element(element_id, node_ids, ...)` | Create a shell element for its node count: 3, 4, 6 or 8; all three-node choices except `legacy-s3` also need `reference_normal` | `elements` |
+| `create_shell_element(element_id, node_ids, ...)` | Create a shell element for its node count: 3, 4, 6 or 8; every three-node choice except the former S3 also needs `reference_normal` | `elements` |
 | `LegacyQ4DeprecationWarning` | Warning when the former four-node shell formulation is selected | `elements` |
 | `LegacyS3MigrationWarning` | Warning when a saved three-node shell without a formulation identifier loads as the former S3 | `elements` |
 | `LegacyShellElement` | The shell class that holds the former Q4 and S3 formulations, and T6, Q8 and Q8R | `elements` |
