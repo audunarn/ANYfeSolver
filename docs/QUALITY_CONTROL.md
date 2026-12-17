@@ -147,6 +147,10 @@ parsed, and every declared comparison meets tolerance.
 
 ## Release-scope artifacts
 
+The published packages contain only the guides listed in `MANIFEST.in`. Before
+publishing, point the two repository links in the install section of `README.md`
+at the release tag, so that package readers get the guides of their own version.
+
 ```powershell
 python scripts/run_beam_shell_verification.py `
   --output reports/beam_shell_verification/beam_shell_verification_report.json `

@@ -8,7 +8,7 @@ How the package is organised:
 2. **Modules imported by path** (`from anyfesolver.runtime import ...`): application facades and opt-in or development routes.
 3. **Implementation modules**: names with a leading underscore, and those listed in the last section. Applications should not import them.
 
-In the tables, a function shows every argument you must give. Arguments after `*` are given by name, and `...` stands for optional ones. `help(anyfesolver.<name>)` prints the full signature and limits.
+In the tables, a function shows the arguments that its signature always requires. Arguments after `*` are given by name, and `...` stands for the others, some of which a certain element or analysis can still need. `help(anyfesolver.<name>)` prints the full signature and the limits.
 
 Being callable is not a qualification claim. See the [production scope](../README.md#production-scope).
 
@@ -120,7 +120,7 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `BeamElement` | 2-node Timoshenko beam element with 6 DOF per node | `elements` |
 | `CoupledBeamShellElement` | Kinematic MPC coupling between one eccentric beam node and one shell node | `elements` |
 | `create_element(element_type, element_id, node_ids, ...)` | Create a beam, shell or coupling element from its type name | `elements` |
-| `create_shell_element(element_id, node_ids, ...)` | Create a topology-selected shell while retaining explicit rollbacks | `elements` |
+| `create_shell_element(element_id, node_ids, ...)` | Create a shell element for its node count: 3, 4, 6 or 8; all three-node choices except `legacy-s3` also need `reference_normal` | `elements` |
 | `LegacyQ4DeprecationWarning` | Warning when the former four-node shell formulation is selected | `elements` |
 | `LegacyS3MigrationWarning` | Warning when a saved three-node shell without a formulation identifier loads as the former S3 | `elements` |
 | `LegacyShellElement` | The shell class that holds the former Q4 and S3 formulations, and T6, Q8 and Q8R | `elements` |
@@ -351,7 +351,7 @@ Development profiles with a finite measured domain. Start with the [static candi
 | `solve_native_transient_pair(analysis, config, ...)` | Run an analysis from `create_native_transient_pair_analysis` | `general_contact` |
 | `solve_native_transient_shell(analysis, config, ...)` | Run an analysis from `create_native_transient_shell_analysis`, optionally from a checkpoint | `general_contact` |
 | `solve_static_contact_path(model, definition, settings, program, ...)` | Solve static contact along a path of prescribed displacements and forces | `general_contact` |
-| `solve_transient_contact(model, definition, transient, ...)` | Transient contact and impact of shells and round beams (in development). Accepts only the combinations in the [capability ledger](GENERAL_CONTACT_CAPABILITIES.md); most need an explicit opt-in | `general_contact` |
+| `solve_transient_contact(model, definition, transient, ...)` | Transient contact and impact of shells and round beams (in development). The opt-ins include two guided elastic shells, a free rigid sphere, and plastic Q4 shells of DNV-RP-C208 steel against a fixed plane; the [capability ledger](GENERAL_CONTACT_CAPABILITIES.md) lists every accepted combination and its limits | `general_contact` |
 | `TransientContactResults` | Accepted states and histories of a transient contact solve (in development) | `general_contact` |
 | `TransientContactSettings` | Settings of the original fixed-plane transient contact call | `general_contact` |
 | `validate_general_contact(model, definition, ...)` | Report every unsupported feature before contact changes the solve | `general_contact` |

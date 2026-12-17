@@ -339,6 +339,8 @@ DESCRIPTIONS: dict[str, str] = {
     "SHELL_MEMBRANE_VOIGT_ORDER": "Order of the in-plane shell components",
     "SHELL_TRANSVERSE_SHEAR_ORDER": "Order of the transverse shear components",
     # Elements
+    "create_shell_element": "Create a shell element for its node count: 3, 4, 6 or 8; all three-node choices except `legacy-s3` also "
+    "need `reference_normal`",
     "create_element": "Create a beam, shell or coupling element from its type name",
     "LegacyShellElement": "The shell class that holds the former Q4 and S3 formulations, and T6, Q8 and Q8R",
     "DEFAULT_Q4_FORMULATION": "Formulation `create_shell_element` uses for four-node shells",
@@ -455,8 +457,9 @@ DESCRIPTIONS: dict[str, str] = {
     "wet_region_load": "Nodal forces and moments of a pressure on the part of an element where the level, interpolated from its corners, is positive",
     "prepare_static_response_evaluator": "Prepare an evaluator that combines solved load patterns with one fixed baseline load case",
     "PreparedStaticResponseEvaluator": "Evaluator that combines solved load patterns with one fixed baseline load case",
-    "solve_transient_contact": "Transient contact and impact of shells and round beams (in development). Accepts only the combinations in the "
-    "[capability ledger](GENERAL_CONTACT_CAPABILITIES.md); most need an explicit opt-in",
+    "solve_transient_contact": "Transient contact and impact of shells and round beams (in development). The opt-ins include two guided elastic "
+    "shells, a free rigid sphere, and plastic Q4 shells of DNV-RP-C208 steel against a fixed plane; the "
+    "[capability ledger](GENERAL_CONTACT_CAPABILITIES.md) lists every accepted combination and its limits",
     "registered_result_quantity_ids": "All identifiers that `resolve_result_quantity` accepts",
     "ContactSolverSettings": "Limits, tolerances and integration settings of the static contact solve",
     "RigidCappedCylinder": "A rigid cylinder with end caps",
@@ -696,8 +699,9 @@ def build() -> str:
         "3. **Implementation modules**: names with a leading underscore, and those listed in the last section. "
         "Applications should not import them.",
         "",
-        "In the tables, a function shows every argument you must give. Arguments after `*` are given by name, and "
-        "`...` stands for optional ones. `help(anyfesolver.<name>)` prints the full signature and limits.",
+        "In the tables, a function shows the arguments that its signature always requires. Arguments after `*` are given "
+        "by name, and `...` stands for the others, some of which a certain element or analysis can still need. "
+        "`help(anyfesolver.<name>)` prints the full signature and the limits.",
         "",
         "Being callable is not a qualification claim. See the [production scope](../README.md#production-scope).",
         "",

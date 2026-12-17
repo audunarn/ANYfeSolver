@@ -142,7 +142,8 @@ def test_readme_element_table_matches_the_factory():
     def build(count, **options):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return type(fe.create_shell_element(1, list(range(1, count + 1)), "steel", **options)).__name__
+            built = fe.create_shell_element(1, list(range(1, count + 1)), "steel", **options)
+        return (type(built).__name__, len(built.gauss_points)) if count == 8 else type(built).__name__
 
     normal = {"reference_normal": (0.0, 0.0, 1.0)}
     assert build(4) == "QualifiedE4PLShellElement"
@@ -155,9 +156,13 @@ def test_readme_element_table_matches_the_factory():
         "e4-pl-s3-v2c": "StrictFlatLinearE4PLS3V2CShellElement",
     }.items():
         assert build(3, formulation=name, **normal) == element
+        with pytest.raises(TypeError, match="reference_normal"):
+            build(3, formulation=name)
     former = fe.LegacyShellElement.__name__
     assert build(4, formulation="legacy") == build(3, formulation="legacy-s3") == former
-    assert build(6) == build(8) == build(8, reduced_integration=True) == former
+    assert build(6) == former
+    assert build(8) == (former, 9)  # full 3 by 3 integration
+    assert build(8, reduced_integration=True) == (former, 4)  # Q8R
 
 
 def test_readme_examples_run(tmp_path):
