@@ -11,10 +11,11 @@
 - Rewrite the README, documentation guide, status and migration pages, extend the
   architecture guide and add an [examples index](examples/README.md). Move 134
   dated records that nothing depends on to `docs/history/`.
-- Static contact request identities and restart files of the native three-node
-  beam record a hash of every solver source file. As after any source change,
-  those made with an earlier revision are refused even though the mechanics are
-  the same. Nonlinear static checkpoints are not affected.
+- Static contact request identities, and the restart files of some native
+  three-node beam analyses (for example the single-beam dynamics), record a hash
+  of the solver's source files. As after any source change, those made with an
+  earlier revision are refused even though the mechanics are the same. Nonlinear
+  static checkpoints are not affected.
 - Tests no longer write JSON files into the checkout, and four such files are
   removed.
 

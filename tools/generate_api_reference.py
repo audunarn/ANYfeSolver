@@ -242,8 +242,6 @@ MAIN_NAMES = {
     "solid_coupling": ["solve_shell_solid_coupled", "CoupledSolution"],
 }
 SHOWN = 8
-#: Required arguments shown in a call; the source docstring has the rest.
-LONGEST_CALL = 6
 
 #: Implementation modules without a leading underscore.  Nothing here is meant to
 #: be imported by applications; the analysis functions use them.
@@ -307,8 +305,8 @@ IMPLEMENTATION = {
 #: Descriptions for constants, names owned by another package, and definitions in
 #: files whose bytes are recorded by a source binding or a retained inventory.
 DIAGNOSTICS = {
-    ("jit_compiler", "jit_diagnostics"): "which compiled kernels are active",
-    ("nonlinear_performance_bootstrap", "nonlinear_performance_status"): "whether the fast nonlinear assembly is active",
+    ("jit_compiler", "jit_diagnostics"): "whether Numba is used, the reason if not, and the thread settings",
+    ("nonlinear_performance_bootstrap", "nonlinear_performance_status"): "whether the fast nonlinear assembly is installed and eligible, with its cache figures",
     ("nonlinear_performance_bootstrap", "clear_nonlinear_assembly_cache"): "discard a model's assembly plan after a "
     "direct change that the model methods do not see",
 }
@@ -437,7 +435,7 @@ DESCRIPTIONS: dict[str, str] = {
     "QualifiedS3MigrationWarning": "Warning when a saved S3 element gets its new identifier; its mechanics do not change",
     "shell_formulation_diagnostics": "Report which shell formulations are selected and whether the former Q4 is in use",
     "shell_element_from_dict": "Rebuild a saved shell element; refuses an unknown formulation identifier",
-    "QualifiedE4PLS3ShellElement": "The first qualified S3 triangle (flat MITC3+ based), selected explicitly",
+    "QualifiedE4PLS3ShellElement": "The first qualified S3 triangle (flat, MITC3+ based); only by direct construction or from a saved file",
     "StrictFlatLinearE4PLS3V2ShellElement": "S3 V2 study triangle for flat, linear, isotropic shells only",
     "StrictFlatLinearE4PLS3V2BShellElement": "S3 V2B study triangle for flat, linear, isotropic shells only",
     "StrictFlatLinearE4PLS3V2CShellElement": "S3 V2C study triangle for flat, linear, isotropic shells only",
@@ -452,12 +450,13 @@ DESCRIPTIONS: dict[str, str] = {
     "evaluate_calculix_comparisons": "Compare CalculiX results with given absolute and relative tolerances",
     "threading_policy": "Set and report the number of threads used by the solver and its native libraries",
     "add_region_load": "Add a region load to a load case as nodal forces and moments",
-    "element_kernel": "Nodal forces and moments of a fully wet element per unit corner pressure, and the wet area",
+    "element_kernel": "For a fully wet element: nodal forces and moments per unit corner pressure, the area, and the area share of each corner",
     "region_wrench": "Total force and moment of a region load about a point: `(Fx, Fy, Fz, Mx, My, Mz)`",
-    "wet_region_load": "Nodal forces and moments of a pressure on the part of an element where the corner levels are positive",
+    "wet_region_load": "Nodal forces and moments of a pressure on the part of an element where the level, interpolated from its corners, is positive",
     "prepare_static_response_evaluator": "Prepare an evaluator that combines solved load patterns with one fixed baseline load case",
     "PreparedStaticResponseEvaluator": "Evaluator that combines solved load patterns with one fixed baseline load case",
-    "solve_transient_contact": "Impact of an elastic shell or round beam on rigid surfaces; plastic Q4 shells by explicit opt-in (in development)",
+    "solve_transient_contact": "Transient contact and impact of shells and round beams (in development). Accepts only the combinations in the "
+    "[capability ledger](GENERAL_CONTACT_CAPABILITIES.md); most need an explicit opt-in",
     "registered_result_quantity_ids": "All identifiers that `resolve_result_quantity` accepts",
     "ContactSolverSettings": "Limits, tolerances and integration settings of the static contact solve",
     "RigidCappedCylinder": "A rigid cylinder with end caps",
@@ -578,9 +577,9 @@ def call(node) -> str:
     arguments = node.args
     positional = arguments.posonlyargs + arguments.args
     required = [item.arg for item in positional[: len(positional) - len(arguments.defaults)]]
-    required += [f"{a.arg}=..." for a, d in zip(arguments.kwonlyargs, arguments.kw_defaults) if d is None]
-    optional = arguments.defaults or arguments.vararg or arguments.kwarg or len(required) > LONGEST_CALL
-    required = required[:LONGEST_CALL]
+    by_name = [a.arg for a, d in zip(arguments.kwonlyargs, arguments.kw_defaults) if d is None]
+    required += ["*", *by_name] if by_name else []
+    optional = arguments.defaults or arguments.vararg or arguments.kwarg
     optional = optional or any(default is not None for default in arguments.kw_defaults)
     return f"{node.name}({', '.join(required + (['...'] if optional else []))})"
 
@@ -697,6 +696,9 @@ def build() -> str:
         "3. **Implementation modules**: names with a leading underscore, and those listed in the last section. "
         "Applications should not import them.",
         "",
+        "In the tables, a function shows every argument you must give. Arguments after `*` are given by name, and "
+        "`...` stands for optional ones. `help(anyfesolver.<name>)` prints the full signature and limits.",
+        "",
         "Being callable is not a qualification claim. See the [production scope](../README.md#production-scope).",
         "",
         "## Contents",
@@ -743,7 +745,7 @@ def build() -> str:
             if not public:
                 problems.append(f"module {module} exports no names")
             main = MAIN_NAMES.get(module, public[:SHOWN])
-            problems += [f"main name {n!r} is not exported by {module}" for n in main if n not in public and find(module, n)[1] is None]
+            problems += [f"main name {n!r} is not exported by {module}" for n in main if n not in public]
             shown = ", ".join(f"`{name}`" for name in main)
             if len(public) > len(main):
                 shown += f"; [all {len(public)}](#names-by-module)"

@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -110,14 +111,18 @@ def test_every_guide_is_linked_from_the_documentation_guide():
 
 
 def test_no_link_points_at_the_former_place_of_a_moved_record():
-    """Records moved from ``docs/`` or the root to ``docs/history`` keep their names."""
+    """Records moved from ``docs/`` or the root to ``docs/history`` keep their names.
+
+    Old records also write links relative to the repository root, so a missing
+    target is tried from there too.
+    """
 
     former = {folder / path.name: path for path in (DOCS / "history").glob("*/*.md") for folder in (ROOT, DOCS)}
     stale = [
         f"{page.relative_to(ROOT).as_posix()}: {target}"
         for page in [*ROOT.glob("*.md"), *DOCS.rglob("*.md")]
         for target, file, _anchor in _links(page, errors="replace")  # some old records are not UTF-8
-        if file in former and not file.exists()
+        if not file.exists() and (file in former or (ROOT / target.partition("#")[0]).resolve() in former)
     ]
     assert not stale, stale
 
@@ -129,6 +134,30 @@ def test_no_link_points_at_the_former_place_of_a_moved_record():
 def test_guides_use_the_current_import_name(path):
     old = re.findall(r"^\s*(?:from|import) anysolver\w*.*$", _read(path), flags=re.MULTILINE)
     assert not old, old
+
+
+def test_readme_element_table_matches_the_factory():
+    import anyfesolver as fe
+
+    def build(count, **options):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return type(fe.create_shell_element(1, list(range(1, count + 1)), "steel", **options)).__name__
+
+    normal = {"reference_normal": (0.0, 0.0, 1.0)}
+    assert build(4) == "QualifiedE4PLShellElement"
+    assert build(3, **normal) == build(3, formulation="e4-pl-s3", **normal) == "NativeParityE4PLS3V2DShellElement"
+    with pytest.raises(ValueError, match="reference_normal"):
+        build(3)
+    for name, element in {
+        "e4-pl-s3-v2": "StrictFlatLinearE4PLS3V2ShellElement",
+        "e4-pl-s3-v2b": "StrictFlatLinearE4PLS3V2BShellElement",
+        "e4-pl-s3-v2c": "StrictFlatLinearE4PLS3V2CShellElement",
+    }.items():
+        assert build(3, formulation=name, **normal) == element
+    former = fe.LegacyShellElement.__name__
+    assert build(4, formulation="legacy") == build(3, formulation="legacy-s3") == former
+    assert build(6) == build(8) == build(8, reduced_integration=True) == former
 
 
 def test_readme_examples_run(tmp_path):

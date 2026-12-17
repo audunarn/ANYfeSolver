@@ -40,9 +40,10 @@ not for engineering results:
 python -m pip install ANYfeSolver==0.5.0a1
 ```
 
-The guides linked from this page are in the
-[repository](https://github.com/audunarn/ANYfeSolver/tree/main/docs). The published
-packages contain only some of them.
+The published packages contain only some of the guides linked from this page. If
+you read it there, use the repository's copy of the
+[API reference](https://github.com/audunarn/ANYfeSolver/blob/main/docs/API.md) and the
+[documentation guide](https://github.com/audunarn/ANYfeSolver/blob/main/docs/README.md).
 
 | Package | Role |
 | --- | --- |
@@ -168,13 +169,15 @@ matrix is produced by `write_production_readiness_artifacts()`.
 | Nodes | Default | Alternatives |
 | --- | --- | --- |
 | 4 | E4-PL | `formulation="legacy"`, the former Q4: deprecated, still present in 0.5.0 |
-| 3 | E4-PL S3 V2D | `formulation="legacy-s3"` |
+| 3 | E4-PL S3 V2D; needs `reference_normal` | `formulation="legacy-s3"`, the former S3; `"e4-pl-s3-v2"`, `"e4-pl-s3-v2b"` and `"e4-pl-s3-v2c"`, study elements for flat linear shells |
 | 6 | T6 | none |
 | 8 | Q8 with full integration | `reduced_integration=True` gives Q8R, which is experimental |
 
 Use `create_shell_element`; it applies these defaults. Constructing
 `ShellElement(...)` directly gives the former formulations. Saved triangles
-without a formulation identity load as `legacy-s3`. The
+without a formulation identity load as `legacy-s3`. `formulation="e4-pl-s3"` also
+gives the default S3 V2D; the first qualified S3 is reached only by constructing
+`QualifiedE4PLS3ShellElement` or loading a file that was saved with it. The
 [E4-PL migration guide](docs/E4_PL_MIGRATION.md) covers diagnostics and rollback.
 
 The S3 element refuses a triangle on a shell edge that more than two elements

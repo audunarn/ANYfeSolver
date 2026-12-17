@@ -8,6 +8,8 @@ How the package is organised:
 2. **Modules imported by path** (`from anyfesolver.runtime import ...`): application facades and opt-in or development routes.
 3. **Implementation modules**: names with a leading underscore, and those listed in the last section. Applications should not import them.
 
+In the tables, a function shows every argument you must give. Arguments after `*` are given by name, and `...` stands for optional ones. `help(anyfesolver.<name>)` prints the full signature and limits.
+
 Being callable is not a qualification claim. See the [production scope](../README.md#production-scope).
 
 ## Contents
@@ -132,7 +134,7 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `LEGACY_Q4_REMOVAL_TARGET` | Earliest release that may remove the former Q4 formulation: `0.5.0` | `elements` |
 | `QualifiedE4PLShellElement` | The E4-PL element, the default four-node shell | `e4_pl_element` |
 | `QUALIFIED_Q4_FORMULATION_ID` | Formulation identifier stored with qualified Q4 elements: `E4_PL_QUALIFIED_Q4_HYBRID_V2` | `e4_pl_element` |
-| `QualifiedE4PLS3ShellElement` | The first qualified S3 triangle (flat MITC3+ based), selected explicitly | `e4_pl_s3_element` |
+| `QualifiedE4PLS3ShellElement` | The first qualified S3 triangle (flat, MITC3+ based); only by direct construction or from a saved file | `e4_pl_s3_element` |
 | `QualifiedS3MigrationWarning` | Warning when a saved S3 element gets its new identifier; its mechanics do not change | `e4_pl_s3_element` |
 | `QUALIFIED_S3_FORMULATION_ID` | Formulation identifier stored with the first qualified S3 elements: `E4_PL_QUALIFIED_S3_COMPANION_V1` | `e4_pl_s3_element` |
 | `StrictFlatLinearCapabilityError` | An analysis asked the S3 V2 study triangle for something it does not support | `e4_pl_s3_v2_element` |
@@ -176,11 +178,11 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `RollerSupport` | Roller support constraining selected translational DOFs | `boundary` |
 | `SymmetryBC` | Symmetry boundary condition in a global coordinate plane | `boundary` |
 | `add_region_load(load_case, load)` | Add a region load to a load case as nodal forces and moments | `pressure_regions` |
-| `element_kernel(element, mesh)` | Nodal forces and moments of a fully wet element per unit corner pressure, and the wet area | `pressure_regions` |
+| `element_kernel(element, mesh)` | For a fully wet element: nodal forces and moments per unit corner pressure, the area, and the area share of each corner | `pressure_regions` |
 | `PressureRegionError` | Unsupported formulation, degenerate geometry or non-finite field | `pressure_regions` |
 | `region_wrench(load, coordinates, ...)` | Total force and moment of a region load about a point: `(Fx, Fy, Fz, Mx, My, Mz)` | `pressure_regions` |
 | `RegionLoad` | Equivalent nodal forces and moments of a pressure acting on part of one shell element | `pressure_regions` |
-| `wet_region_load(element, mesh, corner_levels, corner_pressures, ...)` | Nodal forces and moments of a pressure on the part of an element where the corner levels are positive | `pressure_regions` |
+| `wet_region_load(element, mesh, corner_levels, corner_pressures, ...)` | Nodal forces and moments of a pressure on the part of an element where the level, interpolated from its corners, is positive | `pressure_regions` |
 
 ## Linear static analysis
 
@@ -339,8 +341,8 @@ Development profiles with a finite measured domain. Start with the [static candi
 | `ContactSurface` | A named set of shell or beam elements that can touch something | `general_contact` |
 | `ContactTransientSolverControls` | Nonlinear iteration limits for the developing contact driver | `general_contact` |
 | `ContactValidationReport` | Outcome of `validate_general_contact`: status, issues and the matched profile | `general_contact` |
-| `create_native_transient_pair_analysis(formulation, definitions, boundaries, radius_a_m=..., radius_b_m=..., endpoint_policy=..., ...)` | Build the development analysis of contact between two native three-node beams | `general_contact` |
-| `create_native_transient_shell_analysis(formulation, definitions, boundaries, shell_model, shell_body_id=..., shell_element_id=..., ...)` | Build the development analysis of one native round beam against one S3 shell element | `general_contact` |
+| `create_native_transient_pair_analysis(formulation, definitions, boundaries, *, radius_a_m, radius_b_m, endpoint_policy, line_stiffness_n_per_m2, distance_tolerance_m, feature_tolerance_m, search_parameter_tolerance, maximum_search_depth, maximum_search_cells, energy_tolerance_j, force_tolerance_n, tangent_tolerance_n_per_m, maximum_integration_intervals, maximum_penetration_m, maximum_swept_intervals, ...)` | Build the development analysis of contact between two native three-node beams | `general_contact` |
+| `create_native_transient_shell_analysis(formulation, definitions, boundaries, shell_model, *, shell_body_id, shell_element_id, shell_side, radius_m, line_stiffness_n_per_m2, rim_clearance_m, geometry_tolerance_m, energy_tolerance_j, force_tolerance_n, tangent_tolerance_n_per_m, maximum_integration_intervals, maximum_penetration_m, maximum_swept_intervals, maximum_shell_displacement_m, maximum_shell_rotation_rad, ...)` | Build the development analysis of one native round beam against one S3 shell element | `general_contact` |
 | `identify_general_contact_request(model, definition, settings, ...)` | Fingerprint one static contact request without solving it | `general_contact` |
 | `recover_general_contact_shell_skins(model, definition, settings, displacements)` | Recover original paired Q4/S3 faces at explicit structural coordinates | `general_contact` |
 | `report_general_contact_capability(model, definition, ...)` | Report whether the static contact solver implements a given request | `general_contact` |
@@ -349,7 +351,7 @@ Development profiles with a finite measured domain. Start with the [static candi
 | `solve_native_transient_pair(analysis, config, ...)` | Run an analysis from `create_native_transient_pair_analysis` | `general_contact` |
 | `solve_native_transient_shell(analysis, config, ...)` | Run an analysis from `create_native_transient_shell_analysis`, optionally from a checkpoint | `general_contact` |
 | `solve_static_contact_path(model, definition, settings, program, ...)` | Solve static contact along a path of prescribed displacements and forces | `general_contact` |
-| `solve_transient_contact(model, definition, transient, ...)` | Impact of an elastic shell or round beam on rigid surfaces; plastic Q4 shells by explicit opt-in (in development) | `general_contact` |
+| `solve_transient_contact(model, definition, transient, ...)` | Transient contact and impact of shells and round beams (in development). Accepts only the combinations in the [capability ledger](GENERAL_CONTACT_CAPABILITIES.md); most need an explicit opt-in | `general_contact` |
 | `TransientContactResults` | Accepted states and histories of a transient contact solve (in development) | `general_contact` |
 | `TransientContactSettings` | Settings of the original fixed-plane transient contact call | `general_contact` |
 | `validate_general_contact(model, definition, ...)` | Report every unsupported feature before contact changes the solve | `general_contact` |
@@ -370,7 +372,7 @@ See [result capsule](RESULT_CAPSULE.md) for offline recovery without the solver.
 | `StressResult` | Stress results for a single element | `results` |
 | `clear_recovery_batch_plan(model)` | Discard the stress-recovery plan cached on a model's mesh | `recovery` |
 | `default_recovery_config(...)` | Return a full-recovery config when none is supplied | `recovery` |
-| `enforce_memory_limit(memory_estimate, resource_config, context=...)` | Raise when an estimate exceeds `ResourceConfig.memory_limit_bytes` | `recovery` |
+| `enforce_memory_limit(memory_estimate, resource_config, *, context)` | Raise when an estimate exceeds `ResourceConfig.memory_limit_bytes` | `recovery` |
 | `estimate_model_memory(model, ...)` | Estimate matrix/result storage for a model and recovery request | `recovery` |
 | `filter_reactions(reactions, ...)` | Filter reaction dictionary by requested node ids | `recovery` |
 | `MemoryEstimate` | Conservative byte estimates for common FE storage blocks | `recovery` |
@@ -394,8 +396,8 @@ See [result capsule](RESULT_CAPSULE.md) for offline recovery without the solver.
 | `resolve_result_quantity(result, quantity_id)` | Resolve one canonical quantity without inventing absent values | `quantities` |
 | `ResolvedResultQuantity` | A result quantity's description together with its data | `quantities` |
 | `ResultQuantity` | Metadata for one result field or history | `quantities` |
-| `export_recovery_capsule(evaluator, cases, model_identity=..., mesh_identity=..., ...)` | Export one recovery capsule for a completed certified pattern-case batch | `result_capsule` |
-| `export_recovery_capsule_to_sink(evaluator, cases, sink=..., model_identity=..., mesh_identity=..., ...)` | Write one recovery capsule through a sink object supplied by the caller | `result_capsule` |
+| `export_recovery_capsule(evaluator, cases, *, model_identity, mesh_identity, ...)` | Export one recovery capsule for a completed certified pattern-case batch | `result_capsule` |
+| `export_recovery_capsule_to_sink(evaluator, cases, *, sink, model_identity, mesh_identity, ...)` | Write one recovery capsule through a sink object supplied by the caller | `result_capsule` |
 | `RecoveryCapsuleError` | Refusal of a recovery-capsule export request (no capsule is emitted) | `result_capsule` |
 | `SINK_METHODS` | Methods a recovery-capsule sink must provide: `capsule_begin, capsule_case, capsule_stored, capsule_end` | `result_capsule` |
 
@@ -409,7 +411,7 @@ Provenance records, solve outcomes, progress and cancellation.
 | `load_case_ref(load_case, ...)` | Build a stable provenance reference from a load-case-like object | `cases` |
 | `load_signature_from_info(load_info)` | Hash load provenance data without storing the load vector itself | `cases` |
 | `LoadCaseRef` | Stable reference to an input load case or combination | `cases` |
-| `make_result_case(name=..., analysis_type=..., ...)` | Create a ResultCase from existing solver metadata | `cases` |
+| `make_result_case(*, name, analysis_type, ...)` | Create a ResultCase from existing solver metadata | `cases` |
 | `matrix_signature_from_info(assembly_info)` | Hash matrix topology/revision data from assembly diagnostics | `cases` |
 | `PrestressCase` | Reference to a prestress source used by KG or stress-stiffened analyses | `cases` |
 | `ResultCase` | Traceable result provenance for an analysis run | `cases` |
@@ -585,7 +587,7 @@ Evidence generators, benchmarks and reference comparisons. Not needed to run an 
 | `parse_calculix_dat` | Read buckling, frequency and reaction tables from a DAT file (ANYfileio) | `external_references` |
 | `parse_calculix_frd` | Read coordinates, displacements, reactions and stresses from an FRD file (ANYfileio) | `external_references` |
 | `resolve_calculix_executable(...)` | Resolve an explicit executable, environment override, or PATH command | `external_references` |
-| `run_calculix_reference_case(case, executable=..., ...)` | Execute one deck in an isolated case directory and validate its results | `external_references` |
+| `run_calculix_reference_case(case, *, executable, ...)` | Execute one deck in an isolated case directory and validate its results | `external_references` |
 | `write_calculix_input_deck(model, load_case, output_path, ...)` | Write through ANYfileio while preserving the solver verification sidecar | `external_references` |
 | `write_external_reference_report(...)` | Generate decks and write a JSON/Markdown report | `external_references` |
 | `CALCULIX_EXECUTABLE_ENV` | Environment variable that names the CalculiX executable: `ANYSOLVER_CALCULIX_EXECUTABLE` | `external_references` |
@@ -766,6 +768,6 @@ These have no leading underscore because recorded source hashes and saved files 
 
 Three functions in these modules are supported for diagnostics; [nonlinear performance](NONLINEAR_PERFORMANCE.md) explains them:
 
-- `anyfesolver.jit_compiler.jit_diagnostics()`: which compiled kernels are active.
-- `anyfesolver.nonlinear_performance_bootstrap.nonlinear_performance_status()`: whether the fast nonlinear assembly is active.
+- `anyfesolver.jit_compiler.jit_diagnostics()`: whether Numba is used, the reason if not, and the thread settings.
+- `anyfesolver.nonlinear_performance_bootstrap.nonlinear_performance_status()`: whether the fast nonlinear assembly is installed and eligible, with its cache figures.
 - `anyfesolver.nonlinear_performance_bootstrap.clear_nonlinear_assembly_cache(...)`: discard a model's assembly plan after a direct change that the model methods do not see.
