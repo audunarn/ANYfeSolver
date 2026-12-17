@@ -130,7 +130,7 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `DEFAULT_S3_FORMULATION` | Formulation `create_shell_element` uses for three-node shells: `e4-pl-s3-v2d` | `elements` |
 | `LEGACY_Q4_AVAILABLE_THROUGH` | Last release line that promises the former Q4 formulation: `0.4.x` | `elements` |
 | `LEGACY_Q4_REMOVAL_TARGET` | Earliest release that may remove the former Q4 formulation: `0.5.0` | `elements` |
-| `QualifiedE4PLShellElement` | Dormant qualified E4-PL element for four-node shell facets | `e4_pl_element` |
+| `QualifiedE4PLShellElement` | The E4-PL element, the default four-node shell | `e4_pl_element` |
 | `QUALIFIED_Q4_FORMULATION_ID` | Formulation identifier stored with qualified Q4 elements: `E4_PL_QUALIFIED_Q4_HYBRID_V2` | `e4_pl_element` |
 | `QualifiedE4PLS3ShellElement` | Opt-in three-node flat MITC3+ shell with three-mode PL completion | `e4_pl_s3_element` |
 | `QualifiedS3MigrationWarning` | Warning emitted for an exact, mechanics-preserving S3 identity upgrade | `e4_pl_s3_element` |

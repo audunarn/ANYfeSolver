@@ -354,6 +354,7 @@ DESCRIPTIONS: dict[str, str] = {
     "STRICT_FLAT_S3_V2C_IMPLEMENTATION_ID": "Implementation identifier of the S3 V2C study element",
     "STRICT_FLAT_S3_V2C_SELECTOR": "Selector for the S3 V2C study element",
     "StiffenerCrossSection": "Cross-section dimensions of a line stiffener (ANYmesher)",
+    "QualifiedE4PLShellElement": "The E4-PL element, the default four-node shell",
     "NativeParityE4PLS3V2DShellElement": "The S3 V2D triangle, selected with `S3_V2D_SELECTOR`",
     "NativeParityCapabilityError": "An analysis asked the S3 V2D triangle for something it does not support",
     # Analyses and assembly
