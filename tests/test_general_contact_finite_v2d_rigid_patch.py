@@ -16,7 +16,10 @@ def oracle():
 
 
 def emit(name,value):
-    root=Path(os.environ.get('FINITE_RIGID_DETAILS',os.environ.get('FINITE_RIGID_WORKFLOW','.')))
+    # Written only on request, so an ordinary run leaves no files behind.
+    folder=os.environ.get('FINITE_RIGID_DETAILS',os.environ.get('FINITE_RIGID_WORKFLOW'))
+    if folder is None:return
+    root=Path(folder)
     root.mkdir(parents=True,exist_ok=True);(root/(name+'.json')).write_text(json.dumps(json_value(value),allow_nan=False,indent=2))
 
 

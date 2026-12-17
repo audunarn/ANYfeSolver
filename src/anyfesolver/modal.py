@@ -2449,7 +2449,11 @@ def solve_free_vibration(
     current_state_element_states: Optional[Any] = None,
     current_state_num_layers: int = 5,
 ) -> ModalResult:
-    """Solve free vibration under one non-renewable qualified-family lease."""
+    """Solve for natural frequencies and mode shapes, optionally about a prestressed or committed state.
+
+    The whole call runs under one qualified-family lease: it raises if a
+    qualified element or its formulation changes while the analysis runs.
+    """
 
     exact_guard = _EXACT_QUALIFIED_COMPONENT_LIFECYCLE_GUARD
     run_under_lease = _run_with_qualified_assembly_runtime_lease

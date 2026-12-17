@@ -2,6 +2,57 @@
 
 ## Unreleased
 
+### Documentation and API structure
+
+- Add an [API reference](docs/API.md), generated from the source by
+  `tools/generate_api_reference.py` and checked by `tests/test_documentation.py`.
+  Every public name has a description. The root export list is grouped by topic;
+  no name was added to it or removed from it.
+- Rewrite the README, documentation guide, status and migration pages, extend the
+  architecture guide and add an [examples index](examples/README.md). Move 135
+  dated records that nothing depends on to `docs/history/`.
+- `anyfesolver.import_module`, the standard-library function that leaked from the
+  package root, is no longer visible. It was never in `__all__`.
+- Tests no longer write JSON files into the checkout, and four such files are
+  removed.
+
+### Corrected results
+
+- A cached PARDISO factorization of a general matrix could solve a different
+  matrix after the caller edited the CSR arrays in place. Factorizations now work
+  on a private copy ([#81](https://github.com/audunarn/ANYfeSolver/pull/81)).
+- `solve_linear(..., solver_type="minres")`, `"gmres"` and `"bicgstab"` report
+  convergence only when the true residual meets the tolerance ([#87](https://github.com/audunarn/ANYfeSolver/pull/87)).
+- A shortened last time step could reuse the factor of the previous step in linear
+  transient and sphere-impact runs. Matrix, right-hand side and update now share
+  one time step; ordinary runs change at rounding level ([#88](https://github.com/audunarn/ANYfeSolver/pull/88)).
+- PARDISO factorizations with perturbed pivots are refused instead of returned as
+  valid, and stale handles raise instead of being rebuilt ([#89](https://github.com/audunarn/ANYfeSolver/pull/89)).
+- Near-singular linear solves are checked with a known-solution probe and a
+  refinement check per right-hand side, and refused with a typed reason when they
+  cannot be certified ([#91](https://github.com/audunarn/ANYfeSolver/pull/91)).
+- PARDISO slot reuse requires float64 values; duplicate matrix entries are summed
+  ([#100](https://github.com/audunarn/ANYfeSolver/pull/100)).
+- SuperLU and the general PARDISO retry read upper-only symmetric storage as the
+  symmetric matrix, not as a triangular one ([#102](https://github.com/audunarn/ANYfeSolver/pull/102)).
+
+### Other changes
+
+- `CapacityWorkflowConfig` refuses `copy_model=False`, which changed the caller's
+  model without warning ([#73](https://github.com/audunarn/ANYfeSolver/pull/73)).
+- The inertia-relief mechanism check finishes on large models. Beyond its first
+  budget it may refuse an elastic eigenvalue between 1e-12 and about 2e-12
+  ([#104](https://github.com/audunarn/ANYfeSolver/pull/104); see `docs/INERTIA_RELIEF.md`).
+- Add shell results in chosen axes, `anyfesolver.shell_axes_outputs`, and an
+  opt-in light import for ANYfem's child processes ([#94](https://github.com/audunarn/ANYfeSolver/pull/94), [#98](https://github.com/audunarn/ANYfeSolver/pull/98), [#101](https://github.com/audunarn/ANYfeSolver/pull/101)).
+- Add the opt-in, linear-only V2D-OPT triangle. No default changes ([#96](https://github.com/audunarn/ANYfeSolver/pull/96)).
+- Speed up beam, triangle and Q4 formation, recovery, guards and nonlinear
+  assembly ([#82](https://github.com/audunarn/ANYfeSolver/pull/82)–[#85](https://github.com/audunarn/ANYfeSolver/pull/85), [#90](https://github.com/audunarn/ANYfeSolver/pull/90), [#92](https://github.com/audunarn/ANYfeSolver/pull/92), [#93](https://github.com/audunarn/ANYfeSolver/pull/93), [#95](https://github.com/audunarn/ANYfeSolver/pull/95)).
+- Require Python 3.14 ([#105](https://github.com/audunarn/ANYfeSolver/pull/105)), and add a [known-failure list](docs/KNOWN_FAILURES.md)
+  with a gate ([#103](https://github.com/audunarn/ANYfeSolver/pull/103)).
+
+### Element changes
+
 - Beam frame construction (`BeamElement` and `_beam_rotation_matrix`) skips
   NumPy dispatch overhead for C-contiguous float64 vectors and the default rigid
   arm, evaluating exactly the same expressions; results are bit-identical.

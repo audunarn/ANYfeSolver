@@ -30,6 +30,8 @@ class PressureRegionError(ValueError):
 
 @dataclass(frozen=True)
 class RegionLoad:
+    """Equivalent nodal forces and moments of a pressure acting on part of one shell element."""
+
     node_ids: tuple
     forces: np.ndarray        # (n_nodes, 3) equivalent nodal forces
     wet_area: float           # physical area of the wet region

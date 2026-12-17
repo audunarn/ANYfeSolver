@@ -15,6 +15,11 @@ def create_native_transient_shell_analysis(formulation,definitions,boundaries,sh
         tangent_tolerance_n_per_m,maximum_integration_intervals,maximum_penetration_m,
         maximum_swept_intervals,maximum_shell_displacement_m,maximum_shell_rotation_rad,
         inertia_order=24,max_iterations=12,max_backtracks=8):
+    """Build the development analysis of one native round beam against one S3 shell element.
+
+    ``formulation`` must equal ``SELECTOR``. Only the top shell skin is admitted.
+    Units are part of the argument names.
+    """
     if formulation!=SELECTOR:raise ValueError('exact native/S3 small-motion development selector required')
     if (type(definitions) is not tuple or len(definitions)!=1
             or type(definitions[0]) is not NativeBeamDefinition):
@@ -38,6 +43,7 @@ def create_native_transient_shell_analysis(formulation,definitions,boundaries,sh
 
 def solve_native_transient_shell(analysis,config,*,checkpoint=None,expected_sha256=None,
         max_steps=10000,max_cutbacks=8,minimum_dt=None,cancellation_token=None):
+    """Run an analysis from ``create_native_transient_shell_analysis``, optionally from a checkpoint."""
     if type(analysis) is not NativeShellContactAnalysis:raise TypeError('exact native/S3 development owner required')
     from anyfesolver._ge_beam3_connected_trajectory import _solve_retained_transient
     return _solve_retained_transient(analysis,config,checkpoint=checkpoint,expected_sha256=expected_sha256,

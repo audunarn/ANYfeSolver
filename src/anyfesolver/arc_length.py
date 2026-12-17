@@ -2515,7 +2515,11 @@ def solve_static_arc_length(
     contact: Any = None,
     contact_settings: Any = None,
 ) -> ArcLengthResult:
-    """Run arc-length analysis under one non-renewable family lease."""
+    """Follow a nonlinear equilibrium path past limit points with spherical arc-length control.
+
+    The whole call runs under one qualified-family lease: it raises if a
+    qualified element or its formulation changes while the analysis runs.
+    """
 
     if contact is None and contact_settings is not None:
         raise ValueError('contact_settings requires contact')

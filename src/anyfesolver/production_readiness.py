@@ -20,6 +20,8 @@ DEFAULT_PRODUCTION_READINESS_DIR = Path("reports/production_readiness/current")
 
 @dataclass(frozen=True)
 class CapabilityEntry:
+    """One row of the capability matrix: a feature, its status, gate and limits."""
+
     feature: str
     status: str
     release_gate: str
@@ -285,6 +287,7 @@ def _markdown_list(items: Iterable[str]) -> List[str]:
 
 
 def scope_statement_markdown(scope: Mapping[str, Any]) -> str:
+    """Render a production scope statement as Markdown."""
     lines = [
         "# ANYfeSolver Production Scope Statement",
         "",

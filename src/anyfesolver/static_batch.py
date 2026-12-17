@@ -17,6 +17,8 @@ from .recovery import RecoveryConfig, ResourceConfig, ResourcePolicyError, estim
 
 @dataclass(frozen=True)
 class StaticCase:
+    """One load case for ``iter_linear_batches``, with an identifier and an optional time."""
+
     case_id: str
     load_case: Any
     time: Optional[float] = None
@@ -24,6 +26,8 @@ class StaticCase:
 
 @dataclass(frozen=True)
 class StaticBatch:
+    """Displacements, per-case results and diagnostics for one solved block of cases."""
+
     input_indices: tuple[int, ...]
     case_ids: tuple[str, ...]
     times: tuple[Optional[float], ...]

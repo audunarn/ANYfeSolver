@@ -1,323 +1,302 @@
-# ANYfeSolver finite-element solver
+# ANYfeSolver
 
-`anyfesolver` is a headless structural FE solver for beam,
-shell, stiffened-panel, and cylindrical-shell analysis. It is an engineering
-solver with an explicit qualification scope, not a general-purpose CAD,
-contact, or fracture platform.
+`anyfesolver` is a headless finite-element solver for beam, shell,
+stiffened-panel and cylindrical-shell structures. It is an engineering solver
+with a stated [production scope](#production-scope), not a general-purpose CAD,
+contact or fracture platform.
 
-Start with the [documentation guide](docs/README.md) and
-[current development status](docs/STATUS.md) for maintained entry points,
-recent integrations, open limits and the historical evidence map.
+| You want to | Read |
+| --- | --- |
+| Run a first analysis | [Quick start](#quick-start) |
+| Find a function, class or module | [API reference](docs/API.md) |
+| Know what is qualified, and what is not | [Production scope](#production-scope) |
+| Know what is new and what is open | [Current status](docs/STATUS.md) |
+| Find a guide on one topic | [Documentation guide](docs/README.md) |
+| Move from `anysolver` | [Migration](MIGRATION.md) |
 
-Install the released package with:
+## Install
+
+ANYfeSolver requires Python 3.14.
 
 ```powershell
 python -m pip install ANYfeSolver
 ```
 
-For coordinated local development across sibling repositories, install the
-checkouts first:
+Version 0.5.0 in this repository is not published yet. The newest version on
+PyPI is the pre-release 0.5.0a1.
+
+To work from source, clone the sibling repositories into one folder and install
+them in this order from that folder:
 
 ```powershell
-python -m pip install -e C:\Github\ANYmaterial
-python -m pip install -e C:\Github\ANYmesh
-python -m pip install -e C:\Github\ANYfileIO
-python -m pip install C:\Github\ANYfeSolver\packages\results
-python -m pip install -e C:\Github\ANYfeSolver
+python -m pip install -e ANYmaterial
+python -m pip install -e ANYmesher
+python -m pip install -e ANYfileIO
+python -m pip install ANYfeSolver/packages/results
+python -m pip install -e ANYfeSolver
 ```
 
-### Installation and migration
+| Package | Role |
+| --- | --- |
+| `ANYmaterial` | Material data, Hill-48 yield data, DNV-RP-C208 curves |
+| `ANYmesher` | Neutral mesh topology, numbering, quality and coupling records |
+| `ANYfileio` | SESAM and CalculiX file syntax |
+| `ANYfeSolver-results` | NumPy-only offline recovery (`anyfesolver_results`); can be installed alone |
 
-`ANYfeSolver` 0.5 uses the independent `ANYfeSolver-results` 2.2 runtime, `ANYmaterial` 0.2, `ANYmesher` 0.4–0.5 and `ANYfileio` 0.3.3 or later in the 0.3 line. Install the results distribution alone for NumPy-only offline recovery. The [migration guide](MIGRATION.md) covers renamed Python imports and upgrades from `ANYsolver`.
+Optional extras: `accelerated` (Numba and PyPardiso; also available separately
+as `numba` and `pardiso`), `general-contact` (ANYgeometry), `solids` (ANYsolid),
+`marine-excitation` (ANYhydro) and `marine-morison` (ANYloads). ANYsolid,
+ANYhydro and ANYloads are not on PyPI: install their checkouts before you
+request those extras.
 
-For the marine-excitation or marine-morison extra, install the corresponding ecosystem sibling checkout before requesting the extra:
+## Quick start
 
-```powershell
-python -m pip install -e C:\Github\ANYhydro
-python -m pip install 'ANYfeSolver[marine-excitation]'
-
-python -m pip install -e C:\Github\ANYloads
-python -m pip install 'ANYfeSolver[marine-morison]'
-```
-
-Core analyses and the solver-owned generated-geometry workflow are available
-directly from `anyfesolver`; the lightweight normalized flat-panel and cylinder
-facade is exposed through `anyfesolver.runtime`:
+A 2 m steel cantilever with a 1 kN tip load, then its natural frequencies. All
+quantities are in SI units.
 
 ```python
 from anyfesolver import (
-    FEModel,
-    GeneratedGeometryFEMConfig,
-    LoadCase,
-    run_generated_geometry_fem,
-    solve_linear,
+    BeamElement, FEModel, FixedSupport, LoadCase, solve_free_vibration, solve_linear,
 )
-from anyfesolver.runtime import (
-    LightweightFEMConfig,
-    resolve_runtime_analysis,
-    run_production_fem,
-)
+
+model = FEModel("cantilever")
+model.add_material("steel", elastic_modulus=210e9, poisson_ratio=0.3, density=7850.0)
+section = {"area": 0.01, "Iy": 1e-5, "Iz": 1e-5, "J": 2e-5}
+for i in range(5):
+    model.add_node(i + 1, 0.5 * i, 0.0, 0.0)
+for i in range(4):
+    model.add_element(i + 1, BeamElement(i + 1, [i + 1, i + 2], "steel", section))
+model.add_boundary_condition(FixedSupport("root", [1]))
+
+load = LoadCase("tip")
+load.add_nodal_load(5, forces=[0.0, 0.0, -1000.0])
+displacements, info = solve_linear(model, load)
+tip = displacements[model.mesh.nodes[5].dofs[2]]
+print(f"tip deflection {1000 * tip:.3f} mm")  # -1.273; beam theory without shear: -1.270
+
+modes = solve_free_vibration(model, num_modes=2)
+print("natural frequencies [Hz]", modes.frequencies_hz)
 ```
 
-The runtime facade applies its normalized axial force, bending moment, shear
-force, torsional moment, and pressure inputs to the generated model. Set
-`LightweightFEMConfig.follower_pressure=True` only for nonlinear static or
-arc-length analysis using the `static only` or `nonlinear static` runtime
-path; incompatible linear, stepwise eigenvalue-buckling, transient, collision,
-and structured-capacity paths return an explicit `invalid_follower_pressure`
-status. Arc length retains the requested von Karman or corotational
-kinematics. Production runtime failures remain failures rather than being
-replaced by an estimator.
-
-Application integrations should use `resolve_runtime_analysis(config)` to
-reflect the solver's effective nonlinear/material/control/kinematics choices;
-the normalization helpers with leading underscores are implementation details.
-
-The generic `GeneratedGeometryFEM*` names are the preferred workflow API.
-Historical `AnyStructureFEM*` aliases remain available only for downstream
-compatibility. Material selection is owned by `ANYmaterial`; the root-level
-`dnv_c208_steel_properties()` and `dnv_c208_steel_curve()` names are temporary
-compatibility imports over its canonical table and validation.
-
-The source code and tests are authoritative. Generated reports under
-`reports/` are dated evidence snapshots and must be regenerated after solver
-changes before making release claims.
-
-## Functional overview
-
-Production four-node shell selectors use the qualified E4-PL formulation by
-default. New/current-policy three-node shell selectors use the independently
-qualified E4-PL S3 V2D companion; historical S3 records without formulation
-authority remain explicit legacy. TRI6, Q8, and Q8R remain on their established
-implementations.
-
-Qualified S3 admission intentionally fails closed where a triangle touches a
-shell edge with more than two incident elements. Automatically imprinted
-four-way sheet intersections therefore require junction-aware meshing support
-or an explicit model-level legacy-S3 rollback; the mesher never silently
-changes the formulation.
-The explicit legacy-Q4 rollback is deprecated during the 0.4.x burn-in and is
-scheduled for removal no earlier than 0.5.0; see
-[the E4-PL migration guide](docs/E4_PL_MIGRATION.md) for diagnostics, rollback,
-and release gates.
-
-| Area | Implemented functionality |
-| --- | --- |
-| Model | Six DOFs per node; SI units; materials, density, nodal mass, shell/beam topology, supports, and MPC constraints. `audit_constraints()` reports equation provenance, feasibility, structural rank, dependency depth, and independent DOFs before assembly. |
-| Materials | Constitutive objects, elastic reductions, Hill-48 yield data, and DNV curves come from `ANYmaterial`; ANYfeSolver owns their use in element integration and nonlinear solution. Orthotropic shells support material direction/angle and Hill-48 plasticity; orthotropic beams use local material axes and an explicit section torsional rigidity. |
-| Shells | 3- and 6-node triangles; 4-node MITC-style and 8-node Mindlin-Reissner quadrilaterals; isotropic, rotated orthotropic, or pre-integrated generalized `A/B/D/As` section stiffness. Generalized sections retain membrane-bending coupling and recover exact strains/resultants without inventing ply stresses. |
-| Beams | 2-node and straight-sided 3-node Timoshenko beams with axial, biaxial bending, direction-dependent shear, torsion, consistent/lumped mass options, geometric stiffness, optional fiber-section plasticity, or a fully coupled local 6x6 generalized section law. |
-| Coupling | Coincident or eccentric beam-shell MPCs, with explicit `rotating_eccentricity` selection; see [connection options and limits](docs/BEAM_SHELL_CONNECTION.md). |
-| Loads | Nodal force/moment, dead or current-area follower shell pressure, in-plane edge loads, acceleration/gravity, prescribed displacement, load combinations, proportional and staged nonlinear loads. Follower pressure includes its exact, generally nonsymmetric external-load tangent. |
-| Linear analysis | Static single- and multiple-RHS solves, reactions and MPC-force diagnostics, free-free rigid-body nullspace handling, sparse factorization reuse, and post-solve affine-constraint residual checks. |
-| Modal and mass | Consistent mass assembly, point masses, model mass/inertia properties, constrained and free-free vibration modes. |
-| Attached mass and free-body statics | [Concentrated rigid mass and inertia](docs/concentrated_mass.md), including offset coupling, and [linear inertia relief](docs/INERTIA_RELIEF.md) for the admitted connected free-free domain. |
-| Floating-body development | [Six-DOF frequency response and fixed-step transient wind-thrust feedback](docs/FLOATING_RESPONSE.md), with neutral numerical inputs, pressure-region loads and explicit small-rotation limits. Development evidence does not establish general marine qualification. |
-| Buckling | Linear eigenvalue buckling for beam axial force and shell Mindlin initial-stress resultants, including sparse shift-invert and repeated-mode diagnostics. A follower-load stiffness can be included when its constrained tangent is symmetric; a general nonsymmetric follower eigenproblem is outside scope. |
-| Nonlinear static | Incremental Newton solution, adaptive stepping, force or displacement control, dead or follower pressure, von Karman or opt-in corotational kinematics, rotated or consistent corotational tangent, layered shell J2 or orthotropic Hill-48 plasticity with safeguarded local solves and consistent tangents, beam fiber plasticity, stage-boundary commits, true preload/restart displacement control, and simplified element erosion. |
-| Continuation | Bounded Crisfield-style spherical arc-length tracing through a first limit point and a guarded descending branch, including current-area follower pressure and its load tangent. |
-| Dynamics | Newmark or HHT-alpha implicit transient response, Rayleigh damping, prescribed shell pressure patches, selected/envelope history storage, and memory preflight. |
-| Impact/contact | One rigid sphere with frictionless penalty contact against shells and opt-in beam-axis segments; event substepping, Aitken relaxation, nonlinear material response, and engineering damage/erosion options. |
-| General-contact development | Opt-in shell and declared round classical-beam static contact profiles, with exact admission and documented limits; see the [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md), [C0 shell plane](docs/GENERAL_CONTACT_C0.md), [C2 beam plane](docs/GENERAL_CONTACT_C2_BEAM_PLANE.md), [C2 beam pair](docs/GENERAL_CONTACT_C2_BEAM_PAIR.md), and [C2 radial obstacle](docs/GENERAL_CONTACT_C2_BEAM_RADIAL.md). A measured opt-in guided static candidate additionally supports deformable shell-pair normal contact, material-anchor Coulomb stick/slip friction, checkpoint restart and detached result archives; see [the static candidate guide](docs/GENERAL_CONTACT_STATIC_CANDIDATE.md). Engineering acceptance remains open. |
-| Imperfections | Stress-free eigenmode, member-bow, plate-wave, flange-twist, explicit, and composite imperfection fields. |
-| Initial fields | Element-local shell membrane/bending stress or membrane/curvature prestrain, arbitrary configured beam-fiber stress/prestrain distributions, zero-external-load equilibration, admissibility checks, and provenance kept separate from geometric imperfections. |
-| Workflows | Normalized generated geometry to static/prestress/buckling; traceable static-to-buckling-to-imperfect nonlinear-capacity workflow. |
-| Interchange | `ANYfileio` owns SESAM/CalculiX parsing, validation, neutral semantics, and guarded writing. ANYfeSolver retains only neutral-record-to-`FEModel` adapters and the legacy compatibility imports introduced for the 0.2 line. |
-| Results | Result provenance; unified elastic or committed shell-layer/beam-fiber stress recovery; Gauss-point membrane-force and bending-moment resultants for generated-geometry prestress; guarded Zienkiewicz-Zhu-style patch recovery for qualified shell neighborhoods; selected recovery; reaction filtering; validation diagnostics; deterministic baselines; benchmarks; and generated qualification reports. |
-| External verification | Reproducible CalculiX model flattening, opt-in isolated execution, solver provenance, and tolerance-controlled analytical comparison, using `ANYfileio` for deck writing and FRD/DAT parsing. Deck-only reports remain explicitly `not_executed` and make no numerical-agreement claim. |
-
-`StructuralMaterial` is a runtime-checkable, ANYmaterial-owned protocol containing
-`name`, `density`, `elastic_symmetry`, and
-`elastic_compliance_matrix()` in engineering Voigt order
-`[11, 22, 33, 23, 13, 12]`. `FEModel.register_material()` accepts compatible
-external objects through that contract;
-`FEModel.add_orthotropic_material()` constructs the canonical
-`OrthotropicMaterial`.
-
-ANYmesher owns neutral mesh topology, numbering, quality and coupling records;
-this package converts them into solver elements and exact constraints.
-ANYfileio owns SESAM and CalculiX syntax; this package converts neutral records
-to FEModel objects and retains execution and validation evidence.
-
-Every production solver uses the same fixed/MPC preflight. Invalid or cyclic
-systems fail before assembly or factorization. Linear, modal, buckling,
-nonlinear, arc-length, transient, and impact results include a normalized
-constraint residual diagnostic. Modal and buckling modes correctly verify the
-homogeneous variation equations when the base model has prescribed offsets.
-
-`ResourceConfig(solver_threads=N, assembly_threads=M)` now applies scoped
-native and Numba limits. Native pools are restored even after exceptions, and
-parallel Numba assembly suppresses nested BLAS/OpenMP pools to one thread.
-Diagnostics record requested limits, active runtime pools, the selected sparse
-backend, and any limiter/backend fallback. Omitting the resource policy retains
-the backend's existing unrestricted default.
-
-Applications that expect a large qualified-Q4 nonlinear analysis can move the
-first-use JIT cost out of the interactive solve path with an explicit warm-up:
+A plate under pressure, linear with stresses and then geometrically nonlinear:
 
 ```python
-from anyfesolver import warm_fe_solver_kernels
+from anyfesolver import (
+    LoadCase, generate_simple_panel_mesh, recover_element_stresses,
+    solve_linear, solve_static_nonlinear,
+)
 
-warm_fe_solver_kernels(include_nonlinear_static=True)
+plate = generate_simple_panel_mesh(
+    length=2.0, width=1.0, thickness=0.01, num_divisions_x=8, num_divisions_y=4
+)
+pressure = LoadCase("pressure")
+for element_id in plate.mesh.elements:
+    pressure.add_pressure_load(element_id, 10e3)
+
+displacements, info = solve_linear(plate, pressure)
+stresses = recover_element_stresses(plate, displacements)
+print("largest von Mises stress [MPa]", max(s["von_mises"].max() for s in stresses.values()) / 1e6)
+
+result = solve_static_nonlinear(plate, pressure)
+print(result.status, "at load factor", result.load_factor)
 ```
 
-This opt-in helper builds and discards a small 4x4 Q4 batch solely to prepare
-the existing native kernel. It does not change the application model, material
-state, element mechanics, or normal solver behavior.
+## How the package is organised
 
-`GeneralizedShellSectionProtocol` and `GeneralizedBeamSectionContract` are
-likewise solver-owned structural interfaces. The built-in
-`GeneralizedShellSection(A, B, D, As, ...)` accepts pre-integrated laminate or
-homogenized shell stiffness, while `GeneralizedBeamSection(stiffness, ...)`
-accepts a coupled 6x6 sectional law. They may be attached directly to elements
-or supplied inline/by name through generated geometry. Optional section mass
-data override the legacy homogeneous mass construction; otherwise the attached
-material, thickness, and legacy section geometry continue to define mass.
+1. **Root names**, `from anyfesolver import ...`: models, loads, analyses and
+   results. This is the normal entry point.
+2. **Modules imported by path**, for example `from anyfesolver.runtime import ...`:
+   application facades and the opt-in or development routes.
+3. **Implementation modules**: names with a leading underscore, and the ones
+   listed at the end of the API reference. Applications should not import them.
 
-For shells, `material_direction` is projected into the shell plane and then
-`material_angle_deg` is applied right-handed about the positive shell normal;
-without a direction, the angle starts at shell-local x. For beams, material
-axes 1/2/3 are beam-local x/y/z. Orthotropic beam sections must provide a
-positive `cross_section["torsional_rigidity"]` in N*m^2; isotropic beams retain
-`G*J`.
+The [API reference](docs/API.md) lists every public name with a one-line
+description. It is generated from the source and checked by a test.
 
-Implemented does not automatically mean qualified for every geometry or load
-regime. The live capability matrix is produced by
-`write_production_readiness_artifacts()` and the verification manifest.
+Applications that start from normalized panel or cylinder data use one of two
+workflows:
+
+- `run_generated_geometry_fem` with `GeneratedGeometryFEMConfig`: generated
+  geometry to static, prestress and buckling results. The `AnyStructureFEM*`
+  names are aliases kept for existing callers.
+- `anyfesolver.runtime.run_production_fem` with `LightweightFEMConfig`: meshing,
+  balanced end loads, pressure and the selected analysis in one call. Use
+  `resolve_runtime_analysis(config)` to see which analysis, material, control and
+  kinematics the settings lead to. A failure is returned as a failure, never
+  replaced by an estimate. `follower_pressure=True` is accepted for the
+  nonlinear static and arc-length paths only; other paths return
+  `invalid_follower_pressure`.
+
+## What it does
+
+| Area | Functionality |
+| --- | --- |
+| Model | Six DOFs per node, SI units, shell and beam topology, supports, MPC constraints, nodal and [concentrated rigid mass](docs/concentrated_mass.md). `audit_constraints()` reports provenance, feasibility, rank and independent DOFs before assembly. |
+| Materials | Isotropic and orthotropic elasticity, Hill-48 yield and DNV curves from `ANYmaterial`. Orthotropic shells take a material direction and angle; orthotropic beams use local axes and an explicit torsional rigidity. |
+| Shells | 3- and 6-node triangles, 4- and 8-node quadrilaterals. Isotropic, rotated orthotropic, or pre-integrated `A/B/D/As` sections that keep membrane-bending coupling and recover resultants. |
+| Beams | 2-node and straight 3-node Timoshenko beams: axial, biaxial bending, shear, torsion, consistent or lumped mass, geometric stiffness, optional fibre plasticity, or a coupled 6x6 section law. [Native geometrically exact beams](docs/B3_GE_PRODUCTION_OPT_IN.md) are opt-in. |
+| Coupling | Coincident or eccentric beam-shell MPCs, with explicit `rotating_eccentricity`: [connection options](docs/BEAM_SHELL_CONNECTION.md). |
+| Loads | Nodal force and moment, dead or follower shell pressure, [pressure on part of an element](docs/FLOATING_RESPONSE.md), in-plane edge loads, acceleration, prescribed displacement, combinations, proportional and staged programmes. |
+| Linear statics | One or many load cases, reactions and MPC forces, free-free models, factorization reuse, [static batches](docs/static_batches.md), [inertia relief](docs/INERTIA_RELIEF.md). Opt-in [prepared evaluators](docs/PREPARED_STATIC_EVALUATOR.md) serve many cases on one unchanged model. |
+| Modal and mass | Constrained and free-free modes, optional prestress, model mass, centre and inertia. |
+| Buckling | Linear eigenvalue buckling from beam axial force and shell membrane/bending resultants, repeated-mode diagnostics, and follower-load stiffness when the constrained tangent is symmetric. |
+| Nonlinear statics | Incremental Newton with adaptive steps, force or displacement control, von Karman or opt-in corotational kinematics, layered J2 or Hill-48 shell plasticity, beam fibre plasticity, staged preload and restart. |
+| Continuation | [Arc length](docs/ARC_LENGTH.md) through a first limit point and a guarded descending branch, including follower pressure. |
+| Dynamics | Newmark or HHT-alpha transient response, Rayleigh damping, pressure patches, selected or enveloped histories, memory preflight. |
+| Impact | One rigid sphere against shells and opt-in beam segments: frictionless penalty contact, event substeps, nonlinear material, and engineering damage/erosion. |
+| General contact (opt-in, development) | Shell and round-beam static profiles, and a guided static candidate with shell-pair contact, Coulomb friction and restart. Start with the [static candidate guide](docs/GENERAL_CONTACT_STATIC_CANDIDATE.md) and the [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md). |
+| Submodelling | [Displacement-driven shell submodels](docs/SUBMODEL_TRANSFER_CONTRACT.md), [one-way shell-to-solid submodels](docs/SOLID_SUBMODEL.md), and a private [two-way coupled solve](docs/SOLID_COUPLING.md) used by ANYfem. |
+| Floating and marine (development) | [Six-DOF floating response with wind feedback](docs/FLOATING_RESPONSE.md), and separate rigid-body, radiation, Morison, mooring and seabed modules listed in the [API reference](docs/API.md#marine-mechanics-development). |
+| Imperfections and initial fields | Stress-free eigenmode, bow, plate-wave, flange-twist, explicit and composite imperfections; initial shell stress or prestrain and beam-fibre fields, equilibrated without external load. |
+| Workflows | Generated geometry to static, prestress and buckling; static to buckling to imperfect nonlinear capacity. |
+| Results | Elastic or history-aware stress recovery, patch recovery, reactions, quantity descriptions, opt-in shell results in chosen axes (`anyfesolver.shell_axes_outputs`), [recovery capsules](docs/RESULT_CAPSULE.md) for offline use, and provenance on every result. |
+| Interchange | Adapters between `ANYfileio` records and `FEModel`; CalculiX deck writing and result comparison. |
+
+Implemented does not mean qualified for every geometry or load. The capability
+matrix is produced by `write_production_readiness_artifacts()`.
+
+## Element defaults
+
+| Nodes | Default | Alternatives |
+| --- | --- | --- |
+| 4 | E4-PL | `formulation="legacy"`, the former Q4: deprecated, still present in 0.5.0 |
+| 3 | E4-PL S3 V2D | `formulation="legacy-s3"` |
+| 6, 8, 8R | Established T6, Q8 and Q8R | none |
+
+Use `create_shell_element`; it applies these defaults. Constructing
+`ShellElement(...)` directly gives the former formulations. Saved triangles
+without a formulation identity load as `legacy-s3`. The
+[E4-PL migration guide](docs/E4_PL_MIGRATION.md) covers diagnostics and rollback.
+
+The S3 element refuses a triangle on a shell edge that more than two elements
+share. Four-way sheet intersections therefore need junction-aware meshing or an
+explicit `legacy-s3` choice; the mesher never changes the formulation silently.
+
+## Behaviour worth knowing
+
+- **Constraints.** Every production solver runs the same support and MPC
+  preflight. Invalid or cyclic systems fail before assembly, and results carry a
+  normalized constraint residual. Modes are checked against the homogeneous
+  equations when the model has prescribed offsets.
+- **Threads.** `ResourceConfig(solver_threads=N, assembly_threads=M)` limits
+  native and Numba threads for one call and restores them afterwards, also after
+  an exception. Without it the backend's own defaults apply.
+- **First-call delay.** `warm_fe_solver_kernels(include_nonlinear_static=True)`
+  compiles the nonlinear Q4 kernels before an interactive session needs them. It
+  does not touch the application model.
+- **External materials and sections.** `FEModel.register_material()` accepts any
+  object with `name`, `density`, `elastic_symmetry` and
+  `elastic_compliance_matrix()` in the order `[11, 22, 33, 23, 13, 12]`.
+  `GeneralizedShellSection(A, B, D, As, ...)` and
+  `GeneralizedBeamSection(stiffness, ...)` attach pre-integrated sections to
+  elements or generated geometry; optional section mass replaces the homogeneous
+  mass.
+- **Material axes.** For shells, `material_direction` is projected into the shell
+  plane and `material_angle_deg` is applied right-handed about the positive
+  normal; without a direction the angle starts at shell-local x. Beam material
+  axes 1/2/3 are beam-local x/y/z. Orthotropic beams need a positive
+  `cross_section["torsional_rigidity"]` in N m²; isotropic beams use `G*J`.
 
 ## Production scope
 
 The qualified target is thin flat or cylindrical shell structure, with beam
-stiffeners/girders represented through the documented coupling, inside the
-verified mesh, material, distortion, eccentricity, and load ranges.
+stiffeners and girders connected through the documented coupling, inside the
+verified mesh, material, distortion, eccentricity and load ranges. Run
+`validate_production_model()` and the analysis-specific preflight checks before
+production use.
 
-Important limits:
+Limits, by subject:
 
-- no arbitrary CAD topology or automatic general-purpose meshing;
-- no arbitrary 3-D anisotropic material law, ply-stack integration, ply stress
-  recovery, tension/compression-asymmetric composite failure, or progressive
-  composite damage. Pre-integrated linear shell `A/B/D/As` and beam 6x6
-  section laws are supported, including their elastic couplings;
+**Geometry, elements and materials**
+
+- No arbitrary CAD topology or automatic general-purpose meshing.
 - Q8R is experimental: its hourglass stabilization is not qualified for thin
-  bending and it is deliberately excluded from nonlinear batch acceleration;
-- the 3-node quadratic beam is straight-sided; curved members must be
-  represented by straight beam segments until a true curved formulation is
-  implemented;
-- the shell initial-stress operator covers the in-plane `N`, `M`, and `H`
-  stress moments acting on Mindlin midsurface translations and director
-  gradients; it does not add drilling, transverse-normal-stress, or a
-  geometrically exact finite-rotation shell/director formulation;
-- current-area follower pressure is supported in nonlinear static and
-  arc-length analyses, with its exact load tangent. Linear/dead pressure
-  remains the default. Linear buckling rejects a constrained nonsymmetric
-  follower-pressure pencil because general complex nonconservative
-  eigenanalysis is not implemented;
-- no general shell-shell, body-body, rolling, or self-contact; deformable shell-pair normal contact and frictional contact exist only as the measured opt-in guided static candidate scope (guided shell pairs against rigid tools or each other, material-anchor Coulomb stick/slip) with the documented limits in [the static candidate guide](docs/GENERAL_CONTACT_STATIC_CANDIDATE.md);
-- no fluid-structure interaction, cavitation, or water-entry model;
-- no cohesive cracks, remeshing, material separation, or fracture-mechanics
-  claim—the erosion models are engineering screens;
-- no unrestricted deep post-buckling or automatic bifurcation branch switching;
-- the consistent corotational tangent includes frame derivatives and is
-  selected automatically for follower pressure, but its numerical
-  frame-sensitivity evaluation is costlier than the rotated tangent used by
-  default for ordinary corotational solves;
-- material-history-aware recovery requires retained, matching committed
-  nonlinear layer/fiber states; missing or invalid state is reported and the
-  affected components fall back explicitly to elastic reconstruction;
-- for legacy isotropic plastic histories, `von_mises` retains the established
-  return-mapped shell in-plane or beam-fiber scope. Orthotropic results keep
-  `von_mises` as the conventional invariant of the physical stress, including
-  matching elastic transverse shear/torsion reconstruction, while
-  `equivalent_stress` and `hill_utilization` remain explicitly scoped to the
-  Hill-return-mapped components. `mixed_reconstruction_von_mises` and recovery
-  provenance identify that mixed constitutive scope;
-- the guarded patch-recovery fit is qualified only for locally planar,
-  consistently oriented, homogeneous, full-integration Q4 or Q8 shell
-  neighborhoods. Discontinuities remain separate, and the optional normalized
-  stress-L2 discrepancy is a diagnostic—not an energy-norm error estimate;
-- initial stress/prestrain fields are qualified only in element-local reference
-  coordinates with `kinematics="von_karman"`. Shell fields use the documented
-  membrane/positive-face-bending convention, and beam fields require a
-  configured fiber section. Input stress must be admissible for the supplied
-  hardening state; equilibration may redistribute it and does not reconstruct
-  the manufacturing history. A field-bearing restart also requires its
-  matching converged displacement vector;
-- the analytical plane-stress tangent is branch-consistent. The numerical
-  derivative remains an oracle and automatic invalid-row fallback; local
-  yield-residual nonconvergence fails closed;
-- no unverified material laws or distortion ranges;
-- orthotropic and generalized-section shells use the general
-  element/nonlinear paths and report deterministic fallback diagnostics;
-  generalized beams use the general element path, while the existing
-  accelerated shell kernels remain isotropic homogeneous-section only;
-- generalized-section recovery is resultants-only. CalculiX export rejects
-  these sections because the current deck mapping cannot preserve their
-  coupling; use analytical or a dedicated section-capable reference model;
-- SESAM `FEModel` export remains outside the supported interchange gate;
-- CalculiX comparison requires a compatible local executable and an explicit
-  execution request. Deck generation alone is a reproducibility handoff, not
-  external numerical evidence.
+  bending, and it is excluded from nonlinear batch acceleration.
+- The 3-node quadratic beam is straight. Represent curved members by straight
+  segments, or use the opt-in native beam inside its own limits.
+- No arbitrary 3-D anisotropic law, ply-stack integration, ply stress recovery,
+  tension/compression-asymmetric composite failure or progressive composite
+  damage. Pre-integrated linear shell `A/B/D/As` and beam 6x6 section laws are
+  supported, including their couplings.
+- Orthotropic and generalized-section elements use the general element paths and
+  report the fallback. The accelerated shell kernels are isotropic and
+  homogeneous only.
+- No unverified material laws or distortion ranges.
 
-Use `validate_production_model()`, the analysis-specific preflight checks, and
-the generated production-scope artifacts before production use.
+**Buckling and nonlinear analysis**
 
-## Documentation map
+- The shell initial-stress operator covers the in-plane `N`, `M` and `H` stress
+  moments on Mindlin translations and director gradients. It adds no drilling,
+  transverse-normal-stress or geometrically exact finite-rotation terms.
+- Follower pressure is supported in nonlinear static and arc-length analysis
+  with its exact load tangent; dead pressure is the default. Linear buckling
+  rejects a constrained nonsymmetric follower pencil.
+- No unrestricted deep post-buckling or automatic branch switching.
+- The consistent corotational tangent includes frame derivatives and is selected
+  automatically for follower pressure. It costs more than the rotated tangent,
+  which is the default for ordinary corotational solves.
+- Initial stress and prestrain fields are qualified only in element-local
+  reference coordinates with `kinematics="von_karman"`. Beam fields need a fibre
+  section. Input stress must be admissible for the hardening state; equilibration
+  may redistribute it and does not reconstruct the manufacturing history. A
+  restart also needs its matching converged displacements.
+- The analytical plane-stress tangent is branch-consistent. The numerical
+  derivative is an oracle and the automatic fallback for invalid rows; local
+  yield nonconvergence fails closed.
 
-- [Documentation guide](docs/README.md): topic navigation and retained evidence locations.
-- [Current status](docs/STATUS.md): integrated source, dated verification and open follow-ups.
-- [`ARCHITECTURE.md`](docs/ARCHITECTURE.md): package boundaries, analysis flow, and
-  invariants.
-- [`THEORY.md`](docs/THEORY.md): implemented formulations and validity limits.
-- [`ARC_LENGTH.md`](docs/ARC_LENGTH.md): continuation controls and use.
-- [`NONLINEAR_PERFORMANCE.md`](docs/NONLINEAR_PERFORMANCE.md): nonlinear assembly,
-  sparse backend, threading, and diagnostics.
-- [`QUALITY_CONTROL.md`](docs/QUALITY_CONTROL.md): verification commands, evidence
-  hierarchy, and development/integration/release boundaries.
-- [`reference_cases/README.md`](docs/reference_cases/README.md):
-  local CalculiX/PrePoMax reference-case layout.
-- [`MIGRATION.md`](MIGRATION.md): source provenance, inclusion boundary, and
-  import changes.
-- [`extract_mat_mesh_io_performance_review.md`](reports/extract_mat_mesh_io_performance_review.md):
-  dated extraction, assembly, nonlinear, MPC and buckling performance evidence.
-## Basic verification
+**Contact, fluids and fracture**
 
-Linear free-free accelerating-frame statics is available through
-`solve_inertia_relief`; see [inertia relief](docs/INERTIA_RELIEF.md) and the
-[free bar example](examples/inertia_relief.py) for scope, accelerations,
-effective loads and numerical diagnostics.
+- No general shell-shell, body-body, rolling or self-contact. Deformable
+  shell-pair contact with friction exists only as the guided static candidate,
+  with the limits in [its guide](docs/GENERAL_CONTACT_STATIC_CANDIDATE.md).
+- No general fluid-structure interaction, cavitation or water entry. The marine
+  and floating modules are development routes and carry no marine qualification.
+- No cohesive cracks, remeshing, material separation or fracture mechanics. The
+  erosion models are engineering screens.
 
-From the repository root:
+**Recovery and interchange**
+
+- History-aware recovery needs the matching committed layer or fibre states.
+  Missing or invalid state is reported, and the affected components fall back to
+  elastic reconstruction.
+- For isotropic plastic histories `von_mises` keeps the return-mapped in-plane or
+  fibre scope. For orthotropic results it is the conventional invariant of the
+  physical stress, including elastic transverse shear and torsion, while
+  `equivalent_stress` and `hill_utilization` cover only the Hill-mapped
+  components. `mixed_reconstruction_von_mises` and the provenance identify this
+  mixed scope.
+- Patch recovery is qualified only for locally planar, consistently oriented,
+  homogeneous, full-integration Q4 or Q8 neighbourhoods. Its optional stress-L2
+  discrepancy is a diagnostic, not an energy-norm error estimate.
+- Generalized-section recovery gives resultants only, and CalculiX export rejects
+  these sections because the deck cannot keep their coupling.
+- SESAM export of an `FEModel` is not supported.
+- A generated CalculiX deck is not evidence. A comparison needs a compatible
+  executable and an explicit execution request.
+
+## Verification
 
 ```powershell
+$env:OPENBLAS_CORETYPE = "Haswell"
 python -m pytest tests -q -p no:cacheprovider
 python run_qc.py --no-save
 python scripts/run_fe_verification.py
 ```
 
-The last command regenerates the canonical JSON and Markdown evidence under
-`reports/verification/`. Its default external-reference mode generates
-handoff decks with status `not_executed`; that status is not a pass or a claim
-of numerical agreement. To execute the comparisons, provide a compatible
-CalculiX executable on `PATH`, through `ANYSOLVER_CALCULIX_EXECUTABLE`, or with
-`--calculix`, and run:
+The bitwise references in `tests/data` were made with
+`OPENBLAS_CORETYPE=Haswell`, which `scripts/run_portable_ci.py` also sets. Without
+it, AVX-512 machines give last-bit differences.
+`ANYSOLVER_EXACT_REFERENCE_HASHES=1` demands bit equality where the default is a
+1e-10 relative tolerance. Tests that are known to fail are in
+[known failures](docs/KNOWN_FAILURES.md).
 
-```powershell
-python scripts/run_fe_verification.py --execute-calculix
-```
-
-Committed bitwise references (`tests/data/*.checkpoint`, protected hashes) were
-generated with `OPENBLAS_CORETYPE=Haswell`, the AVX2 baseline that
-`scripts/run_portable_ci.py` pins for CI. On AVX-512 machines OpenBLAS otherwise
-selects different kernels and last-bit differences appear, so run the tests with
-`OPENBLAS_CORETYPE=Haswell` (PowerShell: `$env:OPENBLAS_CORETYPE = "Haswell"`)
-or through `scripts/run_portable_ci.py`. See
-`docs/agent_plans/CI_SHARD_TIMEOUT_20261116.md`. The corotational S3-R1 displacement
-hashes are compared by stored vector with a 1e-10 relative tolerance; a pinned
-environment lane can demand bit equality with `ANYSOLVER_EXACT_REFERENCE_HASHES=1`.
-
-An external case becomes passing evidence only after isolated execution,
-successful FRD/DAT parsing, and every declared comparison meeting its
-tolerance.
+`run_fe_verification.py` writes reports below `reports/verification/`. They are
+dated evidence for the commit that produced them; regenerate them before making
+release claims. Add `--execute-calculix` to run the CalculiX comparisons, with
+the executable on `PATH`, in `ANYSOLVER_CALCULIX_EXECUTABLE` or given by
+`--calculix`. Without it the decks have status `not_executed`, which is not a
+pass. [Quality control](docs/QUALITY_CONTROL.md) describes the checks for each
+development, integration and release step.
 
 ## License
 
@@ -327,5 +306,3 @@ License 2.0. See [LICENSE](LICENSE) for the full terms and
 
 Earlier published versions remain available under the licence terms that
 applied to those versions.
-
-ANYfeSolver requires Python 3.14. The optional CPython 3.11 Windows x64 source-authority accelerator is therefore dormant: it is never built, and the complete Python guard always runs. Its design preserves the complete literal guard and every existing safe point. See [native source-authority guard](docs/NATIVE_SOURCE_AUTHORITY.md) for build, fallback, admission and bounded evidence details.
