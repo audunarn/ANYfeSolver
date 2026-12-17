@@ -154,7 +154,7 @@ scientific decisions, numerical targets and exact frozen boundaries remain bindi
 Prospective transition: the requested Claude Opus5.5/MAX status review completed
 against paused HEAD `d76acf7e`; Astra adjudicated its recommendations. Its targeted
 ledger/source inspection covers the full programme for planning, not exhaustive
-per-row scientific acceptance. [Review and adjudication](../contact_astra_opus_status_review_20261009/ASTRA_ADJUDICATION.md)
+per-row scientific acceptance. Review and adjudication (archived, not in this checkout)
 retain the report, inspection limits, initial connection failure and subsequent
 explicitly approved data transfer. The original plan/goal are byte-preserved there.
 No product work or numerical execution occurred in this review. The
@@ -169,7 +169,7 @@ of1/2048 under unchanged50um/depth7/node1024; unsafe full proposal still refused
 This is a32-fold larger certified step, not whole-route runtime improvement.
 Separate Mistral source scrutiny found no correctness defect; kernel same-family
 limits and no engineering acceptance are explicit in the
-[delivery record](docs/GENERAL_CONTACT_JOINT_DUAL_DELIVERY_20261010.md).
+[delivery record](docs/history/general_contact/GENERAL_CONTACT_JOINT_DUAL_DELIVERY_20261010.md).
 DEV300 is closed; next admit one unchanged full eight-increment trajectory in a
 fresh source-bound scope. Do not run another parameter/refinement campaign.
 The remaining paragraphs retain earlier decisions and their original meanings.
@@ -182,11 +182,11 @@ This is one local comparison, not complete-route acceleration. Exact refusing7/3
 point witnesses are nonviolating; whole-overlap minimum remains inconclusive.
 Both new execution scopes are closed; no automatic full solve or budget reuse.
 Mistral completed the independent source review of this slice, with no correctness
-defect found and optional hardening. Its [report](../contact_mistral_start_reuse_review_20261010/MISTRAL_CONTINUATION_OUTPUT.md)
+defect found and optional hardening. Its report (archived, not in this checkout)
 does not establish pressure-core or engineering acceptance. Astra is not the
 independent reviewer; historical Astra feedback remains supporting evidence.
 Mistral owns the next bounded constrained-gap kernel outcome under the
-[implementation brief](docs/GENERAL_CONTACT_CONSTRAINED_GAP_MISTRAL_BRIEF_20261010.md).
+[implementation brief](docs/history/general_contact/GENERAL_CONTACT_CONSTRAINED_GAP_MISTRAL_BRIEF_20261010.md).
 Resolve the exact remaining certificate uncertainty before another full run;
 fresh source-bound focused admission follows the reviewable candidate, not a
 reopened old balance. Search-reuse checkpoint82ab600c preserves completed work.
@@ -249,7 +249,7 @@ proposal/certificate, including after fallback. This does not prove topology-bra
 differentiability or universal descent. The old trace lacks current mu/z and material
 origin, so no literal derivative replay is claimed. Use one analytical coupled/caller
 verification stage and capture those fields in the next unchanged eight-step run.
-[Focused Astra source assessment](../contact_d1_merit_direction_independent_review_20261010/ASTRA_ADJUDICATION.md)
+Focused Astra source assessment (archived, not in this checkout)
 records the actual Opus CLI timeout180.269s with no readable report; no independent
 family findings or pressure acceptance are inferred. No retry of that closed attempt.
 No broad diagnostic campaign or new continuation stack is authorized by this choice.
@@ -477,7 +477,7 @@ Acceptance, application admission, publication and release stay separate decisio
 
 ### 10 October: claim-bound review disposition and next connected closure
 
-[Actual Opus5.5/MAX report and Astra adjudication](../contact_d1_prospective_acceptance_20261010/ASTRA_ACCEPTANCE_ADJUDICATION.md)
+Actual Opus5.5/MAX report and Astra adjudication (archived, not in this checkout)
 completed on the exact648 wheel:760.1165039s,53 read-only tool calls, no numerics.
 Root adopted findings in LEAD_REVIEW_ADOPTION.json, not engineering acceptance.
 Pre-existing complete-target-coverage, physical-rim and prescribed-normal rules

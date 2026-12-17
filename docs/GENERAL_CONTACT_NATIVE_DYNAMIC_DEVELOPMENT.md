@@ -1,6 +1,6 @@
 # Native contact-free dynamics — development use
 
-The separate `anysolver.ge_beam3_native_dynamics` interface composes the retained
+The separate `anyfesolver.ge_beam3_native_dynamics` interface composes the retained
 native beam mechanics, finite inertia and SO(3) midpoint owner. It is **tested
 and independently reviewed for bounded development use**, not accepted C7 or a
 released dynamics capability. The historical native static selector is unchanged.

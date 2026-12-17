@@ -2,7 +2,7 @@
 
 **Updated:** 28 September 2026. **Status:** D1 development, not independently accepted or released. Worktree `C:\ANYworkspaceWork\ANYsolver-general-contact`, branch `codex/general-contact-core`, starting HEAD `3196ed00`; concurrent primary-repository ownership is separate. Policy: `ANY_ECOSYSTEM_RISK_PROPORTIONATE_ENGINEERING_V1` revision `2026-09-24.2`.
 
-The full pre-monolithic note is retained [here](docs/GENERAL_CONTACT_RESTART_PRE_MONOLITHIC_20260928.md), older history in [the archive](docs/GENERAL_CONTACT_RESTART_ARCHIVE_20260928.md) and [history](GENERAL_CONTACT_HISTORY.md), and claim-specific failures and authorities in their linked reviews. The active [D1 gap map](docs/GENERAL_CONTACT_D1_ACCEPTANCE_GAP_MAP.md) and [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) govern the next action. Historical failed evidence, frozen or consumed execution authorities, scientific gates and the C0–C9 scope are unchanged.
+The full pre-monolithic note is retained [here](docs/history/general_contact/GENERAL_CONTACT_RESTART_PRE_MONOLITHIC_20260928.md), older history in [the archive](docs/history/general_contact/GENERAL_CONTACT_RESTART_ARCHIVE_20260928.md) and [history](GENERAL_CONTACT_HISTORY.md), and claim-specific failures and authorities in their linked reviews. The active [D1 gap map](docs/GENERAL_CONTACT_D1_ACCEPTANCE_GAP_MAP.md) and [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) govern the next action. Historical failed evidence, frozen or consumed execution authorities, scientific gates and the C0–C9 scope are unchanged.
 
 ## Current decision and evidence
 

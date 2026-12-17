@@ -3,7 +3,7 @@
 Select `CURVED_Q4_POINT_MATERIAL_REFERENCE_V1` explicitly in the existing
 `LinearDefinition.shell_reference_policy`, together with
 `Q4_ALGORITHMIC_PULLBACK_V1`. Construct the owner through
-`anysolver.stiffened_shell.create_analysis`. This separate development policy
+`anyfesolver.stiffened_shell.create_analysis`. This separate development policy
 admits planar Q4 facets on a curved reference, full-pose point attachments,
 optional isotropic shell J2, and native generalized B3 yielding/hardening.
 Its model identity differs from the older curved elastic policy. Coincident
@@ -57,9 +57,9 @@ beam definitions. Accepted solver state still needs its separate checkpoint.
 Capabilities and persistence remain `EXPERIMENTAL_NOT_QUALIFIED`.
 
 Development evidence, including failed attempts, artifact identities and precise
-checks: [curved material slice](agent_plans/development/r8-curved-material-20261003/results.md).
+checks: curved material slice (archived, not in this checkout).
 
-[Predecessor-aware recovery evidence](agent_plans/development/r8-curved-predecessor-20261003/results.md).
+Predecessor-aware recovery evidence (archived, not in this checkout).
 
 The existing `create_stress_free_point_reference` also admits a virgin material
 definition, returning the distinct
@@ -72,7 +72,7 @@ and plasticity, rigid covariance of a yielded reference model, and a nonrigid
 material panel with both-domain yielding and restart. These do not qualify
 imperfect material capacity, arbitrary geometry or the complete G4C scope.
 
-[Virgin material reference evidence](agent_plans/development/r8-material-reference-20261003/results.md).
+Virgin material reference evidence (archived, not in this checkout).
 
 The existing `continue_arc_length` operation also admits accepted curved-material
 point states with affine nodal dead translations. It uses a distinct material
@@ -86,7 +86,7 @@ For translation displacement control, first solve or restore an accepted
 force-controlled seed, then use the existing public request:
 
 ```python
-control = anysolver.stiffened_shell.DisplacementControl("beam", node_id, 2)
+control = anyfesolver.stiffened_shell.DisplacementControl("beam", node_id, 2)
 result = analysis.solve(actions, target_displacements_m,
                         displacement_control=control)
 ```

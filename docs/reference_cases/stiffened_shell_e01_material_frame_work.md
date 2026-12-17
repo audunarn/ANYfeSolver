@@ -136,11 +136,11 @@ different kinematic channels; they do not establish which engineering law is
 correct or an external error percentage. Root-coordinate maxima are zero and
 3.968317941e-22 respectively.
 
-Raw [execution/logs](../../.qualification/b3-ge-e4-pl/r8-e01-material-frame-work-dev-20261005-v1/focused-v2/),
-[JUnit](../../.qualification/b3-ge-e4-pl/r8-e01-material-frame-work-dev-20261005-v1/junit-v2.xml),
-[source/input bindings](../../.qualification/b3-ge-e4-pl/r8-e01-material-frame-work-dev-20261005-v1/binding-v2.json),
-[effective runtime](../../.qualification/b3-ge-e4-pl/r8-e01-material-frame-work-dev-20261005-v1/runtime-v2.json)
-and [saved diagnostics](../../.qualification/b3-ge-e4-pl/r8-e01-material-frame-work-dev-20261005-v1/saved-fields-v2.json)
+Raw execution/logs (archived, not in this checkout),
+JUnit (archived, not in this checkout),
+source/input bindings (archived, not in this checkout),
+effective runtime (archived, not in this checkout)
+and saved diagnostics (archived, not in this checkout)
 remain together. The source/input binding predates this results prose; the
 tested V1 script and test bytes are unchanged in that record. Its source hash
 does not bind the newer V2 sided-spin output. No different-family scientific
@@ -161,7 +161,7 @@ remain mandatory. No external execution or new refinement authority follows.
 
 ## V2 incident-host result
 
-The [V2 saved-field check](../../.development/e01-spin-sides-20261008-v1/results.md)
+The V2 saved-field check (archived, not in this checkout)
 passed 16 focused source controls and preserved both original capture hashes.
 At the interior edge stations, the largest right-minus-left recovered spin
 jumps are `8.728590078236072e-8 rad` (native) and
@@ -175,9 +175,9 @@ comparison. It neither changes the existing nodal-pose point law nor proves
 that either shell or connection is wrong. V1 executed evidence remains bound
 to V1 source; V2 has its own receipt and raw saved-field output. The quoted
 cross-model maxima cover interior stations only; the tip's selected-host
-difference is about `2.94448e-8 rad`. An [affected test-only delta](../../.development/e01-spin-sides-20261008-v2/results.md)
+difference is about `2.94448e-8 rad`. An affected test-only delta (archived, not in this checkout)
 also passed terminal-host, external capture and root refusal checks without
-regenerating the saved fields. A [supporting source review](../../.development/e01-spin-sides-20261008-v1/review.md)
+regenerating the saved fields. A supporting source review (archived, not in this checkout)
 confirmed the indexing and interpretation; different-family acceptance
 remains open.
 
@@ -312,10 +312,10 @@ The inherited supervisor thread ceiling remains eight; effective pool and
 affinity measurements are recorded separately. No structural assembly/solve,
 external solver, reference campaign or fixture generation was executed.
 
-Raw [JUnit](../../.qualification/b3-ge-e4-pl/r8-e01-objective-polar-trace-dev-20261005-v1/junit-v1.xml),
-[execution/logs](../../.qualification/b3-ge-e4-pl/r8-e01-objective-polar-trace-dev-20261005-v1/focused-v1/),
-[source bindings](../../.qualification/b3-ge-e4-pl/r8-e01-objective-polar-trace-dev-20261005-v1/binding-v1.json)
-and [effective runtime](../../.qualification/b3-ge-e4-pl/r8-e01-objective-polar-trace-dev-20261005-v1/runtime-v1.json)
+Raw JUnit (archived, not in this checkout),
+execution/logs (archived, not in this checkout),
+source bindings (archived, not in this checkout)
+and effective runtime (archived, not in this checkout)
 bind this development result. The binding predates this final results prose;
 tested script/test bytes are unchanged. The candidate is not adopted, and its
 independent mechanics review, external correspondence, physical admission and
@@ -358,10 +358,10 @@ Tested repaired script SHA256 is
 `06f65b5edc07357be39ca78a512f62e9f70778c12a70057cc4452a8c9b4f0313`;
 test SHA256 is
 `0dd16ccddd9a06f742017251a3515349570612bd60c56a9486b954331e8ad770`.
-V1 bindings/results remain unchanged. V2 [JUnit](../../.qualification/b3-ge-e4-pl/r8-e01-objective-polar-trace-dev-20261005-v1/junit-v2.xml),
-[execution/logs](../../.qualification/b3-ge-e4-pl/r8-e01-objective-polar-trace-dev-20261005-v1/focused-v2/),
-[source bindings](../../.qualification/b3-ge-e4-pl/r8-e01-objective-polar-trace-dev-20261005-v1/binding-v2.json)
-and [effective runtime](../../.qualification/b3-ge-e4-pl/r8-e01-objective-polar-trace-dev-20261005-v1/runtime-v2.json)
+V1 bindings/results remain unchanged. V2 JUnit (archived, not in this checkout),
+execution/logs (archived, not in this checkout),
+source bindings (archived, not in this checkout)
+and effective runtime (archived, not in this checkout)
 preserve the repaired evidence. Binding V2 predates this result prose; tested
 code is unchanged. Independent review of the repaired slice remains required,
 and neither the passing controls nor algebraic repair adopts the physical law.
@@ -452,10 +452,10 @@ OpenBLAS pools one thread, and Numba one thread/JIT disabled under existing
 zero runtime-record errors. No structural assembly/solve, external execution,
 refinement, history change or qualification campaign occurred.
 
-Raw [JUnit](../../.qualification/b3-ge-e4-pl/r8-e01-native-polar-work-dev-20261005-v1/junit-v1.xml),
-[execution/logs](../../.qualification/b3-ge-e4-pl/r8-e01-native-polar-work-dev-20261005-v1/focused-v1/),
-[source bindings](../../.qualification/b3-ge-e4-pl/r8-e01-native-polar-work-dev-20261005-v1/binding-v1.json)
-and [effective runtime](../../.qualification/b3-ge-e4-pl/r8-e01-native-polar-work-dev-20261005-v1/runtime-v1.json)
+Raw JUnit (archived, not in this checkout),
+execution/logs (archived, not in this checkout),
+source bindings (archived, not in this checkout)
+and effective runtime (archived, not in this checkout)
 remain grouped. Exact pre-run snapshots preserve the new native script/tests and
 the shared polar AD seam; older finite V1/V2 records and snapshots remain intact.
 Bindings predate this final prose; tested script/test bytes are unchanged.

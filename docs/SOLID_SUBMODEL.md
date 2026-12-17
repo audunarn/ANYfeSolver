@@ -1,4 +1,4 @@
-# One-way shell -> solid submodel (`anysolver.solid_submodel`)
+# One-way shell -> solid submodel (`anyfesolver.solid_submodel`)
 
 A converged **linear** shell solution drives the cut boundary of a prepared ANYsolid
 `PreparedSolid` (linear tetrahedra, P1 or P2).  The solid is solved once; nothing is fed
@@ -6,7 +6,7 @@ back to the shell.  This is the one-way mechanics only: it does not import a reg
 mesher (the host supplies `locate`), and it is not the held two-way workflow.
 
 ```python
-from anysolver.solid_submodel import solve_shell_driven_solid
+from anyfesolver.solid_submodel import solve_shell_driven_solid
 
 result = solve_shell_driven_solid(
     fe_model, source_u, prepared,

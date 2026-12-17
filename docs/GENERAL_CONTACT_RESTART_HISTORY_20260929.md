@@ -2,7 +2,7 @@
 
 **Updated:** 29 September 2026. Worktree `C:\ANYworkspaceWork\ANYsolver-general-contact`, branch `codex/general-contact-core`, pre-slice HEAD `102121f7`. D1 is under development, not independently accepted or released. Policy: `ANY_ECOSYSTEM_RISK_PROPORTIONATE_ENGINEERING_V1` revision `2026-09-24.2`. Preserve concurrent ownership and the 180 s / 1 GB limits for named D1 development cases.
 
-The complete preceding note is preserved in [the 28 September D1 snapshot](docs/GENERAL_CONTACT_RESTART_SNAPSHOT_D1_20260928.md), with older [pre-monolithic](docs/GENERAL_CONTACT_RESTART_PRE_MONOLITHIC_20260928.md), [archive](docs/GENERAL_CONTACT_RESTART_ARCHIVE_20260928.md) and [history](GENERAL_CONTACT_HISTORY.md). The [D1 gap map](docs/GENERAL_CONTACT_D1_ACCEPTANCE_GAP_MAP.md) gives evidence, missing assessments and links; the [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) controls status. Historical failures, scientific criteria, frozen/consumed authorities and the C0–C9 objective remain binding.
+The complete preceding note is preserved in [the 28 September D1 snapshot](docs/GENERAL_CONTACT_RESTART_SNAPSHOT_D1_20260928.md), with older [pre-monolithic](docs/history/general_contact/GENERAL_CONTACT_RESTART_PRE_MONOLITHIC_20260928.md), [archive](docs/history/general_contact/GENERAL_CONTACT_RESTART_ARCHIVE_20260928.md) and [history](GENERAL_CONTACT_HISTORY.md). The [D1 gap map](docs/GENERAL_CONTACT_D1_ACCEPTANCE_GAP_MAP.md) gives evidence, missing assessments and links; the [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) controls status. Historical failures, scientific criteria, frozen/consumed authorities and the C0–C9 objective remain binding.
 
 ## Current decision
 

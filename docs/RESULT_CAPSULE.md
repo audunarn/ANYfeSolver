@@ -1,13 +1,13 @@
 # ANYsolver recovery capsule export (contracts v1 and v2)
 
 This document describes the solver-owned capsule exporter and the NumPy-only
-`anysolver_results` runtime, as adopted for the ANYpost integration contract
+`anyfesolver_results` runtime, as adopted for the ANYpostFE integration contract
 of 2026-10-12 (`C:/ANYworkspaceWork/anypost-20261012/CONTRACT.md`).
 
 ## Public solver API
 
 ```python
-from anysolver import export_recovery_capsule, PatternCase
+from anyfesolver import export_recovery_capsule, PatternCase
 
 capsule = export_recovery_capsule(
     evaluator, cases, *, model_identity, mesh_identity,
@@ -29,7 +29,7 @@ capsule = export_recovery_capsule(
   capsules.
 - The default returned mapping is capsule v2; `replay_version=1` explicitly
   selects legacy v1 behavior (plain data; no executable
-  or pickle payloads) and has passed `anysolver_results.validate_capsule`.
+  or pickle payloads) and has passed `anyfesolver_results.validate_capsule`.
   Its metadata containers reject ordinary mutation and its numeric arrays
   are read-only views over owned read-only buffers. Caller geometry is copied
   once, so later caller/model mutations cannot change the snapshot. Metadata
@@ -103,7 +103,7 @@ parity and stored correction in version2:
   actual principal ranks explicitly because portable spectral bit equality
   has not been established; standalone runtime spectral APIs remain available.
 
-The formulas live in `anysolver_results.formulas` and are shared with the
+The formulas live in `anyfesolver_results.formulas` and are shared with the
 solver (`prepared_static_measures` and the von Mises helpers in
 `prepared_static_recovery` delegate to them), so in-solver recovery and
 offline reconstruction share these reviewed helpers. Canonical element variants
@@ -119,7 +119,7 @@ the derived keys split per variant (`von_mises:shell`, `von_mises:beam`);
 For every derived key, each input component's association array contains the
 derived key's element samples with identical per-element counts (the exporter
 guarantees this; `validate_capsule` checks the response/stored/association
-structure).  ANYpost resolves dependencies by selecting, for each derived
+structure).  ANYpostFE resolves dependencies by selecting, for each derived
 key, the input samples whose association element ids match the derived key's
 association, and calls `derive_field` with aligned 1-D arrays.
 
@@ -135,27 +135,27 @@ association, and calls `derive_field` with aligned 1-D arrays.
   extraction: the shared metadata records explicit unavailable reasons;
   nothing is inferred from sample counts.
 
-## Lightweight runtime (`anysolver_results`)
+## Lightweight runtime (`anyfesolver_results`)
 
-NumPy-only package (`src/anysolver_results`), no imports from `anysolver`,
-scipy, ANYfem or ANYpost.  Built standalone from
-`packages/results/pyproject.toml` (`anysolver-results` wheel); the full
+NumPy-only package (`packages/results/src/anyfesolver_results`), no imports from `anyfesolver`,
+scipy, ANYfem or ANYpostFE.  Built standalone from
+`packages/results/pyproject.toml` (`ANYfeSolver-results` wheel); the full
 ANYsolver wheel does not package this runtime and instead declares the
 dependency `ANYsolver-results>=2,<3` (the solver imports it at runtime for
 the shared beam/shell/principal formulas).
 
 ```python
-import anysolver_results
+import anyfesolver_results
 import numpy as np
 
-anysolver_results.RUNTIME_ID            # "anysolver-results/2"
-anysolver_results.validate_capsule(capsule)
+anyfesolver_results.RUNTIME_ID            # "anysolver-results/2"
+anyfesolver_results.validate_capsule(capsule)
 active = capsule['cases'][i]['active_indices']
 packed = capsule['coefficients'][i, np.asarray(active, dtype=np.intp) - 1]
-field = anysolver_results.reconstruct_response(
+field = anyfesolver_results.reconstruct_response(
     responses, packed, active_indices=active,
     combination=capsule.get('combination', 'legacy_blas/1'))
-derived = anysolver_results.derive_field(specification, inputs)
+derived = anyfesolver_results.derive_field(specification, inputs)
 ```
 
 - `reconstruct_response(responses, coefficients, *, active_indices=None)`:
@@ -222,7 +222,7 @@ derived = anysolver_results.derive_field(specification, inputs)
 | `derived` | derived key -> `{operation, inputs: {canonical name: component key}, optional surface}` |
 
 Stored outputs override basis reconstruction for those exact case/component
-pairs; ANYpost must prefer `stored` rows for the cases they list. Version2
+pairs; ANYpostFE must prefer `stored` rows for the cases they list. Version2
 case admission also honors `unavailable_components` and
 `displacement_portable` before considering replay. Its short
 `correction_reasons` explain retained source rows without carrying value lists.
@@ -294,7 +294,7 @@ and therefore no tie policy.
 
 ### Admission contract details
 
-- A certified case must carry a completed status from the ANYpost set
+- A certified case must carry a completed status from the ANYpostFE set
   `completed`, `complete`, `success`, `succeeded`, `ok`, `converged`; a
   certified failure status is refused.
 - Descriptor keys are unique, and `(quantity_id, component)` pairs are unique

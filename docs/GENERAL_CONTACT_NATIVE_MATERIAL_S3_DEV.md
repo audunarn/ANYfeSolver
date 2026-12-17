@@ -25,7 +25,7 @@ The default remains unchanged. To select it, pass
 `activation_settings=NativeContactActivationSettings(1e-6,256)` to the single
 `NativeRetainedRoundS3Analysis` constructor or multiple
 `create_native_contact_analysis` factory. The settings are exported from
-`anysolver.general_contact`. Gap is in metres; choose it explicitly inside every
+`anyfesolver.general_contact`. Gap is in metres; choose it explicitly inside every
 physical gap tolerance and above geometry tolerance. The1um fixture setting is
 not an application default. Checkpoint identity binds algorithm and settings.
 

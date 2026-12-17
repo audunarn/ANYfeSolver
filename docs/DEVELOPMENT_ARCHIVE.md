@@ -94,7 +94,7 @@ trees; existing tracked fixtures and authority files remain versioned.
 
 ## Verification scope
 
-See [the cleanup record](CLEANUP_20261029.md) for exact commands, review, baseline
+See [the cleanup record](history/maintenance/CLEANUP_20261029.md) for exact commands, review, baseline
 failures and post-removal results. This archive is preservation evidence, not a
 new scientific acceptance result or release. Historical source-bound records and
 consumed budgets retain their original meaning.

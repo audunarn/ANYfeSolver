@@ -11,7 +11,7 @@ containing this guide binds the candidate. Raw source/import hashes are retained
 Run `python examples/general_contact_native_multiple_s3_static.py` with ANYsolver
 installed. It solves two curved native beams against two deformable physical S3
 skins, including a shared target. The one-beam variant uses `analysis(beams=1)`.
-The public opt-in factory `anysolver.general_contact.create_native_contact_analysis`
+The public opt-in factory `anyfesolver.general_contact.create_native_contact_analysis`
 takes native definitions, supports, an explicit retained dead-load `Program`, a
 shell-only `FEModel`, immutable `NativeS3ContactPair` records and dimensioned controls.
 Native elements remain under `NativeBeamAnalysis`; they are not inserted into the

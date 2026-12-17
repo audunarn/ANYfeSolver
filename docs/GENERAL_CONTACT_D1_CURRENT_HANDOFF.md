@@ -8,7 +8,7 @@ non-author source scrutiny and36 passing installed continuation/state/refusal
 checks. The new wheel also passes both original no-contact performance gates.
 This is implemented/tested current delivery, not engineering acceptance or release;
 independent pressure assessment and genuine positive cutback remain open.
-See [promotion and retained raw evidence](../../contact_d1_artifact_promotion_20261010/LEAD_PROMOTION_ADOPTION.json).
+See promotion and retained raw evidence (archived, not in this checkout).
 No broader finite/beam/native row is promoted by this normal-route analysis.
 The registered fixture is 16 Q4 source faces
 and 32 deformable S3 target faces, a 0.018 N physical bump and 0.04 m target
@@ -99,7 +99,7 @@ candidate bindings and each applicable attempt. No build was needed for D1.
 A final helper cleanup moves refused restart parsing before installing the global
 sweep diagnostic hook. Two additional in-process refusal regressions pass with
 zero solver calls and unchanged method identity. Separate evidence/scope:
-[cleanup outcome](../../contact_d1_entry_cleanup_20261009/OUTCOME.md),
+cleanup outcome (archived, not in this checkout),
 13.1183533/60 measured seconds, unused balance closed. Complete numerical cycles
 are reused by impact; package/physics are unchanged.
 

@@ -3,7 +3,7 @@
 This is a runnable development application of the installed GE curved-Q4 point
 profile, with synthetic strengths. It is not a qualified roof-capacity example.
 Use the paired ANYsolver/ANYfem artifacts identified in the
-[results](../agent_plans/development/r8-e04-material-roof-20261003/results.md),
+results (archived, not in this checkout),
 and run from this checkout so the reference fixture and scripts are available.
 The scripts use public package interfaces; the consumer script requires ANYfem.
 

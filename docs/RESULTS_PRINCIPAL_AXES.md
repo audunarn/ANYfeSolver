@@ -1,9 +1,9 @@
 # Principal display axes
 
-`anysolver_results.principals.principal_axes` is the existing NumPy-only display
+`anyfesolver_results.principals.principal_axes` is the existing NumPy-only display
 candidate recovered byte-for-byte from shipping wheel SHA-256
 `3c35d2fc8aee1a31e8fb8994fd8d20e91c84b8b8c3810af169c2475c40cebf52`,
-followed only by the owner-adopted metadata admission repairs recorded in ANYpost's
+followed only by the owner-adopted metadata admission repairs recorded in ANYpostFE's
 living `docs/IMPLEMENTATION_TASK.md` task record. It introduces no physical solver
 formula, derived-operation registry entry or recovery capability.
 

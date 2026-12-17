@@ -74,7 +74,7 @@ Windows longdouble has binary64 precision here; it is not extended precision.
 
 ### Latest decisive result: M15
 
-[M15 report](../PREPARED_STATIC_M15_NATIVE_LIMIT.md) and
+[M15 report](../history/prepared_static/PREPARED_STATIC_M15_NATIVE_LIMIT.md) and
 [owner handoff](../../.prepared-static-evidence/m15-solver-handoff.md).
 
 The unchanged componentwise native residual relation admits a represented

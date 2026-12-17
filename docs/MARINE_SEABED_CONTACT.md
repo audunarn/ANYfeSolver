@@ -1,6 +1,6 @@
 # Compliant frictionless line/seabed contact — development
 
-`anysolver.marine_seabed` exposes immutable `SeabedContact` and the stateless
+`anyfesolver.marine_seabed` exposes immutable `SeabedContact` and the stateless
 `seabed_contact_force` law. `MooringLine.contact_diameters` enables selected
 segments; `MooringLineAssembler.seabed_contact` supplies the horizontal static
 floor. The existing coupled body/node driver assembles its force, K and C at

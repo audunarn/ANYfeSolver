@@ -1,6 +1,6 @@
 # Candidate evidence and quickstart
 
-Start with [the durable status/restart handoff](../GENERAL_CONTACT_CANDIDATE_HANDOFF_20261019.md).
+Start with [the durable status/restart handoff](../history/general_contact/GENERAL_CONTACT_CANDIDATE_HANDOFF_20261019.md).
 The files in this directory are frozen copies of the measured 2026-10-19 bundle
 records; paths, no-commit statements and authority remaining in those historical
 records describe the time they were produced. ROOT_CANDIDATE_ACCEPTANCE closes

@@ -1,6 +1,6 @@
 # C5 internal Coulomb traction-point component
 
-`anysolver.general_contact.friction_point` is an internal, locally tested
+`anyfesolver.general_contact.friction_point` is an internal, locally tested
 component. Public `ContactInteraction` does not admit friction yet. A model that
 needs shell or beam friction must still be rejected by general-contact
 validation rather than routed through this component alone.
@@ -137,7 +137,7 @@ restart, or energy accounting for a full structural step.
 
 ## Pressure-coupled static development path
 
-`S3MaterialFrictionSettings` in `anysolver.general_contact.s3_friction_static`
+`S3MaterialFrictionSettings` in `anyfesolver.general_contact.s3_friction_static`
 declares fixed S3 material quadrature pairs, reference area weights, Coulomb
 properties and dimensioned FE derivative steps. Pass it as `contact_friction`
 to `solve_static_nonlinear` with an explicit `contact_path_program`, or as
@@ -178,7 +178,7 @@ neither is an application default. Engineering acceptance remains open.
 
 ## Planar material-anchor development route
 
-`S3SlidingFrictionSettings` in `anysolver.general_contact.s3_sliding_friction`
+`S3SlidingFrictionSettings` in `anyfesolver.general_contact.s3_sliding_friction`
 uses the same `contact_friction` argument and ordinary static path. Its target is
 a connected conforming convex planar S3 patch; the whole source face remains in
 the target union. Three positive reference-area quadrature points per source face

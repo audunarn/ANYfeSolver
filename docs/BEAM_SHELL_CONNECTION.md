@@ -119,7 +119,7 @@ The refreshed private Windows Python 3.12 candidate, built from `6fb907a1c`,
 includes both this pre-yield workflow and the completed-prefix checkpoint
 workflow below. Its hashes, pinned dependencies and installed verification are
 recorded in the
-[delivery receipt](../.development/nonlinear-master-slave-coupling-20261017/incremental-20261020/slice3/refresh-6fb907a1c-v1/DELIVERY.json).
+delivery receipt (archived, not in this checkout).
 All 77 installed focused tests and eight actual CLI runs passed. Use the bundled
 README's measured runtime recipe: JIT disabled, one effective numerical thread
 and retired-programme selection disabled. The earlier pre-yield-only artifact

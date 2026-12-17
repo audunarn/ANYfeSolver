@@ -37,7 +37,7 @@ rotations are global incremental rotations; facet reference normals remain in
 geometry. Local rigid-motion, derivatives and eccentric work, plus a bounded
 curved control's finite solve/restart, have installed evidence. This is not an
 E04 roof solve. A separate low-load control remains nonconvergent with no commit.
-See [scope and evidence](../agent_plans/development/r8-curved-reference-20261002/results.md).
+See scope and evidence (archived, not in this checkout).
 The separate elastic point arc/checkpoint route now has bounded installed
 lifecycle evidence. Next construct this actual roof owner and establish a bounded
 seed/continuation screen before selecting its capacity bracket.
@@ -71,6 +71,6 @@ with explicit centroidal rectangle stiffness and separate density input.
 `scripts/r8_e04_native_roof.py` runs the bounded installed screen under the task
 supervisor.4x4/8x8 seed10N paths and final restore pass. A4x4seed100N/24arc.003
 trajectory samples2206.307N at9.439mm and descends to1374.343N at15.178mm.
-[Actual results,raw evidence and limitations](../agent_plans/development/r8-e04-roof-20261002/results.md).
+Actual results,raw evidence and limitations (archived, not in this checkout).
 This establishes a development bracket; external mapping,three-level capacity
 convergence,turning-point restart,imperfection and stability remain open.

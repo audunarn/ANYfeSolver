@@ -415,7 +415,7 @@ pressure space on the same Q4 integration geometry is under design
 review as a way to test the weak-mode hypothesis without changing the
 integration side.
 
-The standalone topology-only [pressure-basis builder](../../src/anysolver/general_contact/pressure_basis.py)
+The standalone topology-only [pressure-basis builder](../../src/anyfesolver/general_contact/pressure_basis.py)
 forms a fixed nonnegative 50×26 interpolation B for the actual 24-Q4
 source strip. At its reference pose, B has full column rank; transformed
 Gram BᵀGB is positive definite with eigenvalues 0.002497–0.03762 m²,

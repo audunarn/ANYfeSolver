@@ -1,6 +1,6 @@
 # Instantaneous six-DOF rigid-body mechanics
 
-`anysolver.marine_rigid` is an experimental public API (`marine_rigid_v1`).
+`anyfesolver.marine_rigid` is an experimental public API (`marine_rigid_v1`).
 It supplies dry mechanics and exact point kinematics; it does not supply a
 time integrator, mechanical link, trial-history protocol or hydrodynamic
 source admission. W4 qualification is pending.

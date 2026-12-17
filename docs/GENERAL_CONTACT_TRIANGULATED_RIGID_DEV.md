@@ -8,7 +8,7 @@ nonoverlapping finite mesh against an elastic e4-pl-s3-v2d shell source (one ele
 Exact stored-coordinate coplanarity and positive-area overlap checks refuse
 unresolved geometry. Shared edges use common geometric vertex labels.
 
-Import the descriptor from `anysolver.general_contact`. Use it in the ordinary
+Import the descriptor from `anyfesolver.general_contact`. Use it in the ordinary
 `ContactDefinition.rigid_bodies`; the interaction's source is the physical shell
 surface, target is the rigid descriptor name. Select `pair_motion="general"`,
 `normal_discretization="primal_mortar"`, and an explicit positive

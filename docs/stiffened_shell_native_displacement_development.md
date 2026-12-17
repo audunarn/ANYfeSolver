@@ -9,7 +9,7 @@ force-controlled seed with nodal dead translation forces.
 analysis.solve(seed_actions, (.5, 1.))
 result = analysis.solve(
     load_direction, displacement_targets,
-    displacement_control=anysolver.stiffened_shell.DisplacementControl('beam', 105, 2),
+    displacement_control=anyfesolver.stiffened_shell.DisplacementControl('beam', 105, 2),
     max_iterations=20, max_backtracks=12,
 )
 ```

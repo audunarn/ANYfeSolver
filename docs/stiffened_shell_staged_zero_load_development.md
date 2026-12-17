@@ -3,7 +3,7 @@
 The existing flat native GE point owner accepts an opt-in staged normalization:
 
 ```python
-programme = anysolver.stiffened_shell.StagedDeadLoadProgramme(
+programme = anyfesolver.stiffened_shell.StagedDeadLoadProgramme(
     analysis.preflight()["identity"],
     (loading_actions, (), loading_actions),
     zero_load_reference_endpoint=1,

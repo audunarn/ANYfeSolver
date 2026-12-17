@@ -31,7 +31,7 @@ Each `solve` call must use the same pattern. For example, given an admitted
 
 ```python
 from dataclasses import replace
-from anysolver import stiffened_shell as ss
+from anyfesolver import stiffened_shell as ss
 
 cyclic = replace(definition,
     finite_distributing_material_policy=
@@ -100,4 +100,4 @@ predecessors. The existing small-force biaxial constitutive fixture also complet
 plastic increments at the negative checkpoint, with exact restart continuation.
 That fixture uses elastic shells and a deliberately low-yield fibre; it does not
 demonstrate shell-plastic reversal or engineering capacity. See the
-[current evidence](agent_plans/development/r8-distributing-reference-linear-20261004/results.md).
+current evidence (archived, not in this checkout).

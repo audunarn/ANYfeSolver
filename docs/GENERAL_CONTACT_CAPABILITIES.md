@@ -417,8 +417,8 @@ Supporting same-family source review corrected public validation and saved
 interaction/profile checks. Failures and181raw records retained; no independent
 engineering acceptance, normal application admission, finite-SO(3) reconstruction,
 current-area physical-pressure recovery, release or performance claim.
-[Guide](C:/ANYworkspaceWork/ANYfem-contact-intent/docs/GENERAL_CONTACT_PHYSICAL_SKINS_DEV.md),
-[evidence](C:/ANYworkspaceWork/ANYfem-contact-intent/docs/contact_skin_evidence_20261003/summary.json).
+Guide (archived, not in this checkout),
+evidence (archived, not in this checkout).
 All scientific decisions, consumed authorities and previous acceptance scopes remain.
 
 ## Explicit physical-wrench result origin — 3 October
@@ -435,8 +435,8 @@ Supporting source scrutiny found no remaining reporting blocker. One old full
 finite-difference cycle timed out180.124s/213061632B; two history test defects and
 two runner preflight failures are retained. No old-binary checkpoint admission,
 mechanics qualification, normal application admission, release or speed claim.
-[Guide](C:/ANYworkspaceWork/ANYfem-contact-intent/docs/GENERAL_CONTACT_RESULT_FIELDS_DEV.md),
-[exact evidence](C:/ANYworkspaceWork/ANYfem-contact-intent/docs/contact_wrench_evidence_20261003/source.json).
+Guide (archived, not in this checkout),
+exact evidence (archived, not in this checkout).
 Previous field/restart and accepted D1/D2 evidence keep their original scope.
 
 ## Mapped ANYfem contact fields/export/contours — 3 October
@@ -464,7 +464,7 @@ one actual project/mesh/result artifact graph, CSV and final source/wheels.
 Implemented/source-tested/installed-tested: **named developer postprocessing**.
 Independently accepted/released/application-admitted: **no**. Source/model-bound
 accepted-profile routing, broader quantities/geometry/histories and C9 assessment
-remain. No speed claim. [Evidence](C:/ANYworkspaceWork/ANYfem-contact-intent/docs/GENERAL_CONTACT_RESULT_FIELDS_DEV.md).
+remain. No speed claim. Evidence (archived, not in this checkout).
 
 ## Mapped ANYfem mixed-shell and ordinary-force development — 3 October
 
@@ -492,7 +492,7 @@ Prior Q4/Q4 cycle/restart/cancellation included. Normal jobs still reject contac
 Implemented/source-tested/installed-tested: **named development fixtures**.
 Independently accepted/released/application-admitted: **no**. General nonlinear,
 deformable target, accepted-profile routing and result visualization/export remain
-open. No speed claim. [Evidence](C:/ANYworkspaceWork/ANYfem-contact-intent/docs/GENERAL_CONTACT_MIXED_FORCE_DEV.md).
+open. No speed claim. Evidence (archived, not in this checkout).
 
 ## Mapped ANYfem static contact development — 3 October
 
@@ -519,7 +519,7 @@ Independently accepted/released/application-admitted: **no**. The 100 µm fixtur
 gap budget does not qualify the programme's 10 µm starting budget for a 10 mm
 shell. Production admission/routing, mixed-shell and force-driven application
 workflows, visualization/export and full C9 remain open. No speed claim.
-[Guide and 66-record evidence](C:/ANYworkspaceWork/ANYfem-contact-intent/docs/GENERAL_CONTACT_DEVELOPMENT_SOLVE.md).
+Guide and 66-record evidence (archived, not in this checkout).
 
 ## Guided Q4 / free sphere impact — 3 October
 
@@ -566,7 +566,7 @@ adds optional exact public `ContactSolverSettings` snapshots to result artifacts
 additive caller-supplied metadata contract. Omitted settings are not invented;
 foreign objects reject before persistence. No solver run or application admission
 is established. Producing-result/settings correspondence remains caller-supplied.
-[Application review](C:/ANYworkspaceWork/ANYfem-contact-intent/docs/contact_result_bridge_evidence/contact-settings-review.md).
+Application review (archived, not in this checkout).
 
 ## Native measured-cost disposition — 1 October
 
@@ -639,7 +639,7 @@ Review-found harness and optional-owner assumptions are fixed. Portable checks:
 owner/harness skips. Empty historical defaults and typed rejection remain intact;
 GUI retention has source scrutiny only. Application admission remains false;
 no contact solve or end-to-end application workflow follows from storage alone.
-ANYfem c138d41 remains unchanged. [Adapter review](C:/ANYworkspaceWork/ANYstructure-general-contact/docs/d8_general_contact_intent_20261001.review.md).
+ANYfem c138d41 remains unchanged. Adapter review (archived, not in this checkout).
 
 ## Moving-normal beam/S3 and resolved small native vibration
 
@@ -796,7 +796,7 @@ The cut-front counterexample below remains valid for its original unrestricted
 claim. The frozen installed .018N/.04m 4x4 Q4/S3 force lifecycle has independent
 scoped PASS for8poses, physical gaps, per-body work/reactions, director derivatives,
 complete source parity and actual active2/open6 restart forks. Raw programme:
-[d1_final_lifecycle_v1_20260930.freeze.json](d1_review_support/d1_final_lifecycle_v1_20260930.freeze.json).
+d1_final_lifecycle_v1_20260930.freeze.json (archived, not in this checkout).
 This is one verification row; displacement/reference/pressure/spatial/state-impact
 and final D1 capability disposition remain open. Public exact-model application
 admission and release flags remain false. The two named no-contact gates now pass
@@ -2004,7 +2004,7 @@ identity in real force/path/restart/artifact workflows;19source owner checks plu
 matches. Source/model acceptance, normal routing, full runtime qualification and
 release remain open. Current D1 impact review needs stricter trial-admission path
 comparison and original baseline evidence, not an automatic flag promotion.
-[Guide/evidence](C:/ANYworkspaceWork/ANYfem-contact-intent/docs/GENERAL_CONTACT_REQUEST_IDENTITY_DEV.md).
+Guide/evidence (archived, not in this checkout).
 
 
 ## Actual hemisphere support against a fixed plane — 4 October development
@@ -4039,7 +4039,7 @@ Status: implemented and tested, lead-reviewed development delivery; independentl
 
 Fresh private installed seven-stage invocation from zero (no restart) completed press/stick/partial-slide/exit/reverse/open/recontact: 167.7614299 child s, 212.027 MiB peak, seven actual physical commits. Saved-output verification passed32.5086081s: all phase displacements/reactions match authenticated prior chain; maximum work difference2.0871e-18J; exact declared skins/gap50um, force/wrench1e-6, material-history restore/immutability, terminal equilibrium1.70536e-11. Same-artifact directional1e-5/front/work/pressure-history parity/refusal/trial-commit-cancel rollback and two legacy checks retained by impact. Installed restarted A7 separately passed213.4900471s; this different invocation is not a speed comparison.
 
-Wheel6f4f4023f0193b8c1c52fc788258091c5e6664107460b26079b97cc75680df66,648payloads. Fresh lead audit611privateimports/22copiedinputs/17externalbindings/648payloads,zeroerrors. Repair DEV900 closed839.8700158/900s(12PASS,3NONPASS,5TIMEOUT); fresh DEV600 closed200.270038/600s(2PASS). Unused balances closed/no pooling. Old staging provenance discrepancies, timeouts, failed prefetch and prior partial state retained. No engineering acceptance, release, default change or complete-route speedup claimed. See [delivery guide](GENERAL_CONTACT_DELIVERY.md), [repair evidence](../../contact_s3_rim_recontact_delivery_20261009/LEAD_DISPOSITION.json), [fresh evidence](../../contact_s3_rim_full_workflow_20261009/LEAD_AUDIT.json). Historical accepted D1 artifact is separately incomplete(422/433 restored); no acceptance transfer to this wheel.
+Wheel6f4f4023f0193b8c1c52fc788258091c5e6664107460b26079b97cc75680df66,648payloads. Fresh lead audit611privateimports/22copiedinputs/17externalbindings/648payloads,zeroerrors. Repair DEV900 closed839.8700158/900s(12PASS,3NONPASS,5TIMEOUT); fresh DEV600 closed200.270038/600s(2PASS). Unused balances closed/no pooling. Old staging provenance discrepancies, timeouts, failed prefetch and prior partial state retained. No engineering acceptance, release, default change or complete-route speedup claimed. See [delivery guide](GENERAL_CONTACT_DELIVERY.md), repair evidence (archived, not in this checkout), fresh evidence (archived, not in this checkout). Historical accepted D1 artifact is separately incomplete(422/433 restored); no acceptance transfer to this wheel.
 
 
 ## 9 October 2026 — current installed D1-interior workflow handoff
@@ -4048,9 +4048,9 @@ Implemented/tested lead-reviewed development; independently accepted/current: NO
 
 Independent projected physical gap minimum about-39.0251um within50um. Fresh terminal reduced equilibrium/reaction defects5.56e-11/4.74e-11, control tracking exact, NCP/wrench pass original1e-8/1e-6 targets. Scheduled nodal work and scalar-map errors5.29e-23/2.12e-22J. Historical2-pose force fields/model fingerprint match;336/433 historical payloads unchanged,97 changed and historical full/calibration inputs unavailable: NO blanket science transfer.25 unique focused refusal/mutation cases pass; initial temp-path/error evidence and recovered regex refusal failure preserved. Wheel6f4f4023f0193b8c1c52fc788258091c5e6664107460b26079b97cc75680df66 unchanged648payloads; no product law/default/interface change. D1_CURRENT_INSTALLED_DEV900 closed738.9337063/900childs,161.0662937unusedclosed/no pooling,peak346.430MiB,10jobs7PASS/3harnessNONPASS/0TIMEOUT. No complete-route speedup or release claim.
 
-[Current guide](GENERAL_CONTACT_D1_CURRENT_HANDOFF.md), [evidence](../../contact_d1_current_delivery_20261009/OUTCOME.md), [lead audit](../../contact_d1_current_delivery_20261009/LEAD_AUDIT.json), [supporting independent review](../../contact_d1_current_delivery_20261009/SUPPORTING_REVIEW.md). Broader partial-front pressure stability, full programme/native/application/scientific gates remain open.
+[Current guide](GENERAL_CONTACT_D1_CURRENT_HANDOFF.md), evidence (archived, not in this checkout), lead audit (archived, not in this checkout), supporting independent review (archived, not in this checkout). Broader partial-front pressure stability, full programme/native/application/scientific gates remain open.
 
-D1 current helper follow-up: restart refusal occurs before installing sweep capture; two additional in-process cases PASS with zero solves and unchanged method identity. Separate DEV60 CLOSED13.1183533/60s,46.8816467unusedclosed/no pooling,209.992MiBpeak. Package/physics/full cycle evidence unchanged and reused by impact. [Evidence](../../contact_d1_entry_cleanup_20261009/OUTCOME.md).
+D1 current helper follow-up: restart refusal occurs before installing sweep capture; two additional in-process cases PASS with zero solves and unchanged method identity. Separate DEV60 CLOSED13.1183533/60s,46.8816467unusedclosed/no pooling,209.992MiBpeak. Package/physics/full cycle evidence unchanged and reused by impact. Evidence (archived, not in this checkout).
 
 
 9October2026 current D1-interior open6+2 restart: implemented/tested current
@@ -4306,7 +4306,7 @@ remain in existing handoffs. No arbitrary-mesh, continuum, unrestricted cut-fron
 finite-response, family-independence or release claim is added by this summary.
 [Current plan](../GENERAL_CONTACT_PLAN.md), [goal](../GENERAL_CONTACT_GOAL.md),
 [usable deliveries](GENERAL_CONTACT_DELIVERY.md) and
-[review adjudication](../../contact_astra_opus_status_review_20261009/ASTRA_ADJUDICATION.md)
+review adjudication (archived, not in this checkout)
 control the prospective route.
 ## 10 October2026 — finite V2D / fixed planar rigid development handoff
 

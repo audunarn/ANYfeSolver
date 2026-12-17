@@ -27,7 +27,7 @@ forward to a new candidate.
 - On October 29, the older V6 source-authority check reported a mismatch for
   `src/anyfesolver/e4_pl_s3_v2c_element.py`. The same failure occurred before and
   after development-file removal. Its historical binding was not rewritten;
-  see the [cleanup evidence](CLEANUP_20261029.md).
+  see the [cleanup evidence](history/maintenance/CLEANUP_20261029.md).
 - The [Q4 changelog entry](../CHANGELOG.md#unreleased) records the unresolved
   historical plastic-law restart-state identification risk, public stress
   recovery review, and a governed manifest successor. This cleanup does not
@@ -58,7 +58,7 @@ authority records remain in place; active package source and current tests are r
 Another 18,738 inventoried ignored files were relocated in intact evidence trees.
 Use the [archive guide](DEVELOPMENT_ARCHIVE.md) to recover a historical campaign.
 
-The [October 29 cleanup record](CLEANUP_20261029.md) contains the actual changed
+The [October 29 cleanup record](history/maintenance/CLEANUP_20261029.md) contains the actual changed
 scope, commands, counts, review findings and evidence locations for this cleanup.
 It does not renew consumed qualification allowances or establish a new release.
 Use [quality control](QUALITY_CONTROL.md) for the required checks at each

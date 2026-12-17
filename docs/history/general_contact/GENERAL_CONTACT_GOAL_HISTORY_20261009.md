@@ -7,9 +7,9 @@
 
 ## Required outcome and authority
 
-Complete every required capability in the [full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified shells, classical and retained-native beams; static contact, objective friction, automatic/self-contact, nonlinear impact and finite-velocity native dynamics; ANYfem/ANYstructure workflows, installed packages, documentation and measured resources. Engineering acceptance and release remain separate. No accepted subset or prototype completes this goal.
+Complete every required capability in the [full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified shells, classical and retained-native beams; static contact, objective friction, automatic/self-contact, nonlinear impact and finite-velocity native dynamics; ANYfem/ANYstructure workflows, installed packages, documentation and measured resources. Engineering acceptance and release remain separate. No accepted subset or prototype completes this goal.
 
-The goal governs scope and acceptance; the [plan](GENERAL_CONTACT_PLAN.md) is an adaptable implementation route. Read the [restart note](GENERAL_CONTACT_RESTART.md) for current ownership and execution state, and the [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions.
+The goal governs scope and acceptance; the [plan](../../../GENERAL_CONTACT_PLAN.md) is an adaptable implementation route. Read the [restart note](../../../GENERAL_CONTACT_RESTART.md) for current ownership and execution state, and the [capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions.
 
 Work only in C:/ANYworkspaceWork/ANYsolver-contact-main-reconcile-20261001 on codex/contact-main-reconcile-20261001. Never access the protected original general-contact checkout. Concurrent main/application work is separately owned; do not communicate with other chats. Authorized local checkpoints are permitted; no push, merge, publication, release or historical default changes.
 
@@ -21,7 +21,7 @@ active restart and refusal/rollback pass. Both long-slide jobs timed out; actual
 public sliding/facet transfer/normal change, open/recontact and suffix parity
 remain unmet. Next priority is the existing explicit control-projection seed on
 this same workflow, preserving physics, defaults and strict restart selection.
-[Partial outcome](docs/d1_review_support/contact_s3_mesh_moving_friction_20261009/OUTCOME.md).
+[Partial outcome](../../d1_review_support/contact_s3_mesh_moving_friction_20261009/OUTCOME.md).
 This does not supersede or enlarge any earlier accepted capability.
 
 
@@ -31,7 +31,7 @@ restart history, independent accepted-pose physical work/gaps, coupled q/z
 tangent and scoped public rollback/compatibility checks. Partial-contact and
 path-integrated physical-work qualification remain open; no finite-rotation,
 normal spatial or engineering acceptance is inferred.
-[Outcome](docs/d1_review_support/contact_s3_moving_normal_friction_20261009/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_s3_moving_normal_friction_20261009/OUTCOME.md).
 
 8 October: native multi-S3 is development verified on the common baseline
 (51 installed tests, actual both-body CLI, exact full/split restart and tamper).
@@ -49,50 +49,50 @@ Q4/Q4 now adds original bilinear Jet2 geometry,sharedQ1 work,actual target motio
 independent scalar/tangent/gap checks,explicit/fresh restart parity and final
 installed CLI. Eight passed case invocations include one case inside a retained
 failed safety job; all five failed cases remain. Public rigid/transient/arc
-selector bypasses are repaired. [Q4 outcome](docs/d1_review_support/contact_q4_pair_jet2_20261008/OUTCOME.md).
+selector bypasses are repaired. [Q4 outcome](../../d1_review_support/contact_q4_pair_jet2_20261008/OUTCOME.md).
 Automatic coarser S3/source-to-deformable-Q4/target now also passes eight focused
 checks and the installed example: sharedP1 work, actual target deformation,
 physical skins, press/20mm actuator slide/open/recontact, independent gap,
 explicit parity and fresh separation restart. Three admission/map-only payloads
 changed; lead rehashed628payloads/2366private imports with zero discrepancies.
-[S3/Q4 outcome](docs/d1_review_support/contact_automatic_s3_q4_20261008/OUTCOME.md).
+[S3/Q4 outcome](../../d1_review_support/contact_automatic_s3_q4_20261008/OUTCOME.md).
 The new Q4/Q4 whole-face fixed-map swept-gap component now uses directed cubic
 Bernstein controls, enclosed reference chart and actual endpoint/rounded-child
 errors. Eleven passing cases and installedCLI, with one preserved corrected test
 assumption failure;629payloads/3465private imports rehashed without discrepancies.
-[Swept outcome](docs/d1_review_support/contact_q4_q4_swept_enclosure_20261008/OUTCOME.md).
+[Swept outcome](../../d1_review_support/contact_q4_q4_swept_enclosure_20261008/OUTCOME.md).
 The measured Q4/Q4 derivative batching slice now halves this fixture's cost:
 inner ABBA median process42.46s to19.01s (2.23x), two runs per group. Full local
 derivatives, branches and paired displacements match exactly; installed lifecycle,
 restart and backend-scope checks pass. This is a configuration/fixture-scoped
 development measurement, not a general speed or engineering-admission claim.
-[Measured outcome](docs/d1_review_support/contact_q4_pair_measured_cost_20261008/OUTCOME.md).
+[Measured outcome](../../d1_review_support/contact_q4_pair_measured_cost_20261008/OUTCOME.md).
 A genuinely force-loaded Q4/Q4 bending fixture now has independent deformation
 and free rotations on both bodies, with six-mode constrained pressure detection,
 independent reference work, equilibrium/gap/tangent checks and fresh restart.
 Explicit tolerance1e-12 was required by its small-load equilibrium scale; the
 default-tolerance failure and two test defects remain. This is development
 verification on the existing immutable package, not general pressure stability.
-[Bending outcome](docs/d1_review_support/contact_q4_pair_bending_20261008/OUTCOME.md).
+[Bending outcome](../../d1_review_support/contact_q4_pair_bending_20261008/OUTCOME.md).
 The monolithic Q4/Q4 force-bending extension now also passes its bounded
 installed coupled derivatives,hard-contact work,equilibrium/complementarity,
 gap/wrench,scale sensitivity and fresh active restart. Four product files reuse
 the existing owner. Refusal/legacy/CLI checks pass; two safety test setup failures
 remain. This is development verification,not mesh stability,hidden nonlinear
 rollback or engineering acceptance.
-[Monolithic outcome](docs/d1_review_support/contact_q4_pair_monolithic_20261008/OUTCOME.md).
+[Monolithic outcome](../../d1_review_support/contact_q4_pair_monolithic_20261008/OUTCOME.md).
 A separate0.2um-clearance monolithic Q4/Q4 force cycle now passes strict
 opening with zero force,recontact and fresh restart while open. Eight focused
 tests and installedCLI pass on the unchanged package. Exact static binary-pose
 height/chart proof avoids a general subdivision engine; this adds no broad
 geometry or independent engineering acceptance.
-[Cyclic outcome](docs/d1_review_support/contact_q4_pair_monolithic_cycle_20261008/OUTCOME.md).
+[Cyclic outcome](../../d1_review_support/contact_q4_pair_monolithic_cycle_20261008/OUTCOME.md).
 Q4/Q4 physical-side covariance now also passes all4director declarations,
 complete force cycles,independent work/derivatives and pp/mm open-state fresh
 restart on a fresh private wheel.21passing tests plusCLI; one false ordinary
 route expectation preserved and corrected refusal passes. Explicit contact
 program required; no driver/default change or additional engineering admission.
-[Orientation outcome](docs/d1_review_support/contact_q4_physical_orientation_20261008/OUTCOME.md).
+[Orientation outcome](../../d1_review_support/contact_q4_physical_orientation_20261008/OUTCOME.md).
 The bounded corotational Q4/Q4 physical-skin workflow now also passes installed
 development checks: common-frame60degree rotation, force press/open/recontact,
 all15 independent physical pose gates, actual fresh checkpoint continuation,
@@ -107,7 +107,7 @@ All16 independent pose checks pass, with maximum normalized L1equilibrium
 2.230173e-7. Two earlier accuracy failures remain; final numerical tolerance is
 bound-derived, scientific gates unchanged. Pressure/spatial stability and
 engineering acceptance remain open.
-[Tilted sliding outcome](docs/d1_review_support/contact_tilted_relative_sliding_20261008/OUTCOME.md). [Finite outcome](docs/d1_review_support/contact_finite_rotation_shell_work_20261008/OUTCOME.md).
+[Tilted sliding outcome](../../d1_review_support/contact_tilted_relative_sliding_20261008/OUTCOME.md). [Finite outcome](../../d1_review_support/contact_finite_rotation_shell_work_20261008/OUTCOME.md).
 The paired pressure diagnostic now verifies the actual60degree coupled work
 and derivatives and a fresh14-pose source-X refinement. All633 existing product
 payloads remain unchanged. Both signed spaces are numerically detected, but
@@ -129,13 +129,13 @@ This is development verification, not normal spatial or friction engineering
 acceptance. Next advance objective moving-normal friction with a discriminating
 material-motion control and explicit work/history derivation, rather than
 another fixed-plane fixture. Preserve the current route and all scientific gates.
-[Friction outcome](docs/d1_review_support/contact_s3_friction_physical_path_20261009/OUTCOME.md).
-[Reference outcome](docs/d1_review_support/contact_two_body_mortar_reference_20261008/OUTCOME.md).
-[Pressure response outcome](docs/d1_review_support/contact_paired_pressure_response_20261008/OUTCOME.md).
+[Friction outcome](../../d1_review_support/contact_s3_friction_physical_path_20261009/OUTCOME.md).
+[Reference outcome](../../d1_review_support/contact_two_body_mortar_reference_20261008/OUTCOME.md).
+[Pressure response outcome](../../d1_review_support/contact_paired_pressure_response_20261008/OUTCOME.md).
 The sufficient bound may conservatively refuse safe geometry. Projection/coverage,
 quadrature, broad shell geometry/rotation, scientific admission and programme
 obligations remain.
-[Lifecycle evidence](docs/d1_review_support/contact_automatic_constraint_predictor_20261008/OUTCOME.md).
+[Lifecycle evidence](../../d1_review_support/contact_automatic_constraint_predictor_20261008/OUTCOME.md).
 
 The default route and historical failures remain preserved. Named D1-interior
 and bounded D2 partial-shell handoffs retain their exact historical independent
@@ -158,7 +158,7 @@ unchanged; source-only statements below are superseded for this bounded componen
 Thirteen attempts261.4690997000034/480s, remaining218.53090029999657 incl60reserve,
 scoped only to this fixture. Both failed attempts remain preserved. Full C7/C8,
 multibody, broader geometry/friction, qualification and acceptance remain open.
-[Evidence](docs/d1_review_support/contact_native_shell_c8_20261007/installed_development.md).
+[Evidence](../../d1_review_support/contact_native_shell_c8_20261007/installed_development.md).
 
 The native beam-beam C8 development component is verified at f201b1e7, with
 byte-preserving evidence correction fd414777. Full derivative/work, actual impact,
@@ -188,14 +188,14 @@ and authenticated8+8 restart chain pass. Earlier4/8 NONPASS remains unchanged.
 Product equations/defaults are unchanged.202.89767590013798/240s consumed;
 37.10232409986202s remains only in this resolved fixture's scope, with no repeat
 planned. FullC7 spatial/section admission and independent acceptance remain open.
-[Measured corrective disposition](docs/d1_review_support/contact_native_nonprincipal_20261006/nonprincipal_corrective_development.md).
+[Measured corrective disposition](../../d1_review_support/contact_native_nonprincipal_20261006/nonprincipal_corrective_development.md).
 
 ### Latest production progress and next slice
 
 Multiple B2/B3-to-shared-S3 impact is development verified at e01164d3:
 six source and six installed checks, complete split restart, and 0.0463843%
 energy defect. Its existing scope and failures remain unchanged.
-[Evidence](docs/d1_review_support/contact_c6_beam_s3_20261006/multiple_pair_development.md).
+[Evidence](../../d1_review_support/contact_c6_beam_s3_20261006/multiple_pair_development.md).
 
 The opt-in native contact-free trajectory now composes the existing retained
 inertia/SO3 midpoint owner, TransientConfig, transactional journals and complete
@@ -226,7 +226,7 @@ Two runs used 63.12627979996614/100 approved seconds, with peaks 166686720 and
 147337216 bytes; 36.87372020003386 seconds remains only in this loading scope.
 All 545 held installed payloads and 194 imported modules per run match wheel
 6252c0f6/source candidate fdbae395; JIT disabled, Numba/pools one thread.
-[Evidence](docs/d1_review_support/contact_native_transient_20261006/manufactured_loading_development.md).
+[Evidence](../../d1_review_support/contact_native_transient_20261006/manufactured_loading_development.md).
 Reuse N192 and N162/N216 evidence; retain older N16 NONPASS and withdrawn
 energy-field source finding. No broader C7 acceptance or C8 claim follows.
 
@@ -250,7 +250,7 @@ Product candidate7986c5bd is unchanged. Private wheel SHA begins a9febab4c77c.
 Twelve terminal jobs used230.89657720038667/240 approved seconds;9.103422799613327
 seconds remain only for C7_CONNECTED_SHARED_DEV. Peak tree169820160 bytes.
 No live job or optional repeat. Full C7/C8 and independent acceptance remain open.
-[Delivery evidence](docs/d1_review_support/contact_native_connected_transient_20261006/connected_shared_development.md).
+[Delivery evidence](../../d1_review_support/contact_native_connected_transient_20261006/connected_shared_development.md).
 
 ### Connected deformation/support: installed development verified
 
@@ -269,8 +269,8 @@ the missing exact helper-wall uncertainty. Charged73.2605144001406/180s;
 repeat, budget borrowing or broader numerical authority. Supporting same-family
 review is not engineering acceptance. Source candidate15d34aa, frozen inputs,
 all failures, commands and raw results are retained.
-[Evidence](docs/d1_review_support/contact_native_connected_deformation_20261006/deformation_development.md).
-[Derivation and usage](docs/GENERAL_CONTACT_NATIVE_CONNECTED_DEFORMATION_DEV.md).
+[Evidence](../../d1_review_support/contact_native_connected_deformation_20261006/deformation_development.md).
+[Derivation and usage](../../GENERAL_CONTACT_NATIVE_CONNECTED_DEFORMATION_DEV.md).
 
 Connected transverse bending: TESTED DEVELOPMENT. Five repaired-package checks
 and actualCLI4 PASS; independent modal-phase evidence reused unchanged. Complete
@@ -287,8 +287,8 @@ imports,JITdisabled/Numba1/pools1 verified. Source V4/V4a and old package retain
 Charged124.15613109998988/260s (118.73743139998987s measured jobs plus conservative
 5.4186997s prelaunch-refusal charge with exact helper-wall uncertainty);
 135.84386890001014s remains only in this bending scope. No optional repeats.
-[Evidence](docs/d1_review_support/contact_native_connected_bending_20261006/bending_development.md).
-[Derivation and usage](docs/GENERAL_CONTACT_NATIVE_CONNECTED_BENDING_DEV.md).
+[Evidence](../../d1_review_support/contact_native_connected_bending_20261006/bending_development.md).
+[Derivation and usage](../../GENERAL_CONTACT_NATIVE_CONNECTED_BENDING_DEV.md).
 
 Finite-angle/nonprincipal dynamics, curved/section/spatial admission, fullC7 and
 C8 common-stage native/shell impact remain open; fullC0-C9 remains incomplete.
@@ -307,7 +307,7 @@ check pass. Saved trajectory NPZs permit future checks without rerunning impact.
 This closes a fixture-specific represented-path evidence gap, not nonlinear
 DAE-lift, general geometry or engineering acceptance. C6 now60jobs,
 343.0953081998741/360s used;16.904691800125875s remains.
-[Evidence](docs/d1_review_support/contact_c6_beam_s3_20261006/represented_path_development.md).
+[Evidence](../../d1_review_support/contact_c6_beam_s3_20261006/represented_path_development.md).
 
 
 ## C6 loaded tilted impact: installed development verified
@@ -341,7 +341,7 @@ and CLI/gap controls. No other purse changed. Small-strain/tied-trace/reference
 scope, numerical null secant and represented Hermite path remain explicit;
 no general finite rotation, continuous DAE acceleration, native dynamics,
 independent engineering acceptance or release is claimed.
-[Evidence](docs/d1_review_support/contact_c6_beam_s3_20261006/loaded_impact_development.md).
+[Evidence](../../d1_review_support/contact_c6_beam_s3_20261006/loaded_impact_development.md).
 
 
 ## C6 V20 equilibrated tilted entry: installed development verified
@@ -373,7 +373,7 @@ Nine new jobs cost41.218985400163s including build/install. C6 now records
 47terminal jobs265.488399300026/360s used;94.511600699974s remains.
 Other purses/consumed authorities are unchanged. Supporting same-family review
 found no remaining consequential defect in this slice; it is not engineering
-acceptance. [Evidence](docs/d1_review_support/contact_c6_beam_s3_20261006/tilted_initial_development.md).
+acceptance. [Evidence](../../d1_review_support/contact_c6_beam_s3_20261006/tilted_initial_development.md).
 
 
 ## C6 V19 coupling and impact: installed development evidence
@@ -404,7 +404,7 @@ Actual203-229installed imports, errors0/JIT0/Numba1/pools1. Nine new jobs cost
 46.045963600045s including failures. Explicit user+180C6 allowance:38terminal
 jobs224.269413899863/360s used,135.730586100137s remains. Other limits unchanged.
 Supporting Read scrutiny is development evidence, not independent engineering
-acceptance. [Evidence](docs/d1_review_support/contact_c6_beam_s3_20261006/directional_coupling_development.md).
+acceptance. [Evidence](../../d1_review_support/contact_c6_beam_s3_20261006/directional_coupling_development.md).
 
 
 ## C5 preload-to-opening workflow: installed development check PASS
@@ -427,7 +427,7 @@ admission. No product changes/build; unaffected prior evidence is reused.
 User approved an additional60s for this C5 check/repair scope: total240s,
 28terminaljobs186.042572499835s used,53.957427500165s remains. All other
 authorities unchanged; no borrowing or fresh campaign implied. Author/reviewer
-terminal, no process live. [Evidence](docs/d1_review_support/contact_arc_length_20261006/release_development.md).
+terminal, no process live. [Evidence](../../d1_review_support/contact_arc_length_20261006/release_development.md).
 
 ### Historical C5 candidate at6ecc5d19: partial, repairs then UNEXECUTED
 
@@ -451,7 +451,7 @@ match, errors0/JIT0/Numba1/pools1. Failed process6.905068299966s,
 peak167473152B. SAME C5 purse:27terminaljobs,177.751535299816/180s used,
 2.248464700184s remains. A complete rerun does not fit; do not borrow or renew
 authority. All previous successful and failed evidence retains its original scope.
-[Evidence](docs/d1_review_support/contact_arc_length_20261006/release_development.md).
+[Evidence](../../d1_review_support/contact_arc_length_20261006/release_development.md).
 
 
 The connected V19 development candidate adds exact one-sided full-line activation
@@ -462,13 +462,13 @@ velocity errors. It has no new installed artifact or full-impact qualification.
 The recorded C6 purse is now178.223450299818/180s;1.776549700182s remains.
 Those source-phase resource figures are historical. The explicitly approved
 C6 extension and current installed outcome are recorded above.
-[Directional evidence](docs/d1_review_support/contact_c6_beam_s3_20261006/directional_development.md).
+[Directional evidence](../../d1_review_support/contact_c6_beam_s3_20261006/directional_development.md).
 
 The nonzero production-coupling discriminator was initially prepared UNEXECUTED;
 it now has installed local evidence, with the off-equilibrium boundary retained.
 It uses actual mass-null coordinates and independent geometric/rate references;
 the local off-equilibrium pose cannot establish an admitted dynamic state.
-[Preparation](docs/d1_review_support/contact_c6_beam_s3_20261006/directional_coupling_preparation.md).
+[Preparation](../../d1_review_support/contact_c6_beam_s3_20261006/directional_coupling_preparation.md).
 
 Latest C6 development now includes actual affine S3 rotations and eccentric work
 in shared beam/S3 Newmark impact, with declared algebraic velocity and numerical
@@ -476,13 +476,13 @@ null acceleration, public wrench/rate/path semantics and V18 secant-bound restar
 Installed work, impact/opening, exact active split, refusal/rollback, protected V17
 continuation and legacy archive wire checks pass. Tiny-angle rotational evidence
 does not establish finite rotation, continuum algebraic acceleration or nonlinear
-DAE-path acceptance. [Evidence](docs/d1_review_support/contact_c6_beam_s3_20261006/rotational_development.md).
+DAE-path acceptance. [Evidence](../../d1_review_support/contact_c6_beam_s3_20261006/rotational_development.md).
 
 Named D1-interior and bounded D2 partial-shell handoffs retain their exact historical independent acceptance. Broader shell geometry/search, beam/native acceptance, friction/continuation, impact, native dynamics, application admission and C9 remain open.
 
 Latest native development: curved physical-fibre beam-pair normal sensitivity, actual press/open/recontact, current-origin plastic-history checks and exact complete-chain restart pass in the private installed artifact. Each body's support/load/contact force and moment errors are below 5.89e-9 against 1e-6. These results do not establish native engineering acceptance or spatial convergence.
 
-Spatial refinement through explicit connected multi-element native beam bodies remains required, with integrated verification held under its recorded authority. Preserve authoritative retained coordinates and every structural/contact cross block, true physical geometry/junction/end identity and existing native guards/default identities. No independent-element condensation or insertion of B3-GE into generic FEModel. [Latest evidence](docs/d1_review_support/contact_native_fibre_s3_20261005/curved_pair_lifecycle.json).
+Spatial refinement through explicit connected multi-element native beam bodies remains required, with integrated verification held under its recorded authority. Preserve authoritative retained coordinates and every structural/contact cross block, true physical geometry/junction/end identity and existing native guards/default identities. No independent-element condensation or insertion of B3-GE into generic FEModel. [Latest evidence](../../d1_review_support/contact_native_fibre_s3_20261005/curved_pair_lifecycle.json).
 
 The connected-body endpoint candidate is locally checkpointed but its integrated
 verification is held within its remaining authority. D2 declared-domain automatic
@@ -491,7 +491,7 @@ two-tool static solve, split restart and per-tool force/moment checks pass. Exac
 persistence, fixed shell role/reference controls and complete-pair refusals pass.
 Actual automatically selected shell-shell mechanics and independent acceptance
 remain open; native spatial verification remains required. See the
-[automatic-domain guide](docs/GENERAL_CONTACT_AUTOMATIC_DOMAIN_DEV.md).
+[automatic-domain guide](../../GENERAL_CONTACT_AUTOMATIC_DOMAIN_DEV.md).
 
 C9 solver-side transient result export now has source and private installed
 development evidence: all 26 producer fields and seven contact variants are
@@ -499,7 +499,7 @@ preserved as bounded inert data; an actual impact/export/read workflow and 14
 installed controls pass. All 534 package files match source. This does not close
 application adapters, impact qualification or C9 acceptance. Coupled automatic
 and native verification remain held under their recorded limits; no authority
-is renewed. [Archive evidence](docs/d1_review_support/contact_transient_archive_20261006/development.md).
+is renewed. [Archive evidence](../../d1_review_support/contact_transient_archive_20261006/development.md).
 
 C4 fixed planar triangulated rigid/S3 contact now has source and private installed
 development evidence:12controls, actual force equilibrium, press/open/recontact,
@@ -507,7 +507,7 @@ complete FE physical-skin pullback, tool wrenches and exact full-checkpoint spli
 restart pass. All536 package files match. Disconnected/nonconvex planar footprints
 remain represented; unrepresented rim contact refuses rather than appearing open.
 Q4, nonplanar, boundary-only mechanics and full C4 acceptance remain required.
-[C4 evidence](docs/d1_review_support/contact_triangulated_rigid_20261006/development.md).
+[C4 evidence](../../d1_review_support/contact_triangulated_rigid_20261006/development.md).
 
 The same C4 contributor now supports a connected multi-element S3 source patch
 under its own profile, preserving the earlier one-S3 identity. Installed4PASS,
@@ -517,7 +517,7 @@ match. This closes the single-source development limitation and adds a bounded
 structural-K reference; spatial convergence, pressure-space qualification and
 independent engineering acceptance remain open. The nonlinear correction is an
 estimate, not a rigorous model-error enclosure.
-[Patch evidence](docs/d1_review_support/contact_triangulated_rigid_20261006/patch_development.md).
+[Patch evidence](../../d1_review_support/contact_triangulated_rigid_20261006/patch_development.md).
 
 C9 ordinary-static contact result export now has source and installed development
 evidence: all eight producer fields, complete steps/snapshots/material data and
@@ -525,7 +525,7 @@ checkpoint survive inert export/read. A direct producer-field/raw-byte oracle
 passes; existing transient output matches its protected baseline byte-for-byte.
 All537 package payloads match. This closes the solver-side static export gap,
 not application admission, model persistence, physical qualification or C9.
-[Static export evidence](docs/d1_review_support/contact_transient_archive_20261006/static_development.md).
+[Static export evidence](../../d1_review_support/contact_transient_archive_20261006/static_development.md).
 
 C5 ordinary contact-aware arc length now executes against the existing fixed
 planar triangulated-tool elastic S3/connected shared-P1 profiles. Installed7+1
@@ -534,7 +534,7 @@ constraint, support/load/contact balance, exact split restart, in-flight/retry
 state and valid incompatible-checkpoint rejection. Root independently verified
 all538package payloads. This adds the ordinary continuation route; augmentation,
 friction/native/moving tools, finite rotation and broader C5 acceptance remain
-required. [Arc development evidence](docs/d1_review_support/contact_arc_length_20261006/development.md).
+required. [Arc development evidence](../../d1_review_support/contact_arc_length_20261006/development.md).
 
 The ordinary arc route also has installed development evidence for prescribed
 affine supports and a physical, contact-gated constant preload. Supports retain
@@ -544,7 +544,7 @@ constraints, equilibrium and the complete accepted path without repeating preloa
 Whole-model elastic admission and history/summary cross-binding are enforced.
 Independent response/wrench and exact full/split restart pass. This closes these
 bounded development gaps, not nonlinear-material or general continuation acceptance.
-[Affine/preload evidence](docs/d1_review_support/contact_arc_length_20261006/affine_development.md).
+[Affine/preload evidence](../../d1_review_support/contact_arc_length_20261006/affine_development.md).
 
 C9 arc-result export now preserves all ten actual producer fields, peak/path
 records, snapshots/material data and the full preload V2 checkpoint as bounded
@@ -553,7 +553,7 @@ producer/raw-bit comparison and unchanged static/transient sample wire bytes.
 Root verified all539payloads and237installed imports. This completes the
 solver-side archive family for these three ordinary analysis results; application
 adapters, admission and C9 engineering acceptance remain open.
-[Arc export evidence](docs/d1_review_support/contact_transient_archive_20261006/arc_development.md).
+[Arc export evidence](../../d1_review_support/contact_transient_archive_20261006/arc_development.md).
 
 C9 native checkpoint DATA consumption now has original source4/installed4
 controls and root543payload/189import parity, without native construction/replay.
@@ -563,7 +563,7 @@ reader/lazy-export package hashes are unchanged. The SAME archive purse now has
 177.698497499572/180s spent,2.301502500428s remaining across34terminaljobs.
 Incidental V19 packaging supplies no C6 mechanics evidence. Broader native,
 application and C9 acceptance remains open.
-[Native DATA evidence](docs/d1_review_support/contact_transient_archive_20261006/native_reader_development.md).
+[Native DATA evidence](../../d1_review_support/contact_transient_archive_20261006/native_reader_development.md).
 
 C4 connected S3/tool reference-frame and numbering development controls now pass
 four actual installed force equilibria, each-body shifted-origin wrenches and
@@ -572,7 +572,7 @@ No product changes/rebuild;222installed imports and543payloads match. This tests
 one proper cyclic reference transformation and node renumbering, not arbitrary
 oblique frames, finite motion, rims or C4 engineering acceptance. SAME C4 purse
 172.931528899935/180s spent;7.068471100065s remains across33terminaljobs.
-[Invariance evidence](docs/d1_review_support/contact_triangulated_rigid_20261006/invariance_development.md).
+[Invariance evidence](../../d1_review_support/contact_triangulated_rigid_20261006/invariance_development.md).
 
 ## Preserved history and decisions
 
@@ -630,7 +630,7 @@ and the public unequal-target example pass. Independent uniform-normal response,
 momentum/energy, both-body physical wrench, full-path refusal, rollback and exact
 B2 split restart support this bounded development profile. All540 package files
 match source; no general rotation, friction, nonlinear-material or C6 engineering
-acceptance follows. [Evidence](docs/d1_review_support/contact_c6_beam_s3_20261006/development.md).
+acceptance follows. [Evidence](../../d1_review_support/contact_c6_beam_s3_20261006/development.md).
 
 The same installed route now demonstrates actual B3 bending/rotary inertia and
 interior contact with open endpoints. Independent beam/MIN3-shell/contact energy,
@@ -638,7 +638,7 @@ mass, work/tangent and both-body wrench checks pass; exact B3 split restart pass
 Its energy defect improves0.0221% to0.00601% with temporal refinement. Solver code
 and the540 payloads are unchanged; fixture/reference-only work reused the held
 artifact. Target rotational/algebraic admission and broader acceptance remain open.
-[Flexural evidence](docs/d1_review_support/contact_c6_beam_s3_20261006/flexural_development.md).
+[Flexural evidence](../../d1_review_support/contact_c6_beam_s3_20261006/flexural_development.md).
 
 ## Delegated decisions
 
@@ -685,7 +685,7 @@ all failures, consumed authority and qualification boundaries remain preserved.
 This closes the bounded development slice, not engineering acceptance or C8/full
 programme completion. Next source work addresses native-shell common-midpoint
 coupling; its numerical fixture needs separate execution authority.
-[Evidence](docs/d1_review_support/contact_native_c8_pair_20261007/native_pair_development.md).
+[Evidence](../../d1_review_support/contact_native_c8_pair_20261007/native_pair_development.md).
 
 
 ## Complete living record before weak-pressure closure 9 October
@@ -695,7 +695,7 @@ coupling; its numerical fixture needs separate execution authority.
 **ACTIVE; full C0-C9 incomplete.**9October2026. Policy risk-proportionate V1,
 2026-09-24.2. Necessary prospective execution approved7October.
 
-Complete every required capability of the [full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
+Complete every required capability of the [full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
 qualified shells, classical/retained-native beams, static contact, objective
 friction, automatic/self-contact, nonlinear impact/native finite-velocity
 dynamics, ANYfem/ANYstructure, installed packages, documentation and resources.
@@ -714,11 +714,11 @@ pass. The unchanged slide reaches partial active pressure, correctly outside the
 full-closure friction profile. Full sliding/facet transfer/normal change/open/
 recontact and suffix parity remain unmet. Next dependency is a separately derived
 partial-pressure/finite-gap friction candidate; preserve old hard-closure gates.
-[Outcome](docs/d1_review_support/contact_s3_mesh_control_lift_20261009/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_s3_mesh_control_lift_20261009/OUTCOME.md).
 
 ## Governing completion and preserved decisions
 
-The [plan](GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
+The [plan](../../../GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
 Keep original mechanics, formulation ownership, qualification boundaries,
 scientific tolerances, independent acceptance and installed/release requirements.
 Keep implemented/tested/independently accepted/released distinct. Existing named
@@ -728,9 +728,9 @@ new prototypes do not enlarge them. Full required C0-C9 remains the objective.
 The complete preceding goal, including accepted D1 contract, all source-scoped
 history, stricter acceptance controls and budget decisions, is byte-preserved in
 [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md). Execution authority
-and consumed restrictions remain in [authority](GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
-Use the [ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
-[restart](GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
+and consumed restrictions remain in [authority](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
+Use the [ledger](../../GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
+[restart](../../../GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
 Do not replay unaffected passed checks, pool spent authority, waive a gate after
 a timeout, or claim engineering acceptance from worker agreement/local passes.
 
@@ -742,7 +742,7 @@ a timeout, or claim engineering acceptance from worker agreement/local passes.
 **ACTIVE; full C0-C9 incomplete.**9October2026. Policy risk-proportionate V1,
 2026-09-24.2. Necessary prospective execution approved7October.
 
-Complete every required capability of the [full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
+Complete every required capability of the [full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
 qualified shells, classical/retained-native beams, static contact, objective
 friction, automatic/self-contact, nonlinear impact/native finite-velocity
 dynamics, ANYfem/ANYstructure, installed packages, documentation and resources.
@@ -759,7 +759,7 @@ The weak-pressure connected S3 friction development fixture completes all six
 phases through authenticated segments, including facet transfer, moving target
 normal, genuine opening/recontact and restart parity. Installed rollback/refusal/
 legacy/reporting/CLI checks pass. Old hard-contact scope remains unchanged.
-[Outcome](docs/d1_review_support/contact_s3_mesh_weak_pressure_friction_20261009/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_s3_mesh_weak_pressure_friction_20261009/OUTCOME.md).
 
 The gap budget is accepted-endpoint only. Whole-chord absolute-gap/history-event
 safety is the next bounded implementation outcome; path-integrated physical
@@ -768,7 +768,7 @@ workflow does not complete C5 or the full programme.
 
 ## Governing completion and preserved decisions
 
-The [plan](GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
+The [plan](../../../GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
 Keep original mechanics, formulation ownership, qualification boundaries,
 scientific tolerances, independent acceptance and installed/release requirements.
 Keep implemented/tested/independently accepted/released distinct. Existing named
@@ -778,9 +778,9 @@ new prototypes do not enlarge them. Full required C0-C9 remains the objective.
 The complete preceding goal, including accepted D1 contract, all source-scoped
 history, stricter acceptance controls and budget decisions, is byte-preserved in
 [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md). Execution authority
-and consumed restrictions remain in [authority](GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
-Use the [ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
-[restart](GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
+and consumed restrictions remain in [authority](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
+Use the [ledger](../../GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
+[restart](../../../GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
 Do not replay unaffected passed checks, pool spent authority, waive a gate after
 a timeout, or claim engineering acceptance from worker agreement/local passes.
 
@@ -791,7 +791,7 @@ a timeout, or claim engineering acceptance from worker agreement/local passes.
 **ACTIVE; full C0-C9 incomplete.**9October2026. Policy risk-proportionate V1,
 2026-09-24.2. Necessary prospective execution approved7October.
 
-Complete every required capability of the [full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
+Complete every required capability of the [full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
 qualified shells, classical/retained-native beams, static contact, objective
 friction, automatic/self-contact, nonlinear impact/native finite-velocity
 dynamics, ANYfem/ANYstructure, installed packages, documentation and resources.
@@ -809,7 +809,7 @@ authenticated segments, including facet transfer, moving target normal, genuine
 opening/recontact and restart parity. A separate opt-in whole-chord absolute gap
 guard rejects unsafe interior opening despite safe endpoints. Installed safety,
 legacy/refusal and terminal CLI pass. Old endpoint/hard profiles stay unchanged.
-[Outcome](docs/d1_review_support/contact_s3_mesh_swept_gap_20261009/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_s3_mesh_swept_gap_20261009/OUTCOME.md).
 
 Numerical pressure/history-event semantics and path-energy qualification are the
 next coupled mechanics dependency. Geometry certification alone does not close
@@ -818,7 +818,7 @@ programme capabilities remain binding and incomplete.
 
 ## Governing completion and preserved decisions
 
-The [plan](GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
+The [plan](../../../GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
 Keep original mechanics, formulation ownership, qualification boundaries,
 scientific tolerances, independent acceptance and installed/release requirements.
 Keep implemented/tested/independently accepted/released distinct. Existing named
@@ -828,9 +828,9 @@ new prototypes do not enlarge them. Full required C0-C9 remains the objective.
 The complete preceding goal, including accepted D1 contract, all source-scoped
 history, stricter acceptance controls and budget decisions, is byte-preserved in
 [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md). Execution authority
-and consumed restrictions remain in [authority](GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
-Use the [ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
-[restart](GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
+and consumed restrictions remain in [authority](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
+Use the [ledger](../../GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
+[restart](../../../GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
 Do not replay unaffected passed checks, pool spent authority, waive a gate after
 a timeout, or claim engineering acceptance from worker agreement/local passes.
 
@@ -895,7 +895,7 @@ Full required C0-C9 remains ACTIVE.
 **ACTIVE; full C0-C9 incomplete.**9October2026. Policy risk-proportionate V1,
 2026-09-24.2. Necessary prospective execution approved7October.
 
-Complete every required capability of the [full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
+Complete every required capability of the [full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
 qualified shells, classical/retained-native beams, static contact, objective
 friction, automatic/self-contact, nonlinear impact/native finite-velocity
 dynamics, ANYfem/ANYstructure, installed packages, documentation and resources.
@@ -913,7 +913,7 @@ subincrements and binds their user/programme position to restart. Source2/4
 resolution chains show true interior pressure release, strict physical opening
 and stress-free rebirth; installed continuation and publication rollback checks
 pass. Prior sliding six-phase and whole-chord geometry deliveries remain intact.
-[Outcome](docs/d1_review_support/contact_s3_mesh_history_events_20261009/OUTCOME.md).
+[Outcome](../../d1_review_support/contact_s3_mesh_history_events_20261009/OUTCOME.md).
 
 This is tested development, not expanded engineering acceptance. The current
 fixture has essentially zero tangential work and cannot qualify nontrivial energy
@@ -924,7 +924,7 @@ spatial qualification and all other required programme capabilities remain bindi
 
 ## Governing completion and preserved decisions
 
-The [plan](GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
+The [plan](../../../GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
 Keep original mechanics, formulation ownership, qualification boundaries,
 scientific tolerances, independent acceptance and installed/release requirements.
 Keep implemented/tested/independently accepted/released distinct. Existing named
@@ -934,9 +934,9 @@ new prototypes do not enlarge them. Full required C0-C9 remains the objective.
 The complete preceding goal, including accepted D1 contract, all source-scoped
 history, stricter acceptance controls and budget decisions, is byte-preserved in
 [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md). Execution authority
-and consumed restrictions remain in [authority](GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
-Use the [ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
-[restart](GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
+and consumed restrictions remain in [authority](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
+Use the [ledger](../../GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
+[restart](../../../GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
 Do not replay unaffected passed checks, pool spent authority, waive a gate after
 a timeout, or claim engineering acceptance from worker agreement/local passes.
 
@@ -995,7 +995,7 @@ events/path energy, pressure/spatial and independent acceptance remain open.
 **ACTIVE; full C0-C9 incomplete.**9October2026. Policy risk-proportionate V1,
 2026-09-24.2. Necessary prospective execution approved7October.
 
-Complete every required capability of the [full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
+Complete every required capability of the [full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
 qualified shells, classical/retained-native beams, static contact, objective
 friction, automatic/self-contact, nonlinear impact/native finite-velocity
 dynamics, ANYfem/ANYstructure, installed packages, documentation and resources.
@@ -1011,7 +1011,7 @@ checkpoints authorized; no push/merge/publication/release/default changes.
 The connected S3 history route now demonstrates meaningful discrete sliding,
 motion reversal, opening/recontact and objective combined work, with actual
 accepted physical states, installed continuation, authentic older-default restart
-and affected publication rollback. [Outcome](docs/d1_review_support/contact_s3_mesh_nontrivial_work_20261009/OUTCOME.md).
+and affected publication rollback. [Outcome](../../d1_review_support/contact_s3_mesh_nontrivial_work_20261009/OUTCOME.md).
 
 This tested development does not expand engineering acceptance. Discrete loss
 differs5.5799% at ratios2/4; work convergence and exact path energy are unproved.
@@ -1023,7 +1023,7 @@ every other required C0-C9 capability remain binding.
 
 ## Governing completion and preserved decisions
 
-The [plan](GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
+The [plan](../../../GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
 Keep original mechanics, formulation ownership, qualification boundaries,
 scientific tolerances, independent acceptance and installed/release requirements.
 Keep implemented/tested/independently accepted/released distinct. Existing named
@@ -1033,9 +1033,9 @@ new prototypes do not enlarge them. Full required C0-C9 remains the objective.
 The complete preceding goal, including accepted D1 contract, all source-scoped
 history, stricter acceptance controls and budget decisions, is byte-preserved in
 [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md). Execution authority
-and consumed restrictions remain in [authority](GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
-Use the [ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
-[restart](GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
+and consumed restrictions remain in [authority](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
+Use the [ledger](../../GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
+[restart](../../../GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
 Do not replay unaffected passed checks, pool spent authority, waive a gate after
 a timeout, or claim engineering acceptance from worker agreement/local passes.
 
@@ -1097,7 +1097,7 @@ apps untouched. Same-family review is supporting, not engineeringacceptance.
 **ACTIVE; full C0-C9 incomplete.**9October2026. Policy risk-proportionate V1,
 2026-09-24.2. Necessary prospective execution approved7October.
 
-Complete every required capability of the [full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
+Complete every required capability of the [full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
 qualified shells, classical/retained-native beams, static contact, objective
 friction, automatic/self-contact, nonlinear impact/native finite-velocity
 dynamics, ANYfem/ANYstructure, installed packages, documentation and resources.
@@ -1114,7 +1114,7 @@ The variable-pressure reference and executable saved-history diagnostic explain
 the5.5799% discrete work difference as predominantly endpoint pressure sampling,
 including a small opening-event contribution. Material-anchor differences are
 negligible for this dataset. Installed checks pass with all prior mechanics
-unchanged. [Outcome](docs/d1_review_support/contact_s3_mesh_pressure_work_20261009/OUTCOME.md).
+unchanged. [Outcome](../../d1_review_support/contact_s3_mesh_pressure_work_20261009/OUTCOME.md).
 
 Keep the existing convention and explicit resolution sensitivity; stop this
 investigation and advance bounded physical-rim partial-coverage S3 friction.
@@ -1124,7 +1124,7 @@ native protected gate, applications and every required C0-C9 capability remain.
 
 ## Governing completion and preserved decisions
 
-The [plan](GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
+The [plan](../../../GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
 Keep original mechanics, formulation ownership, qualification boundaries,
 scientific tolerances, independent acceptance and installed/release requirements.
 Keep implemented/tested/independently accepted/released distinct. Existing named
@@ -1134,9 +1134,9 @@ new prototypes do not enlarge them. Full required C0-C9 remains the objective.
 The complete preceding goal, including accepted D1 contract, all source-scoped
 history, stricter acceptance controls and budget decisions, is byte-preserved in
 [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md). Execution authority
-and consumed restrictions remain in [authority](GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
-Use the [ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
-[restart](GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
+and consumed restrictions remain in [authority](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
+Use the [ledger](../../GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
+[restart](../../../GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
 Do not replay unaffected passed checks, pool spent authority, waive a gate after
 a timeout, or claim engineering acceptance from worker agreement/local passes.
 
@@ -1153,7 +1153,7 @@ SHA256: 4eb1d60f7c4de6f4ea75ea3c1cb9c8842ad7e77cf96f25d7321591217ed2a96e
 **PAUSED for planning; full C0-C9 incomplete.**9October2026. Policy risk-proportionate V1,
 2026-09-24.2. Necessary prospective execution approved7October.
 
-Complete every required capability of the [full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
+Complete every required capability of the [full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md):
 qualified shells, classical/retained-native beams, static contact, objective
 friction, automatic/self-contact, nonlinear impact/native finite-velocity
 dynamics, ANYfem/ANYstructure, installed packages, documentation and resources.
@@ -1170,7 +1170,7 @@ The variable-pressure reference and executable saved-history diagnostic explain
 the5.5799% discrete work difference as predominantly endpoint pressure sampling,
 including a small opening-event contribution. Material-anchor differences are
 negligible for this dataset. Installed checks pass with all prior mechanics
-unchanged. [Outcome](docs/d1_review_support/contact_s3_mesh_pressure_work_20261009/OUTCOME.md).
+unchanged. [Outcome](../../d1_review_support/contact_s3_mesh_pressure_work_20261009/OUTCOME.md).
 
 Keep the existing convention and explicit resolution sensitivity; stop this
 investigation and advance bounded physical-rim partial-coverage S3 friction.
@@ -1180,7 +1180,7 @@ native protected gate, applications and every required C0-C9 capability remain.
 
 ## Governing completion and preserved decisions
 
-The [plan](GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
+The [plan](../../../GENERAL_CONTACT_PLAN.md) is an adaptable route, not reduced scope.
 Keep original mechanics, formulation ownership, qualification boundaries,
 scientific tolerances, independent acceptance and installed/release requirements.
 Keep implemented/tested/independently accepted/released distinct. Existing named
@@ -1190,9 +1190,9 @@ new prototypes do not enlarge them. Full required C0-C9 remains the objective.
 The complete preceding goal, including accepted D1 contract, all source-scoped
 history, stricter acceptance controls and budget decisions, is byte-preserved in
 [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md). Execution authority
-and consumed restrictions remain in [authority](GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
-Use the [ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
-[restart](GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
+and consumed restrictions remain in [authority](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md).
+Use the [ledger](../../GENERAL_CONTACT_CAPABILITIES.md) for exact dispositions and
+[restart](../../../GENERAL_CONTACT_RESTART.md) for live ownership/evidence/balances.
 Do not replay unaffected passed checks, pool spent authority, waive a gate after
 a timeout, or claim engineering acceptance from worker agreement/local passes.
 
@@ -1254,7 +1254,7 @@ Policy: `ANY_ECOSYSTEM_RISK_PROPORTIONATE_ENGINEERING_V1`, revision 2026-09-24.2
 ## Required outcome
 
 Deliver every required capability of the
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified
 Q4/S3 shells, classical B2/B3 and retained-native B3-GE beams, declared rigid
 geometry, static contact/continuation, automatic and self-contact, objective
 friction, nonlinear impact/native finite-velocity dynamics, application adapters,
@@ -1270,7 +1270,7 @@ Publication, merging and release actions remain separately authorized.
 ## Actual position
 
 - **A bounded shell-static handoff already has recorded independent acceptance.**
-  The [D1-interior handoff](docs/GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md)
+  The [D1-interior handoff](../../GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md)
   covers its exact planar, elastic small-rotation Q4/S3 scope. Preserve that and
   other named historical acceptances; none transfers automatically to new code.
 - **Broader contact and impact routes exist as development subsets.** Beam/native,
@@ -1295,7 +1295,7 @@ result. Avoid more diagnostic branches, partial-profile proliferation and repeat
 packaging without a new usable outcome. No whole-route speedup or full-programme
 date is claimed from current evidence.
 
-The [plan](GENERAL_CONTACT_PLAN.md) supplies the adaptable route and stopping
+The [plan](../../../GENERAL_CONTACT_PLAN.md) supplies the adaptable route and stopping
 rules. Internal sequencing, compatible algorithms, batching/caching and focused
 verification may change to accelerate delivery. The lead resolves concrete
 architecture or scientific changes from evidence; they require explicit adoption,
@@ -1307,7 +1307,7 @@ qualification boundaries, frozen/consumed evidence and all required programme sc
 Use only `C:/ANYworkspaceWork/ANYsolver-contact-main-reconcile-20261001`, branch
 `codex/contact-main-reconcile-20261001`, common baseline `cff55d95`. Preserve dirty
 work. No protected original/us3/main/sibling access or other-chat communication.
-Necessary prospective execution has [standing approval](GENERAL_CONTACT_EXECUTION_AUTHORITY.md);
+Necessary prospective execution has [standing approval](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md);
 closed budgets remain closed and stricter frozen bounds remain binding. The user resumed
 implementation on 9 October; define each required new scope prospectively.
 
@@ -1318,8 +1318,8 @@ ledger, credible response/refinement/state/resource evidence, installed workflow
 and usable solver/application handoffs. Preserve limitations honestly; never
 waive a gate because a run timed out or a worker reported success.
 
-The [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) holds exact
-dispositions, [restart](GENERAL_CONTACT_RESTART.md) holds live state and next
+The [capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md) holds exact
+dispositions, [restart](../../../GENERAL_CONTACT_RESTART.md) holds live state and next
 actions, and [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md) preserves
 previous text byte-for-byte. Historical routes and dates do not override the
 current plan, governing scientific contracts or explicit execution restrictions.
@@ -1336,7 +1336,7 @@ Policy: `ANY_ECOSYSTEM_RISK_PROPORTIONATE_ENGINEERING_V1`, revision 2026-09-24.2
 ## Required outcome
 
 Deliver every required capability of the
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified
 Q4/S3 shells, classical B2/B3 and retained-native B3-GE beams, declared rigid
 geometry, static contact/continuation, automatic and self-contact, objective
 friction, nonlinear impact/native finite-velocity dynamics, application adapters,
@@ -1352,7 +1352,7 @@ Publication, merging and release actions remain separately authorized.
 ## Actual position
 
 - **A bounded shell-static handoff already has recorded independent acceptance.**
-  The [D1-interior handoff](docs/GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md)
+  The [D1-interior handoff](../../GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md)
   covers its exact planar, elastic small-rotation Q4/S3 scope. Preserve that and
   other named historical acceptances; none transfers automatically to new code.
 - **Broader contact and impact routes exist as development subsets.** Beam/native,
@@ -1365,7 +1365,7 @@ Publication, merging and release actions remain separately authorized.
   committed material history pass their original checks. Installed restart,
   affected tangent/work, loaded-front, refusal and rollback evidence is retained.
   This narrow fixture is not general friction engineering acceptance. See the
-  [delivery guide](docs/GENERAL_CONTACT_DELIVERY.md).
+  [delivery guide](../../GENERAL_CONTACT_DELIVERY.md).
 - **The historical accepted shell artifact is not currently recoverable.**
   Bounded metadata recovery matched 422/433 payloads; the incomplete restore must
   not be imported or relabelled as accepted. Preserve historical acceptance.
@@ -1379,7 +1379,7 @@ archive reconstruction and avoid re-running unaffected science. Current-package
 compatibility does not itself transfer scientific acceptance. No complete-route
 speedup or full-programme date is claimed from current evidence.
 
-The [plan](GENERAL_CONTACT_PLAN.md) supplies the adaptable route and stopping
+The [plan](../../../GENERAL_CONTACT_PLAN.md) supplies the adaptable route and stopping
 rules. Internal sequencing, compatible algorithms, batching/caching and focused
 verification may change to accelerate delivery. The lead resolves concrete
 architecture or scientific changes from evidence; they require explicit adoption,
@@ -1391,7 +1391,7 @@ qualification boundaries, frozen/consumed evidence and all required programme sc
 Use only `C:/ANYworkspaceWork/ANYsolver-contact-main-reconcile-20261001`, branch
 `codex/contact-main-reconcile-20261001`, common baseline `cff55d95`. Preserve dirty
 work. No protected original/us3/main/sibling access or other-chat communication.
-Necessary prospective execution has [standing approval](GENERAL_CONTACT_EXECUTION_AUTHORITY.md);
+Necessary prospective execution has [standing approval](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md);
 closed budgets remain closed and stricter frozen bounds remain binding. The user resumed
 implementation on 9 October; define each required new scope prospectively.
 
@@ -1402,8 +1402,8 @@ ledger, credible response/refinement/state/resource evidence, installed workflow
 and usable solver/application handoffs. Preserve limitations honestly; never
 waive a gate because a run timed out or a worker reported success.
 
-The [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) holds exact
-dispositions, [restart](GENERAL_CONTACT_RESTART.md) holds live state and next
+The [capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md) holds exact
+dispositions, [restart](../../../GENERAL_CONTACT_RESTART.md) holds live state and next
 actions, and [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md) preserves
 previous text byte-for-byte. Historical routes and dates do not override the
 current plan, governing scientific contracts or explicit execution restrictions.
@@ -1420,7 +1420,7 @@ Policy: `ANY_ECOSYSTEM_RISK_PROPORTIONATE_ENGINEERING_V1`, revision 2026-09-24.2
 ## Required outcome
 
 Deliver every required capability of the
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified
 Q4/S3 shells, classical B2/B3 and retained-native B3-GE beams, declared rigid
 geometry, static contact/continuation, automatic and self-contact, objective
 friction, nonlinear impact/native finite-velocity dynamics, application adapters,
@@ -1436,7 +1436,7 @@ Publication, merging and release actions remain separately authorized.
 ## Actual position
 
 - **A bounded shell-static handoff already has recorded independent acceptance.**
-  The [D1-interior handoff](docs/GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md)
+  The [D1-interior handoff](../../GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md)
   covers its exact planar, elastic small-rotation Q4/S3 scope. Preserve that and
   other named historical acceptances; none transfers automatically to new code.
 - **Broader contact and impact routes exist as development subsets.** Beam/native,
@@ -1449,7 +1449,7 @@ Publication, merging and release actions remain separately authorized.
   committed material history pass their original checks. Installed restart,
   affected tangent/work, loaded-front, refusal and rollback evidence is retained.
   This narrow fixture is not general friction engineering acceptance. See the
-  [delivery guide](docs/GENERAL_CONTACT_DELIVERY.md).
+  [delivery guide](../../GENERAL_CONTACT_DELIVERY.md).
 - **The historical accepted shell artifact is not currently recoverable.**
   Bounded metadata recovery matched 422/433 payloads; the incomplete restore must
   not be imported or relabelled as accepted. Preserve historical acceptance.
@@ -1458,7 +1458,7 @@ Publication, merging and release actions remain separately authorized.
   sixteen-Q4/thirty-two-S3 force/displacement eight-stage cycles and actual2+6
   restart pass, with complete state/pose equality, independent gaps, terminal
   physical/reaction checks and25 focused cases. Package/physics are unchanged by
-  this slice. [Usage and limits](docs/GENERAL_CONTACT_D1_CURRENT_HANDOFF.md).
+  this slice. [Usage and limits](../../GENERAL_CONTACT_D1_CURRENT_HANDOFF.md).
   Historical acceptance is not transferred across97 changed payloads.
 
 ## Immediate delivery objective
@@ -1471,7 +1471,7 @@ profile proliferation and repeated packaging. Broader partial-front pressure
 stability and all required C0–C9 rows remain open. No complete-route speedup or
 full-programme date is claimed.
 
-The [plan](GENERAL_CONTACT_PLAN.md) supplies the adaptable route and stopping
+The [plan](../../../GENERAL_CONTACT_PLAN.md) supplies the adaptable route and stopping
 rules. Internal sequencing, compatible algorithms, batching/caching and focused
 verification may change to accelerate delivery. The lead resolves concrete
 architecture or scientific changes from evidence; they require explicit adoption,
@@ -1483,7 +1483,7 @@ qualification boundaries, frozen/consumed evidence and all required programme sc
 Use only `C:/ANYworkspaceWork/ANYsolver-contact-main-reconcile-20261001`, branch
 `codex/contact-main-reconcile-20261001`, common baseline `cff55d95`. Preserve dirty
 work. No protected original/us3/main/sibling access or other-chat communication.
-Necessary prospective execution has [standing approval](GENERAL_CONTACT_EXECUTION_AUTHORITY.md);
+Necessary prospective execution has [standing approval](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md);
 closed budgets remain closed and stricter frozen bounds remain binding. The user resumed
 implementation on 9 October; define each required new scope prospectively.
 
@@ -1494,8 +1494,8 @@ ledger, credible response/refinement/state/resource evidence, installed workflow
 and usable solver/application handoffs. Preserve limitations honestly; never
 waive a gate because a run timed out or a worker reported success.
 
-The [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) holds exact
-dispositions, [restart](GENERAL_CONTACT_RESTART.md) holds live state and next
+The [capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md) holds exact
+dispositions, [restart](../../../GENERAL_CONTACT_RESTART.md) holds live state and next
 actions, and [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md) preserves
 previous text byte-for-byte. Historical routes and dates do not override the
 current plan, governing scientific contracts or explicit execution restrictions.
@@ -1512,7 +1512,7 @@ Policy: `ANY_ECOSYSTEM_RISK_PROPORTIONATE_ENGINEERING_V1`, revision 2026-09-24.2
 ## Required outcome
 
 Deliver every required capability of the
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified
 Q4/S3 shells, classical B2/B3 and retained-native B3-GE beams, declared rigid
 geometry, static contact/continuation, automatic and self-contact, objective
 friction, nonlinear impact/native finite-velocity dynamics, application adapters,
@@ -1528,7 +1528,7 @@ Publication, merging and release actions remain separately authorized.
 ## Actual position
 
 - **A bounded shell-static handoff already has recorded independent acceptance.**
-  The [D1-interior handoff](docs/GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md)
+  The [D1-interior handoff](../../GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md)
   covers its exact planar, elastic small-rotation Q4/S3 scope. Preserve that and
   other named historical acceptances; none transfers automatically to new code.
 - **Broader contact and impact routes exist as development subsets.** Beam/native,
@@ -1541,7 +1541,7 @@ Publication, merging and release actions remain separately authorized.
   committed material history pass their original checks. Installed restart,
   affected tangent/work, loaded-front, refusal and rollback evidence is retained.
   This narrow fixture is not general friction engineering acceptance. See the
-  [delivery guide](docs/GENERAL_CONTACT_DELIVERY.md).
+  [delivery guide](../../GENERAL_CONTACT_DELIVERY.md).
 - **The historical accepted shell artifact is not currently recoverable.**
   Bounded metadata recovery matched 422/433 payloads; the incomplete restore must
   not be imported or relabelled as accepted. Preserve historical acceptance.
@@ -1550,7 +1550,7 @@ Publication, merging and release actions remain separately authorized.
   sixteen-Q4/thirty-two-S3 force/displacement eight-stage cycles and actual2+6
   restart pass, with complete state/pose equality, independent gaps, terminal
   physical/reaction checks and25 focused cases. Package/physics are unchanged by
-  this slice. [Usage and limits](docs/GENERAL_CONTACT_D1_CURRENT_HANDOFF.md).
+  this slice. [Usage and limits](../../GENERAL_CONTACT_D1_CURRENT_HANDOFF.md).
   Historical acceptance is not transferred across97 changed payloads.
 
 - **Current complete contact-work vector passes its development gate.** All 300
@@ -1577,7 +1577,7 @@ profile proliferation and repeated packaging. Broader partial-front pressure
 stability and all required C0–C9 rows remain open. No complete-route speedup or
 full-programme date is claimed.
 
-The [plan](GENERAL_CONTACT_PLAN.md) supplies the adaptable route and stopping
+The [plan](../../../GENERAL_CONTACT_PLAN.md) supplies the adaptable route and stopping
 rules. Internal sequencing, compatible algorithms, batching/caching and focused
 verification may change to accelerate delivery. The lead resolves concrete
 architecture or scientific changes from evidence; they require explicit adoption,
@@ -1589,7 +1589,7 @@ qualification boundaries, frozen/consumed evidence and all required programme sc
 Use only `C:/ANYworkspaceWork/ANYsolver-contact-main-reconcile-20261001`, branch
 `codex/contact-main-reconcile-20261001`, common baseline `cff55d95`. Preserve dirty
 work. No protected original/us3/main/sibling access or other-chat communication.
-Necessary prospective execution has [standing approval](GENERAL_CONTACT_EXECUTION_AUTHORITY.md);
+Necessary prospective execution has [standing approval](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md);
 closed budgets remain closed and stricter frozen bounds remain binding. The user resumed
 implementation on 9 October; define each required new scope prospectively.
 
@@ -1600,8 +1600,8 @@ ledger, credible response/refinement/state/resource evidence, installed workflow
 and usable solver/application handoffs. Preserve limitations honestly; never
 waive a gate because a run timed out or a worker reported success.
 
-The [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) holds exact
-dispositions, [restart](GENERAL_CONTACT_RESTART.md) holds live state and next
+The [capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md) holds exact
+dispositions, [restart](../../../GENERAL_CONTACT_RESTART.md) holds live state and next
 actions, and [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md) preserves
 previous text byte-for-byte. Historical routes and dates do not override the
 current plan, governing scientific contracts or explicit execution restrictions.
@@ -1617,7 +1617,7 @@ Policy: `ANY_ECOSYSTEM_RISK_PROPORTIONATE_ENGINEERING_V1`, revision 2026-09-24.2
 ## Required outcome
 
 Deliver every required capability of the
-[full programme](docs/GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified
+[full programme](../../GENERAL_CONTACT_FULL_PROGRAMME_20260929.md): qualified
 Q4/S3 shells, classical B2/B3 and retained-native B3-GE beams, declared rigid
 geometry, static contact/continuation, automatic and self-contact, objective
 friction, nonlinear impact/native finite-velocity dynamics, application adapters,
@@ -1633,7 +1633,7 @@ Publication, merging and release actions remain separately authorized.
 ## Actual position
 
 - **A bounded shell-static handoff already has recorded independent acceptance.**
-  The [D1-interior handoff](docs/GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md)
+  The [D1-interior handoff](../../GENERAL_CONTACT_D1_INTERIOR_SHELL_HANDOFF_20260930.md)
   covers its exact planar, elastic small-rotation Q4/S3 scope. Preserve that and
   other named historical acceptances; none transfers automatically to new code.
 - **Broader contact and impact routes exist as development subsets.** Beam/native,
@@ -1646,7 +1646,7 @@ Publication, merging and release actions remain separately authorized.
   committed material history pass their original checks. Installed restart,
   affected tangent/work, loaded-front, refusal and rollback evidence is retained.
   This narrow fixture is not general friction engineering acceptance. See the
-  [delivery guide](docs/GENERAL_CONTACT_DELIVERY.md).
+  [delivery guide](../../GENERAL_CONTACT_DELIVERY.md).
 - **The historical accepted shell artifact is not currently recoverable.**
   Bounded metadata recovery matched 422/433 payloads; the incomplete restore must
   not be imported or relabelled as accepted. Preserve historical acceptance.
@@ -1655,7 +1655,7 @@ Publication, merging and release actions remain separately authorized.
   sixteen-Q4/thirty-two-S3 force/displacement eight-stage cycles and actual2+6
   restart pass, with complete state/pose equality, independent gaps, terminal
   physical/reaction checks and25 focused cases. Package/physics are unchanged by
-  this slice. [Usage and limits](docs/GENERAL_CONTACT_D1_CURRENT_HANDOFF.md).
+  this slice. [Usage and limits](../../GENERAL_CONTACT_D1_CURRENT_HANDOFF.md).
   Historical acceptance is not transferred across97 changed payloads.
 
 - **Current complete contact-work vector passes its development gate.** All 300
@@ -1691,7 +1691,7 @@ profile proliferation and repeated packaging. Broader partial-front pressure
 stability and all required C0–C9 rows remain open. No complete-route speedup or
 full-programme date is claimed.
 
-The [plan](GENERAL_CONTACT_PLAN.md) supplies the adaptable route and stopping
+The [plan](../../../GENERAL_CONTACT_PLAN.md) supplies the adaptable route and stopping
 rules. Internal sequencing, compatible algorithms, batching/caching and focused
 verification may change to accelerate delivery. The lead resolves concrete
 architecture or scientific changes from evidence; they require explicit adoption,
@@ -1703,7 +1703,7 @@ qualification boundaries, frozen/consumed evidence and all required programme sc
 Use only `C:/ANYworkspaceWork/ANYsolver-contact-main-reconcile-20261001`, branch
 `codex/contact-main-reconcile-20261001`, common baseline `cff55d95`. Preserve dirty
 work. No protected original/us3/main/sibling access or other-chat communication.
-Necessary prospective execution has [standing approval](GENERAL_CONTACT_EXECUTION_AUTHORITY.md);
+Necessary prospective execution has [standing approval](../../../GENERAL_CONTACT_EXECUTION_AUTHORITY.md);
 closed budgets remain closed and stricter frozen bounds remain binding. The user resumed
 implementation on 9 October; define each required new scope prospectively.
 
@@ -1714,8 +1714,8 @@ ledger, credible response/refinement/state/resource evidence, installed workflow
 and usable solver/application handoffs. Preserve limitations honestly; never
 waive a gate because a run timed out or a worker reported success.
 
-The [capability ledger](docs/GENERAL_CONTACT_CAPABILITIES.md) holds exact
-dispositions, [restart](GENERAL_CONTACT_RESTART.md) holds live state and next
+The [capability ledger](../../GENERAL_CONTACT_CAPABILITIES.md) holds exact
+dispositions, [restart](../../../GENERAL_CONTACT_RESTART.md) holds live state and next
 actions, and [goal history](GENERAL_CONTACT_GOAL_HISTORY_20261009.md) preserves
 previous text byte-for-byte. Historical routes and dates do not override the
 current plan, governing scientific contracts or explicit execution restrictions.

@@ -80,7 +80,7 @@ moving/free bodies, automatic pairs or beam-beam impact. See the
 Supply `rigid_translation_histories=(history, ...)` to the same transient solver:
 
 ```python
-from anysolver.general_contact.transient import ContactRigidTranslationHistory
+from anyfesolver.general_contact.transient import ContactRigidTranslationHistory
 history = ContactRigidTranslationHistory(
     "plane", ((0., 0., 0., 0.), (.013, 0., 0., .0026)))
 ```
@@ -126,7 +126,7 @@ C6 impact. [Slice](d1_review_support/C6_TRANSLATING_PLANES_SLICE_20261002.md).
 Use the same `solve_transient_contact` with classical beam and free-sphere opt-ins:
 
 ```python
-from anysolver.general_contact.transient import ContactFreeRigidBody
+from anyfesolver.general_contact.transient import ContactFreeRigidBody
 body = ContactFreeRigidBody(
     "sphere", mass_kg=.002, isotropic_inertia_kg_m2=8e-8,
     initial_velocity_m_s=(0., 0., .2),

@@ -7,7 +7,7 @@ candidate remains isolated. The governing record is
 `docs/agent_plans/PREPARED_STATIC_IMPLEMENTATION_TASK.md`.
 
 ```python
-from anysolver import RecoveryConfig, prepare_static_evaluator
+from anyfesolver import RecoveryConfig, prepare_static_evaluator
 
 selected = RecoveryConfig(element_ids=[1], include_displacements=False,
                           include_stresses=True, include_reactions=False)
