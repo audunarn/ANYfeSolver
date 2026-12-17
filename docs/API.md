@@ -43,14 +43,14 @@ Build an `FEModel` directly, or let the mesh helpers build one. See [architectur
 | `FEMesh` | Finite Element Mesh | `fe_core` |
 | `FEModel` | Complete Finite Element Model | `fe_core` |
 | `Node` | A node in the FE mesh | `fe_core` |
-| `generate_beam_mesh(length, ...)` | Build the legacy fixed-end solver beam from an ANYmesher primitive | `mesh_gen` |
-| `generate_simple_panel_mesh(length, width, thickness, ...)` | Build the legacy solver panel from an ANYmesher neutral primitive | `mesh_gen` |
-| `generate_stiffened_panel_mesh(panel, ...)` | Build a solver model from ANYmesher's neutral stiffened-panel mesh | `mesh_gen` |
-| `InterpolatedBeamShellMPCElement` | Duck-typed MPC-only element for eccentric beam-to-shell coupling | `mesh_gen` |
+| `generate_beam_mesh(length, ...)` | Build a fixed-end steel beam model | `mesh_gen` |
+| `generate_simple_panel_mesh(length, width, thickness, ...)` | Build a rectangular steel panel model without stiffeners | `mesh_gen` |
+| `generate_stiffened_panel_mesh(panel, ...)` | Build a stiffened steel panel model with eccentric beam stiffeners | `mesh_gen` |
+| `InterpolatedBeamShellMPCElement` | Coupling of an eccentric beam node to the interpolated motion of a shell | `mesh_gen` |
 | `MeshConfig` | Configuration for mesh generation | `mesh_gen` |
 | `PanelGeometry` | Geometry and load metadata for a rectangular stiffened panel | `mesh_gen` |
 | `StiffenerCrossSection` | Cross-section dimensions of a line stiffener (ANYmesher) | `mesh_gen` |
-| `verify_mesh_quality(model)` | Return the historical dict facade over ANYmesher's quality report | `mesh_gen` |
+| `verify_mesh_quality(model)` | Mesh quality figures of a model as a dictionary (measured by ANYmesher) | `mesh_gen` |
 | `calculate_mass_properties(model, ...)` | Calculate integrated mass properties and assembled rigid-body mass | `mass_properties` |
 | `element_mass_points(model)` | Return scalar quadrature mass points for physically interpretable elements | `mass_properties` |
 | `MassProperties` | Integrated and assembled mass diagnostics for an FE model | `mass_properties` |
@@ -119,12 +119,12 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `CoupledBeamShellElement` | Kinematic MPC coupling between one eccentric beam node and one shell node | `elements` |
 | `create_element(element_type, element_id, node_ids, ...)` | Create a beam, shell or coupling element from its type name | `elements` |
 | `create_shell_element(element_id, node_ids, ...)` | Create a topology-selected shell while retaining explicit rollbacks | `elements` |
-| `LegacyQ4DeprecationWarning` | Warning emitted when the temporary legacy four-node rollback is used | `elements` |
-| `LegacyS3MigrationWarning` | Warning emitted when a missing-ID historical TRI3 loads as legacy | `elements` |
+| `LegacyQ4DeprecationWarning` | Warning when the former four-node shell formulation is selected | `elements` |
+| `LegacyS3MigrationWarning` | Warning when a saved three-node shell without a formulation identifier loads as the former S3 | `elements` |
 | `LegacyShellElement` | The shell class that holds the former Q4 and S3 formulations, and T6, Q8 and Q8R | `elements` |
 | `QuadraticBeamElement` | 3-node quadratic Timoshenko beam element with 6 DOF per node | `elements` |
-| `shell_element_from_dict(payload)` | Deserialize a shell without guessing a qualified formulation | `elements` |
-| `shell_formulation_diagnostics(...)` | Describe shell selection and the temporary legacy-Q4 rollback state | `elements` |
+| `shell_element_from_dict(payload)` | Rebuild a saved shell element; refuses an unknown formulation identifier | `elements` |
+| `shell_formulation_diagnostics(...)` | Report which shell formulations are selected and whether the former Q4 is in use | `elements` |
 | `ShellElement` | 3/6-node triangular and 4/8-node quadrilateral Mindlin-Reissner shell element | `elements` |
 | `DEFAULT_Q4_FORMULATION` | Formulation `create_shell_element` uses for four-node shells: `e4-pl` | `elements` |
 | `DEFAULT_S3_FORMULATION` | Formulation `create_shell_element` uses for three-node shells: `e4-pl-s3-v2d` | `elements` |
@@ -132,21 +132,21 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `LEGACY_Q4_REMOVAL_TARGET` | Earliest release that may remove the former Q4 formulation: `0.5.0` | `elements` |
 | `QualifiedE4PLShellElement` | The E4-PL element, the default four-node shell | `e4_pl_element` |
 | `QUALIFIED_Q4_FORMULATION_ID` | Formulation identifier stored with qualified Q4 elements: `E4_PL_QUALIFIED_Q4_HYBRID_V2` | `e4_pl_element` |
-| `QualifiedE4PLS3ShellElement` | Opt-in three-node flat MITC3+ shell with three-mode PL completion | `e4_pl_s3_element` |
-| `QualifiedS3MigrationWarning` | Warning emitted for an exact, mechanics-preserving S3 identity upgrade | `e4_pl_s3_element` |
+| `QualifiedE4PLS3ShellElement` | The first qualified S3 triangle (flat MITC3+ based), selected explicitly | `e4_pl_s3_element` |
+| `QualifiedS3MigrationWarning` | Warning when a saved S3 element gets its new identifier; its mechanics do not change | `e4_pl_s3_element` |
 | `QUALIFIED_S3_FORMULATION_ID` | Formulation identifier stored with the first qualified S3 elements: `E4_PL_QUALIFIED_S3_COMPANION_V1` | `e4_pl_s3_element` |
-| `StrictFlatLinearCapabilityError` | The requested operation is outside the authorized S3 V2 surface | `e4_pl_s3_v2_element` |
-| `StrictFlatLinearE4PLS3V2ShellElement` | Opt-in S3 V2 for the strict flat, linear, isotropic Stage-1 scope | `e4_pl_s3_v2_element` |
+| `StrictFlatLinearCapabilityError` | An analysis asked the S3 V2 study triangle for something it does not support | `e4_pl_s3_v2_element` |
+| `StrictFlatLinearE4PLS3V2ShellElement` | S3 V2 study triangle for flat, linear, isotropic shells only | `e4_pl_s3_v2_element` |
 | `STRICT_FLAT_S3_V2_FORMULATION_ID` | Formulation identifier of the S3 V2 study element: `CANDIDATE_E4_PL_S3_V2A_FLAT_LINEAR_V1` | `e4_pl_s3_v2_element` |
 | `STRICT_FLAT_S3_V2_IMPLEMENTATION_ID` | Implementation identifier of the S3 V2 study element: `E4_PL_S3_V2_DKMT_EQ12_41_CST_PL_HAMMER3_V1` | `e4_pl_s3_v2_element` |
 | `STRICT_FLAT_S3_V2_SELECTOR` | Selector for the S3 V2 study element: `e4-pl-s3-v2` | `e4_pl_s3_v2_element` |
-| `StrictFlatLinearE4PLS3V2BShellElement` | Opt-in S3 V2 for the strict flat, linear, isotropic Stage-1 scope | `e4_pl_s3_v2b_element` |
-| `StrictFlatLinearV2BCapabilityError` | The requested operation is outside the authorized S3 V2 surface | `e4_pl_s3_v2b_element` |
+| `StrictFlatLinearE4PLS3V2BShellElement` | S3 V2B study triangle for flat, linear, isotropic shells only | `e4_pl_s3_v2b_element` |
+| `StrictFlatLinearV2BCapabilityError` | An analysis asked the S3 V2B study triangle for something it does not support | `e4_pl_s3_v2b_element` |
 | `STRICT_FLAT_S3_V2B_FORMULATION_ID` | Formulation identifier of the S3 V2B study element: `CANDIDATE_E4_PL_S3_V2B_FLAT_LINEAR_V1` | `e4_pl_s3_v2b_element` |
 | `STRICT_FLAT_S3_V2B_IMPLEMENTATION_ID` | Implementation identifier of the S3 V2B study element: `E4_PL_S3_V2B_MIN3_RELAXED_UHM_CST_PL_HAMMER3_V1` | `e4_pl_s3_v2b_element` |
 | `STRICT_FLAT_S3_V2B_SELECTOR` | Selector for the S3 V2B study element: `e4-pl-s3-v2b` | `e4_pl_s3_v2b_element` |
-| `StrictFlatLinearE4PLS3V2CShellElement` | Opt-in S3 V2 for the strict flat, linear, isotropic Stage-1 scope | `e4_pl_s3_v2c_element` |
-| `StrictFlatLinearV2CCapabilityError` | The requested operation is outside the authorized S3 V2 surface | `e4_pl_s3_v2c_element` |
+| `StrictFlatLinearE4PLS3V2CShellElement` | S3 V2C study triangle for flat, linear, isotropic shells only | `e4_pl_s3_v2c_element` |
+| `StrictFlatLinearV2CCapabilityError` | An analysis asked the S3 V2C study triangle for something it does not support | `e4_pl_s3_v2c_element` |
 | `STRICT_FLAT_S3_V2C_FORMULATION_ID` | Formulation identifier of the S3 V2C study element: `CANDIDATE_E4_PL_S3_V2C_FLAT_LINEAR_PARITY_V1` | `e4_pl_s3_v2c_element` |
 | `STRICT_FLAT_S3_V2C_IMPLEMENTATION_ID` | Implementation identifier of the S3 V2C study element: `E4_PL_S3_V2C_MIN3_RELAXED_UHM_CST_PL_PARITY_V1` | `e4_pl_s3_v2c_element` |
 | `STRICT_FLAT_S3_V2C_SELECTOR` | Selector for the S3 V2C study element: `e4-pl-s3-v2c` | `e4_pl_s3_v2c_element` |
@@ -155,11 +155,11 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `S3_V2D_FORMULATION_ID` | Formulation identifier stored with S3 V2D elements: `CANDIDATE_E4_PL_S3_V2D_NATIVE_PARITY_V1` | `e4_pl_s3_v2d_element` |
 | `S3_V2D_IMPLEMENTATION_ID` | Implementation identifier stored with S3 V2D elements: `E4_PL_S3_V2D_RECOVERY_CURRENT_EIGEN_GATE_V1` | `e4_pl_s3_v2d_element` |
 | `S3_V2D_SELECTOR` | Selector for the S3 V2D element, the default triangle: `e4-pl-s3-v2d` | `e4_pl_s3_v2d_element` |
-| `GeometricallyExactBeam3D3NElement` | Qualified straight two-cell mixed Simo--Reissner beam | `ge_beam3_element` |
+| `GeometricallyExactBeam3D3NElement` | Straight three-node geometrically exact (Simo-Reissner) beam, selected explicitly | `ge_beam3_element` |
 | `GE_BEAM3_QUALIFIED_FORMULATION_ID` | Formulation identifier stored with native three-node beams: `GE_BEAM3_DC_MIXED_K1_MACRO_V2` | `ge_beam3_element` |
 | `ElementCapabilityError` | Raised before a workflow evaluates an element with a declared gap | `element_capabilities` |
-| `b3_ge` | Production opt-in facade for the accepted native B3-GE workflow | `b3_ge` |
-| `stiffened_shell` | Explicit experimental entry for the developing stiffened-shell profiles | `stiffened_shell` |
+| `b3_ge` | Workflow for the geometrically exact three-node beam; selected explicitly | `b3_ge` |
+| `stiffened_shell` | Stiffened-shell workflow (experimental) | `stiffened_shell` |
 
 ## Supports and loads
 
@@ -175,12 +175,12 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `PinnedSupport` | Pinned support: translational DOFs fixed, rotations free | `boundary` |
 | `RollerSupport` | Roller support constraining selected translational DOFs | `boundary` |
 | `SymmetryBC` | Symmetry boundary condition in a global coordinate plane | `boundary` |
-| `add_region_load(load_case, load)` | Add the full 6-DOF equivalent vectors through the public `LoadCase.add_nodal_load` | `pressure_regions` |
-| `element_kernel(element, mesh)` | Fully wet element: `vectors = einsum('nkc,c->nk', K, corner_pressures)` (6 components) and the full area | `pressure_regions` |
+| `add_region_load(load_case, load)` | Add a region load to a load case as nodal forces and moments | `pressure_regions` |
+| `element_kernel(element, mesh)` | Nodal forces and moments of a fully wet element per unit corner pressure, and the wet area | `pressure_regions` |
 | `PressureRegionError` | Unsupported formulation, degenerate geometry or non-finite field | `pressure_regions` |
-| `region_wrench(load, coordinates, ...)` | (Fx,Fy,Fz,Mx,My,Mz) about `origin`: direct nodal moments plus r x F, for node `coordinates` (n_nodes, 3) | `pressure_regions` |
+| `region_wrench(load, coordinates, ...)` | Total force and moment of a region load about a point: `(Fx, Fy, Fz, Mx, My, Mz)` | `pressure_regions` |
 | `RegionLoad` | Equivalent nodal forces and moments of a pressure acting on part of one shell element | `pressure_regions` |
-| `wet_region_load(element, mesh, corner_levels, corner_pressures, ...)` | Equivalent nodal vectors for `p` on the part of `element` where `level > 0` | `pressure_regions` |
+| `wet_region_load(element, mesh, corner_levels, corner_pressures, ...)` | Nodal forces and moments of a pressure on the part of an element where the corner levels are positive | `pressure_regions` |
 
 ## Linear static analysis
 
@@ -203,7 +203,7 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `StaticBatchError` | A stream block cannot be certified; earlier yielded blocks remain valid | `static_batch` |
 | `StaticCase` | One load case for `iter_linear_batches`, with an identifier and an optional time | `static_batch` |
 | `EnvelopeExtrema` | Minimum, maximum and absolute maximum of one enveloped quantity | `static_envelopes` |
-| `EnvelopeReducer` | Retain three governing observations per selected scalar quantity | `static_envelopes` |
+| `EnvelopeReducer` | Track the minimum, maximum and absolute maximum of selected quantities over many cases | `static_envelopes` |
 | `GoverningValue` | One signed value and its physical case/station identity | `static_envelopes` |
 | `prepare_static_evaluator(model, ...)` | Prepare one opt-in static evaluator for a fixed structure | `prepared_static` |
 | `PreparedStaticBatch` | One certified block of independent prepared static responses | `prepared_static` |
@@ -214,8 +214,8 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `PreparedEnvelopeResult` | Complete envelope of a prepared evaluation, with its model identity | `prepared_static_envelopes` |
 | `PreparedGoverningValues` | Extreme values and the cases and times that govern them | `prepared_static_envelopes` |
 | `PatternCase` | One load combination: a factor for each named load pattern, with an optional time | `prepared_static_response` |
-| `prepare_static_response_evaluator(model, patterns, ...)` | Prepare baseline plus homogeneous source responses; existing prepared kwargs apply | `prepared_static_response` |
-| `PreparedStaticResponseEvaluator` | Retains one private factor and immutable baseline/homogeneous responses | `prepared_static_response` |
+| `prepare_static_response_evaluator(model, patterns, ...)` | Prepare an evaluator that combines solved load patterns with one fixed baseline load case | `prepared_static_response` |
+| `PreparedStaticResponseEvaluator` | Evaluator that combines solved load patterns with one fixed baseline load case | `prepared_static_response` |
 | `InertiaReliefError` | Invalid/unsupported relief input; no accepted solution was produced | `inertia_relief` |
 | `InertiaReliefResult` | Gauge-fixed elastic response and the physical loads that produced it | `inertia_relief` |
 | `solve_inertia_relief(model, ...)` | Solve mass-balanced linear elasticity in a freely accelerating frame | `inertia_relief` |
@@ -335,25 +335,25 @@ Development profiles with a finite measured domain. Start with the [static candi
 | `ContactShellSkinFace` | Reference and current corner positions of one shell skin face | `general_contact` |
 | `ContactShellSkinGeometry` | The shell skin faces used by one contact interaction | `general_contact` |
 | `ContactSkinGeometryError` | Shell skin geometry cannot be recovered for a contact request | `general_contact` |
-| `ContactSolverSettings` | Explicit resource and restricted-pair controls, versioned with the profile | `general_contact` |
+| `ContactSolverSettings` | Limits, tolerances and integration settings of the static contact solve | `general_contact` |
 | `ContactSurface` | A named set of shell or beam elements that can touch something | `general_contact` |
 | `ContactTransientSolverControls` | Nonlinear iteration limits for the developing contact driver | `general_contact` |
 | `ContactValidationReport` | Outcome of `validate_general_contact`: status, issues and the matched profile | `general_contact` |
-| `create_native_transient_pair_analysis(formulation, definitions, boundaries, radius_a_m=, radius_b_m=, endpoint_policy=, line_stiffness_n_per_m2=, distance_tolerance_m=, feature_tolerance_m=, search_parameter_tolerance=, maximum_search_depth=, maximum_search_cells=, energy_tolerance_j=, force_tolerance_n=, tangent_tolerance_n_per_m=, maximum_integration_intervals=, maximum_penetration_m=, maximum_swept_intervals=, ...)` | Build fresh exact native operators and complete physical two-cell pairing | `general_contact` |
-| `create_native_transient_shell_analysis(formulation, definitions, boundaries, shell_model, shell_body_id=, shell_element_id=, shell_side=, radius_m=, line_stiffness_n_per_m2=, rim_clearance_m=, geometry_tolerance_m=, energy_tolerance_j=, force_tolerance_n=, tangent_tolerance_n_per_m=, maximum_integration_intervals=, maximum_penetration_m=, maximum_swept_intervals=, maximum_shell_displacement_m=, maximum_shell_rotation_rad=, ...)` | Build the development analysis of one native round beam against one S3 shell element | `general_contact` |
-| `identify_general_contact_request(model, definition, settings, ...)` | Observe one static developer request without solving or admission | `general_contact` |
+| `create_native_transient_pair_analysis(formulation, definitions, boundaries, radius_a_m=..., radius_b_m=..., endpoint_policy=..., ...)` | Build the development analysis of contact between two native three-node beams | `general_contact` |
+| `create_native_transient_shell_analysis(formulation, definitions, boundaries, shell_model, shell_body_id=..., shell_element_id=..., ...)` | Build the development analysis of one native round beam against one S3 shell element | `general_contact` |
+| `identify_general_contact_request(model, definition, settings, ...)` | Fingerprint one static contact request without solving it | `general_contact` |
 | `recover_general_contact_shell_skins(model, definition, settings, displacements)` | Recover original paired Q4/S3 faces at explicit structural coordinates | `general_contact` |
-| `report_general_contact_capability(model, definition, ...)` | Describe a static contact selection without broadening admission | `general_contact` |
-| `RigidCappedCylinder` | Additional immutable descriptor; existing rigid-body schemas stay valid | `general_contact` |
+| `report_general_contact_capability(model, definition, ...)` | Report whether the static contact solver implements a given request | `general_contact` |
+| `RigidCappedCylinder` | A rigid cylinder with end caps | `general_contact` |
 | `RigidContactBody` | A rigid plane, sphere or cylinder | `general_contact` |
-| `solve_native_transient_pair(analysis, config, ...)` | One TransientConfig controller and one uncondensed retained midpoint solve | `general_contact` |
+| `solve_native_transient_pair(analysis, config, ...)` | Run an analysis from `create_native_transient_pair_analysis` | `general_contact` |
 | `solve_native_transient_shell(analysis, config, ...)` | Run an analysis from `create_native_transient_shell_analysis`, optionally from a checkpoint | `general_contact` |
-| `solve_static_contact_path(model, definition, settings, program, ...)` | Solve one multi-control path under an admitted static contact profile | `general_contact` |
-| `solve_transient_contact(model, definition, transient, ...)` | Solve bounded elastic shell or classical round-beam contact impact | `general_contact` |
-| `TransientContactResults` | Accepted dynamic states; the profile remains developmental | `general_contact` |
-| `TransientContactSettings` | Compatibility adapter for the original fixed-plane development call | `general_contact` |
+| `solve_static_contact_path(model, definition, settings, program, ...)` | Solve static contact along a path of prescribed displacements and forces | `general_contact` |
+| `solve_transient_contact(model, definition, transient, ...)` | Impact of an elastic shell or round beam on rigid surfaces; plastic Q4 shells by explicit opt-in (in development) | `general_contact` |
+| `TransientContactResults` | Accepted states and histories of a transient contact solve (in development) | `general_contact` |
+| `TransientContactSettings` | Settings of the original fixed-plane transient contact call | `general_contact` |
 | `validate_general_contact(model, definition, ...)` | Report every unsupported feature before contact changes the solve | `general_contact` |
-| `verify_general_contact_request(identity, model, definition, settings, ...)` | Reject changed files or inputs; a match is not acceptance or solve proof | `general_contact` |
+| `verify_general_contact_request(identity, model, definition, settings, ...)` | Check that files and inputs still match a recorded contact request | `general_contact` |
 
 ## Results and stress recovery
 
@@ -370,7 +370,7 @@ See [result capsule](RESULT_CAPSULE.md) for offline recovery without the solver.
 | `StressResult` | Stress results for a single element | `results` |
 | `clear_recovery_batch_plan(model)` | Discard the stress-recovery plan cached on a model's mesh | `recovery` |
 | `default_recovery_config(...)` | Return a full-recovery config when none is supplied | `recovery` |
-| `enforce_memory_limit(memory_estimate, resource_config, context=)` | Raise when an estimate exceeds `ResourceConfig.memory_limit_bytes` | `recovery` |
+| `enforce_memory_limit(memory_estimate, resource_config, context=...)` | Raise when an estimate exceeds `ResourceConfig.memory_limit_bytes` | `recovery` |
 | `estimate_model_memory(model, ...)` | Estimate matrix/result storage for a model and recovery request | `recovery` |
 | `filter_reactions(reactions, ...)` | Filter reaction dictionary by requested node ids | `recovery` |
 | `MemoryEstimate` | Conservative byte estimates for common FE storage blocks | `recovery` |
@@ -390,12 +390,12 @@ See [result capsule](RESULT_CAPSULE.md) for offline recovery without the solver.
 | `describe_result_quantities(result)` | Return typed descriptors for arrays actually available on `result` | `quantities` |
 | `QuantityUnavailableError` | Raised when a result genuinely carries no requested quantity | `quantities` |
 | `ReactionFrame` | Nodal and support reactions at one committed result frame | `quantities` |
-| `registered_result_quantity_ids()` | Stable canonical IDs that callers may resolve fail-closed | `quantities` |
+| `registered_result_quantity_ids()` | All identifiers that `resolve_result_quantity` accepts | `quantities` |
 | `resolve_result_quantity(result, quantity_id)` | Resolve one canonical quantity without inventing absent values | `quantities` |
 | `ResolvedResultQuantity` | A result quantity's description together with its data | `quantities` |
 | `ResultQuantity` | Metadata for one result field or history | `quantities` |
-| `export_recovery_capsule(evaluator, cases, model_identity=, mesh_identity=, ...)` | Export one recovery capsule for a completed certified pattern-case batch | `result_capsule` |
-| `export_recovery_capsule_to_sink(evaluator, cases, sink=, model_identity=, mesh_identity=, ...)` | Write one recovery capsule through a sink object supplied by the caller | `result_capsule` |
+| `export_recovery_capsule(evaluator, cases, model_identity=..., mesh_identity=..., ...)` | Export one recovery capsule for a completed certified pattern-case batch | `result_capsule` |
+| `export_recovery_capsule_to_sink(evaluator, cases, sink=..., model_identity=..., mesh_identity=..., ...)` | Write one recovery capsule through a sink object supplied by the caller | `result_capsule` |
 | `RecoveryCapsuleError` | Refusal of a recovery-capsule export request (no capsule is emitted) | `result_capsule` |
 | `SINK_METHODS` | Methods a recovery-capsule sink must provide: `capsule_begin, capsule_case, capsule_stored, capsule_end` | `result_capsule` |
 
@@ -409,12 +409,12 @@ Provenance records, solve outcomes, progress and cancellation.
 | `load_case_ref(load_case, ...)` | Build a stable provenance reference from a load-case-like object | `cases` |
 | `load_signature_from_info(load_info)` | Hash load provenance data without storing the load vector itself | `cases` |
 | `LoadCaseRef` | Stable reference to an input load case or combination | `cases` |
-| `make_result_case(name=, analysis_type=, ...)` | Create a ResultCase from existing solver metadata | `cases` |
+| `make_result_case(name=..., analysis_type=..., ...)` | Create a ResultCase from existing solver metadata | `cases` |
 | `matrix_signature_from_info(assembly_info)` | Hash matrix topology/revision data from assembly diagnostics | `cases` |
 | `PrestressCase` | Reference to a prestress source used by KG or stress-stiffened analyses | `cases` |
 | `ResultCase` | Traceable result provenance for an analysis run | `cases` |
 | `solver_backend_from_info(solver_info)` | Extract the sparse backend name from standard solver diagnostics | `cases` |
-| `solve_outcome(result)` | The common outcome record of any solver result | `outcomes` |
+| `solve_outcome(result)` | The common outcome record of a result object; raises `TypeError` for other values, such as the tuple from `solve_linear` | `outcomes` |
 | `SolveDisposition` | High-level disposition shared by every qualified solve family | `outcomes` |
 | `SolveOutcome` | Uniform result/job interpretation of one solver termination | `outcomes` |
 | `SupportsSolveOutcome` | Structural protocol implemented by qualified result bundles | `outcomes` |
@@ -577,7 +577,7 @@ Evidence generators, benchmarks and reference comparisons. Not needed to run an 
 | `DEFAULT_RECOVERY_POLICY_PATH` | Default output location: `reports/recovery_policy/recovery_policy_report.json` | `recovery_policy` |
 | `calculix_solver_provenance(executable, ...)` | Capture executable identity and a best-effort non-blocking version probe | `external_references` |
 | `CalculixParsedResults` | CalculiX results needed for comparisons (ANYfileio) | `external_references` |
-| `evaluate_calculix_comparisons(results, specifications)` | Evaluate parsed observables against explicit absolute/relative tolerances | `external_references` |
+| `evaluate_calculix_comparisons(results, specifications)` | Compare CalculiX results with given absolute and relative tolerances | `external_references` |
 | `ExternalReferenceCase` | One generated external-reference input deck | `external_references` |
 | `generate_external_reference_cases(...)` | Generate the default external reference decks | `external_references` |
 | `generate_external_reference_report(...)` | Generate decks and optionally execute tolerance-controlled validation | `external_references` |
@@ -585,7 +585,7 @@ Evidence generators, benchmarks and reference comparisons. Not needed to run an 
 | `parse_calculix_dat` | Read buckling, frequency and reaction tables from a DAT file (ANYfileio) | `external_references` |
 | `parse_calculix_frd` | Read coordinates, displacements, reactions and stresses from an FRD file (ANYfileio) | `external_references` |
 | `resolve_calculix_executable(...)` | Resolve an explicit executable, environment override, or PATH command | `external_references` |
-| `run_calculix_reference_case(case, executable=, ...)` | Execute one deck in an isolated case directory and validate its results | `external_references` |
+| `run_calculix_reference_case(case, executable=..., ...)` | Execute one deck in an isolated case directory and validate its results | `external_references` |
 | `write_calculix_input_deck(model, load_case, output_path, ...)` | Write through ANYfileio while preserving the solver verification sidecar | `external_references` |
 | `write_external_reference_report(...)` | Generate decks and write a JSON/Markdown report | `external_references` |
 | `CALCULIX_EXECUTABLE_ENV` | Environment variable that names the CalculiX executable: `ANYSOLVER_CALCULIX_EXECUTABLE` | `external_references` |
@@ -629,11 +629,11 @@ Import these as `anyfesolver.<module>`. Development routes state their limits in
 | Module | Purpose | Main names | Guide |
 |---|---|---|---|
 | `runtime` | Headless runtime meshing and analysis facade for ANYfeSolver | `LightweightFEMConfig`, `run_production_fem`, `resolve_runtime_analysis`, `LightweightFEMResult`; [all 17](#names-by-module) | [ARCHITECTURE](ARCHITECTURE.md) |
-| `b3_ge` | Production opt-in facade for the accepted native B3-GE workflow | `define_beam`, `create_analysis`, `create_coupled_analysis`, `create_stiffened_shell_analysis`; [all 32](#names-by-module) | [B3_GE_PRODUCTION_OPT_IN](B3_GE_PRODUCTION_OPT_IN.md) |
-| `ge_beam3_native` | Explicit native GE-B3 workflow interface; never a topology/default alias | `define_beam`, `create_analysis`, `create_coupled_analysis`, `workflow_provenance`; [all 27](#names-by-module) | [GE_BEAM3_NATIVE_WORKFLOWS](GE_BEAM3_NATIVE_WORKFLOWS.md) |
+| `b3_ge` | Workflow for the geometrically exact three-node beam; selected explicitly | `define_beam`, `create_analysis`, `create_coupled_analysis`, `create_stiffened_shell_analysis`; [all 32](#names-by-module) | [B3_GE_PRODUCTION_OPT_IN](B3_GE_PRODUCTION_OPT_IN.md) |
+| `ge_beam3_native` | Lower-level interface of the geometrically exact three-node beam | `define_beam`, `create_analysis`, `create_coupled_analysis`, `workflow_provenance`; [all 27](#names-by-module) | [GE_BEAM3_NATIVE_WORKFLOWS](GE_BEAM3_NATIVE_WORKFLOWS.md) |
 | `general_contact` | Opt-in contact definitions and coupled static contact profiles | `ContactDefinition`, `solve_static_contact_path`, `solve_transient_contact`, `validate_general_contact`, `report_general_contact_capability`; [all 70](#names-by-module) | [GENERAL_CONTACT_STATIC_CANDIDATE](GENERAL_CONTACT_STATIC_CANDIDATE.md) |
 | `sesam_fem` | Compatibility facade plus the ANYfileio-to-ANYfeSolver model adapter | `import_sesam_fem`, `read_sesam_fem_document`, `export_sesam_fem`, `SesamFemImportResult`; [all 28](#names-by-module) | [ARCHITECTURE](ARCHITECTURE.md) |
-| `stiffened_shell` | Explicit experimental entry for the developing stiffened-shell profiles | `create_analysis`, `LinearDefinition`, `B2LinearDefinition`, `capabilities_record`; [all 135](#names-by-module) | [STIFFENED_SHELL_EXPERIMENTAL](STIFFENED_SHELL_EXPERIMENTAL.md) |
+| `stiffened_shell` | Stiffened-shell workflow (experimental) | `create_analysis`, `LinearDefinition`, `B2LinearDefinition`, `capabilities_record`; [all 135](#names-by-module) | [STIFFENED_SHELL_EXPERIMENTAL](STIFFENED_SHELL_EXPERIMENTAL.md) |
 
 ## Model extensions
 
@@ -644,7 +644,7 @@ Import these as `anyfesolver.<module>`. Development routes state their limits in
 | `concentrated_mass` | Physical rigid mass attached to a six-DOF node; all quantities in model axes/SI | `ConcentratedMass`, `entries`, `identity`, `add_to_matrix` | [concentrated_mass](concentrated_mass.md) |
 | `shell_axes_outputs` | Opt-in shell result-axes outputs, derived outside the pinned elements (D2-1, B2/B3) | `AXES_FRAME_RULE_MISMATCH`, `FAMILIES`, `Refusal`, `ShellAxesFrameRuleMismatch`, `ShellAxesOutputs`, `ShellAxesRecovery`, `ShellAxesRefusal`, `admit_shell_axes`; [all 9](#names-by-module) | Module docstring |
 | `beam_axes_check` | Report where default beam local axes switch on orientation-sensitive sections | `DEFAULT_AXIS_SWITCH_THRESHOLD`, `BeamAxisRecord`, `DefaultBeamAxesReport`, `check_default_beam_axes`, `section_is_orientation_sensitive` | Module docstring |
-| `threading_policy` | Scoped native/solver thread controls with observable diagnostics | `current_solver_threads`, `native_thread_scope`, `solver_thread_scope`, `resource_threaded`, `thread_policy_diagnostics` | [NONLINEAR_PERFORMANCE](NONLINEAR_PERFORMANCE.md) |
+| `threading_policy` | Set and report the number of threads used by the solver and its native libraries | `current_solver_threads`, `native_thread_scope`, `solver_thread_scope`, `resource_threaded`, `thread_policy_diagnostics` | [NONLINEAR_PERFORMANCE](NONLINEAR_PERFORMANCE.md) |
 | `nonlinear_restart` | Canonical checkpoints for nonlinear static continuation | `NONLINEAR_CHECKPOINT_INTEGRITY_ID`, `NONLINEAR_CHECKPOINT_SCHEMA`, `NONLINEAR_CHECKPOINT_VERSION`, `QUALIFIED_CHECKPOINT_LIFECYCLE_POLICY_ID`, `NonlinearCheckpointError`, `ValidatedNonlinearCheckpoint`, `analysis_configuration_fingerprint`, `canonical_checkpoint_json_bytes`; [all 14](#names-by-module) | Module docstring |
 
 ## Submodelling and solids
@@ -654,7 +654,7 @@ Import these as `anyfesolver.<module>`. Development routes state their limits in
 | `submodel_transfer` | Sequential displacement-driven shell submodel transfer | `build_driven_trace`, `apply_driven_trace`, `interface_forces`, `SubmodelTransferError`; [all 23](#names-by-module) | [SUBMODEL_TRANSFER_CONTRACT](SUBMODEL_TRANSFER_CONTRACT.md) |
 | `solid_submodel` | One-way connected linear shell -> solid submodel mechanics | `SolidSubmodelError`, `SolidSubmodelCancelled`, `ShellDisplacement`, `GroupResultant`, `SolidSubmodelResult`, `ATTRIBUTION_RULE`, `evaluate_shell_displacement`, `solve_shell_driven_solid` | [SOLID_SUBMODEL](SOLID_SUBMODEL.md) |
 | `solid_coupling` | Two-way coupled shell-solid linear static solve with a dense certificate (private, ANYfem only) | `solve_shell_solid_coupled`, `CoupledSolution`; [all 5](#names-by-module) | [SOLID_COUPLING](SOLID_COUPLING.md) |
-| `solid_trace` | Production-derived linear Q4/S3 edge traces for the research connector | `ShellEdgeTrace` | [SOLID_TRACE_EXTENSIONS](SOLID_TRACE_EXTENSIONS.md) |
+| `solid_trace` | Edge displacements of linear Q4 and S3 shells, used by the shell-solid coupling | `ShellEdgeTrace` | [SOLID_TRACE_EXTENSIONS](SOLID_TRACE_EXTENSIONS.md) |
 
 ## Floating bodies (development)
 
@@ -668,49 +668,49 @@ Import these as `anyfesolver.<module>`. Development routes state their limits in
 
 | Module | Purpose | Main names | Guide |
 |---|---|---|---|
-| `marine_rigid` | Development six-DOF rigid-body mechanics in SI and world axes | `MarineRigidInputError`, `skew`, `rotation_matrix`, `left_jacobian`, `left_jacobian_rate`, `RigidBodyState`, `PointKinematics`, `RigidBody6D`; [all 10](#names-by-module) | [MARINE_RIGID_DEVELOPMENT](MARINE_RIGID_DEVELOPMENT.md) |
-| `marine_mechanical` | Fixed-step nonlinear Newmark mechanics solver (marine_mechanical_v1) | `MarineMechanicalError`, `MarineMechanicalInputError`, `MarineMechanicalSolveError`, `MarineMechanicalRunSpec`, `MarineMechanicalModel`, `LogRecord`, `AcceptedStepRecord`, `MarineMechanicalResult`; [all 16](#names-by-module) | [MARINE_MECHANICAL_DEVELOPMENT](MARINE_MECHANICAL_DEVELOPMENT.md) |
-| `marine_linear` | Experimental fixed-grid linear marine radiation-dynamics route | `NEWMARK_BETA`, `NEWMARK_GAMMA`, `MarineLinearError`, `MarineLinearInputError`, `MarineLinearResult`, `MarineLinearSolveError`, `MarineLinearSpec`, `exponential_radiation_kernel`; [all 9](#names-by-module) | [MARINE_LINEAR_DEVELOPMENT](MARINE_LINEAR_DEVELOPMENT.md) |
+| `marine_rigid` | Six-DOF rigid-body mechanics in SI units and world axes (in development) | `MarineRigidInputError`, `skew`, `rotation_matrix`, `left_jacobian`, `left_jacobian_rate`, `RigidBodyState`, `PointKinematics`, `RigidBody6D`; [all 10](#names-by-module) | [MARINE_RIGID_DEVELOPMENT](MARINE_RIGID_DEVELOPMENT.md) |
+| `marine_mechanical` | Fixed-step nonlinear Newmark solver for rigid bodies and mooring nodes (in development) | `MarineMechanicalError`, `MarineMechanicalInputError`, `MarineMechanicalSolveError`, `MarineMechanicalRunSpec`, `MarineMechanicalModel`, `LogRecord`, `AcceptedStepRecord`, `MarineMechanicalResult`; [all 16](#names-by-module) | [MARINE_MECHANICAL_DEVELOPMENT](MARINE_MECHANICAL_DEVELOPMENT.md) |
+| `marine_linear` | Linear radiation dynamics with a fixed time step (experimental) | `NEWMARK_BETA`, `NEWMARK_GAMMA`, `MarineLinearError`, `MarineLinearInputError`, `MarineLinearResult`, `MarineLinearSolveError`, `MarineLinearSpec`, `exponential_radiation_kernel`; [all 9](#names-by-module) | [MARINE_LINEAR_DEVELOPMENT](MARINE_LINEAR_DEVELOPMENT.md) |
 | `marine_contributions` | Trial and committed history for generic dynamic contributions | `MarineContributionsError`, `MarineContributionsCancelled`, `BodyLayout`, `freeze_value`, `CommittedHistory`, `ChartMove`, `RechartInfo`, `ContributionResult`; [all 15](#names-by-module) | [MARINE_CLOCK_DEVELOPMENT](MARINE_CLOCK_DEVELOPMENT.md) |
-| `marine_potential_flow` | Native coupled potential-flow DEVELOPMENT contribution | `MarinePotentialFlowError`, `equilibrium_geometry_hash`, `PotentialFlowDevelopmentData`, `PotentialFlowDevelopmentContribution`, `data_to_dict`, `data_from_dict` | [MARINE_POTENTIAL_FLOW_DEVELOPMENT](MARINE_POTENTIAL_FLOW_DEVELOPMENT.md) |
-| `marine_hydro_coordinates` | Exact equilibrium-coordinate kinematics and covector pullbacks (development) | `MarineHydroCoordinatesError`, `HydroCoordinateBlock`, `EquilibriumHydroFrame`, `ForcePullback`, `InertiaPullback`, `CoupledHydroEvaluation`, `evaluate_coupled` | [MARINE_HYDRO_COORDINATES_DEVELOPMENT](MARINE_HYDRO_COORDINATES_DEVELOPMENT.md) |
-| `marine_morison` | Distributed prescribed Morison contributions; DEVELOPMENT, unqualified | `MarineMorisonError`, `MemberEndpoint`, `MorisonMember`, `MorisonMemberSetContribution`, `validate_member_ownership`, `data_to_dict`, `data_from_dict` | [MARINE_MORISON_DEVELOPMENT](MARINE_MORISON_DEVELOPMENT.md) |
-| `marine_mooring` | Sparse body/node mooring assembly | `API_VERSION`, `HYDRO_API_VERSION`, `CONTACT_API_VERSION`, `MooringLineError`, `FixedEndpoint`, `RigidBodyAttachmentEndpoint`, `DynamicLineNodeEndpoint`, `MooringNodeState`; [all 13](#names-by-module) | [MARINE_MOORING_DEVELOPMENT](MARINE_MOORING_DEVELOPMENT.md) |
-| `marine_equilibrium` | Fixed-fairlead mooring statics using the public line law (development) | `API_VERSION`, `MooringEquilibriumError`, `ElasticCatenary`, `elastic_catenary`, `initialize_mooring_catenaries`, `MooringStaticSpec`, `MooringStaticStage`, `MooringStaticResult`; [all 9](#names-by-module) | [MARINE_MOORING_EQUILIBRIUM](MARINE_MOORING_EQUILIBRIUM.md) |
-| `marine_coupled_equilibrium` | Coupled fixed-load body/link/line equilibrium, development not qualification | `API_VERSION`, `CoupledStaticSpec`, `CoupledStaticAssembly`, `CoupledStaticStage`, `CoupledStaticResult`, `evaluate_marine_static`, `solve_coupled_marine_equilibrium` | [MARINE_COUPLED_EQUILIBRIUM](MARINE_COUPLED_EQUILIBRIUM.md) |
-| `marine_seabed` | Stateless compliant frictionless seabed law, not W6 qualification | `API_VERSION`, `CONTINUOUS_API_VERSION`, `SeabedContactError`, `SeabedContact`, `SeabedContactResponse`, `seabed_contact_force` | [MARINE_SEABED_CONTACT](MARINE_SEABED_CONTACT.md) |
-| `marine_link` | Development finite-geometry six-DOF mechanical links (marine_link_v1) | `MarineLinkError`, `LinkEvaluation`, `MechanicalLink6D` | Module docstring |
+| `marine_potential_flow` | Potential-flow loads as a contribution to the marine solver (in development) | `MarinePotentialFlowError`, `equilibrium_geometry_hash`, `PotentialFlowDevelopmentData`, `PotentialFlowDevelopmentContribution`, `data_to_dict`, `data_from_dict` | [MARINE_POTENTIAL_FLOW_DEVELOPMENT](MARINE_POTENTIAL_FLOW_DEVELOPMENT.md) |
+| `marine_hydro_coordinates` | Transformations between body motion and equilibrium coordinates (in development) | `MarineHydroCoordinatesError`, `HydroCoordinateBlock`, `EquilibriumHydroFrame`, `ForcePullback`, `InertiaPullback`, `CoupledHydroEvaluation`, `evaluate_coupled` | [MARINE_HYDRO_COORDINATES_DEVELOPMENT](MARINE_HYDRO_COORDINATES_DEVELOPMENT.md) |
+| `marine_morison` | Morison loads on straight submerged members (in development) | `MarineMorisonError`, `MemberEndpoint`, `MorisonMember`, `MorisonMemberSetContribution`, `validate_member_ownership`, `data_to_dict`, `data_from_dict` | [MARINE_MORISON_DEVELOPMENT](MARINE_MORISON_DEVELOPMENT.md) |
+| `marine_mooring` | Assembly of mooring lines connected to rigid bodies (in development) | `API_VERSION`, `HYDRO_API_VERSION`, `CONTACT_API_VERSION`, `MooringLineError`, `FixedEndpoint`, `RigidBodyAttachmentEndpoint`, `DynamicLineNodeEndpoint`, `MooringNodeState`; [all 13](#names-by-module) | [MARINE_MOORING_DEVELOPMENT](MARINE_MOORING_DEVELOPMENT.md) |
+| `marine_equilibrium` | Static equilibrium of a mooring line with fixed end points (in development) | `API_VERSION`, `MooringEquilibriumError`, `ElasticCatenary`, `elastic_catenary`, `initialize_mooring_catenaries`, `MooringStaticSpec`, `MooringStaticStage`, `MooringStaticResult`; [all 9](#names-by-module) | [MARINE_MOORING_EQUILIBRIUM](MARINE_MOORING_EQUILIBRIUM.md) |
+| `marine_coupled_equilibrium` | Static equilibrium of bodies, links and lines together (in development) | `API_VERSION`, `CoupledStaticSpec`, `CoupledStaticAssembly`, `CoupledStaticStage`, `CoupledStaticResult`, `evaluate_marine_static`, `solve_coupled_marine_equilibrium` | [MARINE_COUPLED_EQUILIBRIUM](MARINE_COUPLED_EQUILIBRIUM.md) |
+| `marine_seabed` | Frictionless spring-damper seabed contact for lines (in development) | `API_VERSION`, `CONTINUOUS_API_VERSION`, `SeabedContactError`, `SeabedContact`, `SeabedContactResponse`, `seabed_contact_force` | [MARINE_SEABED_CONTACT](MARINE_SEABED_CONTACT.md) |
+| `marine_link` | Six-DOF spring-damper links between two rigid bodies (in development) | `MarineLinkError`, `LinkEvaluation`, `MechanicalLink6D` | Module docstring |
 
 ## Native beam dynamics (development)
 
 | Module | Purpose | Main names | Guide |
 |---|---|---|---|
-| `ge_beam3_native_dynamics` | Opt-in contact-free finite-velocity native beam DEVELOPMENT interface | `create_analysis`, `workflow_provenance`, `solve_transient` | [GENERAL_CONTACT_NATIVE_DYNAMIC_DEVELOPMENT](GENERAL_CONTACT_NATIVE_DYNAMIC_DEVELOPMENT.md) |
-| `ge_beam3_native_connected_dynamics` | Opt-in connected centered elastic native dynamics DEVELOPMENT API | `create_analysis`, `solve_transient` | [GENERAL_CONTACT_NATIVE_CONNECTED_DYNAMIC_DEVELOPMENT](GENERAL_CONTACT_NATIVE_CONNECTED_DYNAMIC_DEVELOPMENT.md) |
+| `ge_beam3_native_dynamics` | Dynamics of the geometrically exact three-node beam, without contact (in development) | `create_analysis`, `workflow_provenance`, `solve_transient` | [GENERAL_CONTACT_NATIVE_DYNAMIC_DEVELOPMENT](GENERAL_CONTACT_NATIVE_DYNAMIC_DEVELOPMENT.md) |
+| `ge_beam3_native_connected_dynamics` | Dynamics of connected geometrically exact three-node beams (in development) | `create_analysis`, `solve_transient` | [GENERAL_CONTACT_NATIVE_CONNECTED_DYNAMIC_DEVELOPMENT](GENERAL_CONTACT_NATIVE_CONNECTED_DYNAMIC_DEVELOPMENT.md) |
 
 ## Opt-in element studies
 
 | Module | Purpose | Main names | Guide |
 |---|---|---|---|
-| `e4_pl_enriched` | Experimental reference-linear E4-PL skin with four physical bubble DOFs | `EnrichedProfileError`, `readonly`, `bubble_basis`, `EnrichedCell`, `compile_cell` | Module docstring |
-| `e4_pl_enriched_nonlinear` | Separate elastic nonlinear physical B4 enrichment, development only | `NonlinearEnrichedCell`, `compile_nonlinear_cell` | Module docstring |
+| `e4_pl_enriched` | E4-PL shell with four extra bubble freedoms for contact studies (experimental) | `EnrichedProfileError`, `readonly`, `bubble_basis`, `EnrichedCell`, `compile_cell` | Module docstring |
+| `e4_pl_enriched_nonlinear` | Nonlinear elastic version of the enriched E4-PL shell (in development) | `NonlinearEnrichedCell`, `compile_nonlinear_cell` | Module docstring |
 | `e4_pl_opt_membrane` | Felippa OPT membrane triangle with drilling freedoms (ANDES LST-3/9R template) | `isotropic_plane_stress`, `optimal_beta0`, `opt_membrane_stiffness_parts`, `opt_membrane_strain_operator`, `opt_membrane_stiffness` | Module docstring |
 | `e4_pl_s3_v2d_opt_element` | Opt-in S3 triangle: V2D plate action with the Felippa OPT membrane (linear route only) | `NativeParityE4PLS3V2DOptShellElement` | Module docstring |
-| `experimental_csr_assembly` | Opt-in topology-cached CSR assembly prototype | `CSRPromotionGates`, `ExperimentalCSRAssemblyPlan`, `benchmark_experimental_csr_assembly` | Module docstring |
+| `experimental_csr_assembly` | Alternative sparse assembly used for speed comparisons; normal analyses do not use it | `CSRPromotionGates`, `ExperimentalCSRAssemblyPlan`, `benchmark_experimental_csr_assembly` | Module docstring |
 
 ## Verification tools
 
 | Module | Purpose | Main names | Guide |
 |---|---|---|---|
-| `quality_control` | Quality Control Suite for FE Solver | `QCConfig`, `QCResult`, `QCReport`, `QualityControl`, `run_quality_control`, `run_quick_qc`, `run_full_qc` | [QUALITY_CONTROL](QUALITY_CONTROL.md) |
-| `test_cases` | Comprehensive Test Cases for FE Solver | `TestCase`, `ShipPanelTestCase`, `BucklingTestCase`, `VibrationTestCase`, `ThermalLoadTestCase`, `TestCaseRunner`, `run_ship_panel_test`, `run_all_demo_test_cases` | [QUALITY_CONTROL](QUALITY_CONTROL.md) |
+| `quality_control` | Analytical checks, patch tests and convergence studies of the solver | `QCConfig`, `QCResult`, `QCReport`, `QualityControl`, `run_quality_control`, `run_quick_qc`, `run_full_qc` | [QUALITY_CONTROL](QUALITY_CONTROL.md) |
+| `test_cases` | Ready-made ship-panel, buckling and vibration demonstration cases | `TestCase`, `ShipPanelTestCase`, `BucklingTestCase`, `VibrationTestCase`, `ThermalLoadTestCase`, `TestCaseRunner`, `run_ship_panel_test`, `run_all_demo_test_cases` | [QUALITY_CONTROL](QUALITY_CONTROL.md) |
 | `baselines` | Deterministic local FE baseline cases and comparison helpers | `generate_baseline_document`, `write_baseline`, `load_baseline`, `compare_baseline_documents` | [QUALITY_CONTROL](QUALITY_CONTROL.md) |
-| `composite_strip_verification` | Analytical composite-strip checks for shell/beam MPC verification | `CompositeStripSpec`, `CompositeStripProperties`, `composite_strip_properties`, `build_composite_strip_model`, `composite_static_tip_metric`, `composite_modal_metric`, `composite_buckling_metric`, `composite_strip_metric_rows` | Module docstring |
-| `sestra_verification` | Development-only same-FEM linear membrane comparisons; interchange stays in ANYfileio | `Unsupported`, `generate_hanging_shell`, `validate_execution_fem`, `identity`, `load_manifest`, `admit`, `native_stresses`, `reference_stresses`; [all 11](#names-by-module) | Module docstring |
-| `sestra_three_case` | Ordered development decks and comparison for plate, flatbar and their union | `prepare_three_cases`, `read_manifest`, `admit_case`, `assert_reference_identity`, `solve_case`, `compare_case`, `compare_suite` | Module docstring |
-| `sestra_structure_benchmarks` | Reproducible development structure benchmarks; no external executables | `f32`, `prepare_suite`, `read_manifest`, `admit`, `frame_oracle`, `assert_structure_reference_identity`, `model_visual`, `native_solution`; [all 12](#names-by-module) | Module docstring |
-| `sestra_mixed_verification` | Bounded pressure-loaded Q4/BEAS15 development slice; no syntax parsing | `rectangular_serialization_admission`, `validate_manifest`, `admit_mixed`, `compare_mixed` | Module docstring |
-| `sestra_deep_diagnostics` | Discriminating source-based plate/attachment models and same-field probes | `prepare_stage1`, `prepare_stage2`, `assert_deep_reference_identity`, `load_case_manifest`, `solve_native`, `beam_same_field_probe`, `run_diagnostics` | Module docstring |
+| `composite_strip_verification` | Analytical composite-strip checks of beam-to-shell coupling | `CompositeStripSpec`, `CompositeStripProperties`, `composite_strip_properties`, `build_composite_strip_model`, `composite_static_tip_metric`, `composite_modal_metric`, `composite_buckling_metric`, `composite_strip_metric_rows` | Module docstring |
+| `sestra_verification` | Comparison with Sestra on the same model: linear membrane (development) | `Unsupported`, `generate_hanging_shell`, `validate_execution_fem`, `identity`, `load_manifest`, `admit`, `native_stresses`, `reference_stresses`; [all 11](#names-by-module) | Module docstring |
+| `sestra_three_case` | Comparison with Sestra: plate, flat bar, and both together (development) | `prepare_three_cases`, `read_manifest`, `admit_case`, `assert_reference_identity`, `solve_case`, `compare_case`, `compare_suite` | Module docstring |
+| `sestra_structure_benchmarks` | Comparison with Sestra: small structures (development) | `f32`, `prepare_suite`, `read_manifest`, `admit`, `frame_oracle`, `assert_structure_reference_identity`, `model_visual`, `native_solution`; [all 12](#names-by-module) | Module docstring |
+| `sestra_mixed_verification` | Comparison with Sestra: pressure-loaded shells with beams (development) | `rectangular_serialization_admission`, `validate_manifest`, `admit_mixed`, `compare_mixed` | Module docstring |
+| `sestra_deep_diagnostics` | Comparison with Sestra: diagnosis of plate and attachment differences (development) | `prepare_stage1`, `prepare_stage2`, `assert_deep_reference_identity`, `load_case_manifest`, `solve_native`, `beam_same_field_probe`, `run_diagnostics` | Module docstring |
 
 ## Names by module
 
@@ -763,3 +763,9 @@ These have no leading underscore because recorded source hashes and saved files 
 - **Nonlinear assembly and speed:** `contact_performance`, `corotational`, `corotational_performance`, `current_state_tangent`, `damage_matrix_performance`, `impact_performance`, `impact_reduced_assembly`, `jit_compiler`, `nonlinear_analysis_diagnostics`, `nonlinear_element_evaluation`, `nonlinear_performance`, `nonlinear_performance_batch_b`, `nonlinear_performance_batch_c`, `nonlinear_performance_bootstrap`, `nonlinear_reduced_assembly`, `vectorized_beam`, `vectorized_generalized_shell`, `vectorized_hill48`, `vectorized_nonlinear`, `vectorized_stiffness`.
 - **Linear assembly and recovery batches:** `exact_beam_batch`, `recovery_batches`, `recovery_s4`, `recovery_shell_frames`, `s3_reference_batch`, `s3_v2c_fast_assembly`, `s3_v2d_fast_assembly`.
 - **Prepared static evaluator internals:** `capsule_runtime_guard`, `prepared_static_loads`, `prepared_static_measures`, `prepared_static_numeric`, `prepared_static_q4`, `prepared_static_recovery`, `prepared_static_shared`, `prepared_static_snapshot`, `prepared_static_vectorized`.
+
+Three functions in these modules are supported for diagnostics; [nonlinear performance](NONLINEAR_PERFORMANCE.md) explains them:
+
+- `anyfesolver.jit_compiler.jit_diagnostics()`: which compiled kernels are active.
+- `anyfesolver.nonlinear_performance_bootstrap.nonlinear_performance_status()`: whether the fast nonlinear assembly is active.
+- `anyfesolver.nonlinear_performance_bootstrap.clear_nonlinear_assembly_cache(...)`: discard a model's assembly plan after a direct change that the model methods do not see.

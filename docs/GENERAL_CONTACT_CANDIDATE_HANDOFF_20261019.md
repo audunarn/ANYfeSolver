@@ -356,7 +356,7 @@ accuracy and application admission remain future milestones.
 
 Slice 1 candidate: `0.4.7+contact.candidate.20261020.s1`, bundle
 `C:/ANYworkspaceWork/contact-incremental-delivery-20261020/slice1/ANYsolver-contact-candidate-20261020-s1.zip`.
-The [current static-contact guide](../../GENERAL_CONTACT_STATIC_CANDIDATE.md) provides
+The [current static-contact guide](GENERAL_CONTACT_STATIC_CANDIDATE.md) provides
 the installation and executable module/restart commands. Root verified all
 727 solver files against both the wheel and installed target. Full and active
 restart endpoint difference was zero and friction history matched exactly.
@@ -364,9 +364,9 @@ This is a fresh-target install with existing numerical dependencies, not a
 cold-environment or cross-host claim. The local 1,800-second scope is closed;
 failed pip temporary-directory preparation and all process receipts are retained.
 
-Slice 2: [current handoff](../../contact-incremental-20261020/SLICE2_HANDOFF.md) and [artifact receipt](../../contact-incremental-20261020/SLICE2_DELIVERY.json). No product arithmetic changed. [Dedicated CI](https://github.com/audunarn/ANYsolver/actions/runs/39392303063) passed all three jobs. Both hosts tested the exact same six wheels. Maximum cross-host differences: displacement 2.948e-19 m, force 1.415e-15 N, energy 5.421e-19 J and normalized diagnostics 1.935e-13, all inside the adopted dimensional bound. These measure selected-case repeatability, not continuum accuracy.
+Slice 2: [current handoff](contact-incremental-20261020/SLICE2_HANDOFF.md) and [artifact receipt](contact-incremental-20261020/SLICE2_DELIVERY.json). No product arithmetic changed. [Dedicated CI](https://github.com/audunarn/ANYsolver/actions/runs/39392303063) passed all three jobs. Both hosts tested the exact same six wheels. Maximum cross-host differences: displacement 2.948e-19 m, force 1.415e-15 N, energy 5.421e-19 J and normalized diagnostics 1.935e-13, all inside the adopted dimensional bound. These measure selected-case repeatability, not continuum accuracy.
 
-Previous bundle (slice 3): `C:/ANYworkspaceWork/contact-incremental-delivery-20261020/slice3/ANYsolver-contact-candidate-20261020-s3.zip`. See the [slice 3 handoff](../../contact-incremental-20261020/SLICE3_HANDOFF.md) and [artifact receipt](../../contact-incremental-20261020/SLICE3_DELIVERY.json). Sixteen focused checks pass. The six wheel payloads are exactly the slice-2 wheels tested on both hosts; package version remains `0.4.7+contact.candidate.20261020.s2` because slice 3 changes tests and instructions only. Its allowance is closed. Retain completed-prefix checkpoints for restart.
+Previous bundle (slice 3): `C:/ANYworkspaceWork/contact-incremental-delivery-20261020/slice3/ANYsolver-contact-candidate-20261020-s3.zip`. See the [slice 3 handoff](contact-incremental-20261020/SLICE3_HANDOFF.md) and [artifact receipt](contact-incremental-20261020/SLICE3_DELIVERY.json). Sixteen focused checks pass. The six wheel payloads are exactly the slice-2 wheels tested on both hosts; package version remains `0.4.7+contact.candidate.20261020.s2` because slice 3 changes tests and instructions only. Its allowance is closed. Retain completed-prefix checkpoints for restart.
 Slice 4 (2026-10-20): implemented the reviewed next slice. An entry
 cancellation safe point in the static contact path observes a pre-cancelled
 token before contact scope, boundary conditions, assembly and the
@@ -416,7 +416,7 @@ limitation (full-CI job `118539271071` failing the exact
 `maximum_reaction <= 0` refusal) is retained as historical evidence.
 
 Subsequent main ownership/push/CI update: see
-[MAIN_HOUSECLEANING_20261019.md](../maintenance/MAIN_HOUSECLEANING_20261019.md). The user later
+[MAIN_HOUSECLEANING_20261019.md](history/maintenance/MAIN_HOUSECLEANING_20261019.md). The user later
 assigned responsibility for every main edit and explicitly authorized push and
 fixable CI repairs without new development. The earlier no-push and dirty-main
 statements below describe the candidate handoff before that reconciliation.
@@ -468,7 +468,7 @@ The pure-Python ANYmesher companion excludes optional native acceleration and
 does not replace a qualified native mesher. The repository/module base version
 remains 0.4.7; distribution metadata identifies the staged candidate wheel.
 
-Compact handoff evidence is committed in [contact-candidate-20261019](../../contact-candidate-20261019/README.md).
+Compact handoff evidence is committed in [contact-candidate-20261019](contact-candidate-20261019/README.md).
 The immutable bundle includes complete receipts. The living development plan is
 `.development/contact-portable-replay-20261013/PLAN.md` (revision 423 at candidate
 completion), available in the original worktree
@@ -575,7 +575,7 @@ contact commit and be preserved through integration. No push is authorized.
 Candidate version: `0.4.7+contact.candidate.20261020.s6`.
 Run `python -m examples.elastic_sphere_stiffened_panel --output initial-state.json`
 from the extracted candidate bundle root after installation. Detailed case,
-measurements and limitations: [elastic sphere-panel guide](../../ELASTIC_SPHERE_STIFFENED_PANEL.md).
+measurements and limitations: [elastic sphere-panel guide](ELASTIC_SPHERE_STIFFENED_PANEL.md).
 Panel mass 2198 kg; faceted sphere mass 237.142896 kg (smooth-shell reference
 241.707384 kg, no rescaling); centre panel self-weight displacement -0.598371 mm.
 The panel reaches completed equilibrium and the free sphere is placed at rest

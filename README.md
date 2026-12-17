@@ -16,17 +16,13 @@ contact or fracture platform.
 
 ## Install
 
-ANYfeSolver requires Python 3.14.
-
-```powershell
-python -m pip install ANYfeSolver
-```
-
-Version 0.5.0 in this repository is not published yet. The newest version on
-PyPI is the pre-release 0.5.0a1.
-
-To work from source, clone the sibling repositories into one folder and install
-them in this order from that folder:
+ANYfeSolver requires Python 3.14. This page describes version 0.5.0, which is not
+published yet, so install it from source. Clone these repositories into one
+folder: [ANYmaterial](https://github.com/audunarn/ANYmaterial),
+[ANYmesher](https://github.com/audunarn/ANYmesher) (formerly `ANYmesh`),
+[ANYfileIO](https://github.com/audunarn/ANYfileIO) and
+[ANYfeSolver](https://github.com/audunarn/ANYfeSolver). Then install them in this
+order from that folder:
 
 ```powershell
 python -m pip install -e ANYmaterial
@@ -35,6 +31,18 @@ python -m pip install -e ANYfileIO
 python -m pip install ANYfeSolver/packages/results
 python -m pip install -e ANYfeSolver
 ```
+
+PyPI has only the alpha preview 0.5.0a1. It has known shell-equilibrium and
+checkpoint-replay failures and is meant for testing the move from `anysolver`,
+not for engineering results:
+
+```powershell
+python -m pip install ANYfeSolver==0.5.0a1
+```
+
+The guides linked from this page are in the
+[repository](https://github.com/audunarn/ANYfeSolver/tree/main/docs). The published
+packages contain only some of them.
 
 | Package | Role |
 | --- | --- |
@@ -75,7 +83,7 @@ tip = displacements[model.mesh.nodes[5].dofs[2]]
 print(f"tip deflection {1000 * tip:.3f} mm")  # -1.273; beam theory without shear: -1.270
 
 modes = solve_free_vibration(model, num_modes=2)
-print("natural frequencies [Hz]", modes.frequencies_hz)
+print("natural frequencies [Hz]", modes.frequencies_hz)  # 21.9; beam theory: 22.9
 ```
 
 A plate under pressure, linear with stresses and then geometrically nonlinear:
@@ -161,7 +169,8 @@ matrix is produced by `write_production_readiness_artifacts()`.
 | --- | --- | --- |
 | 4 | E4-PL | `formulation="legacy"`, the former Q4: deprecated, still present in 0.5.0 |
 | 3 | E4-PL S3 V2D | `formulation="legacy-s3"` |
-| 6, 8, 8R | Established T6, Q8 and Q8R | none |
+| 6 | T6 | none |
+| 8 | Q8 with full integration | `reduced_integration=True` gives Q8R, which is experimental |
 
 Use `create_shell_element`; it applies these defaults. Constructing
 `ShellElement(...)` directly gives the former formulations. Saved triangles
@@ -286,8 +295,8 @@ python scripts/run_fe_verification.py
 The bitwise references in `tests/data` were made with
 `OPENBLAS_CORETYPE=Haswell`, which `scripts/run_portable_ci.py` also sets. Without
 it, AVX-512 machines give last-bit differences.
-`ANYSOLVER_EXACT_REFERENCE_HASHES=1` demands bit equality where the default is a
-1e-10 relative tolerance. Tests that are known to fail are in
+The S3-R1 displacement test alone compares with a 1e-10 relative tolerance;
+`ANYSOLVER_EXACT_REFERENCE_HASHES=1` makes that test demand bit equality. Tests that are known to fail are in
 [known failures](docs/KNOWN_FAILURES.md).
 
 `run_fe_verification.py` writes reports below `reports/verification/`. They are

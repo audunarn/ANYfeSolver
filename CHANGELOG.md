@@ -9,10 +9,12 @@
   Every public name has a description. The root export list is grouped by topic;
   no name was added to it or removed from it.
 - Rewrite the README, documentation guide, status and migration pages, extend the
-  architecture guide and add an [examples index](examples/README.md). Move 135
+  architecture guide and add an [examples index](examples/README.md). Move 134
   dated records that nothing depends on to `docs/history/`.
-- `anyfesolver.import_module`, the standard-library function that leaked from the
-  package root, is no longer visible. It was never in `__all__`.
+- Static contact request identities and restart files of the native three-node
+  beam record a hash of every solver source file. As after any source change,
+  those made with an earlier revision are refused even though the mechanics are
+  the same. Nonlinear static checkpoints are not affected.
 - Tests no longer write JSON files into the checkout, and four such files are
   removed.
 
@@ -40,8 +42,9 @@
 
 - `CapacityWorkflowConfig` refuses `copy_model=False`, which changed the caller's
   model without warning ([#73](https://github.com/audunarn/ANYfeSolver/pull/73)).
-- The inertia-relief mechanism check finishes on large models. Beyond its first
-  budget it may refuse an elastic eigenvalue between 1e-12 and about 2e-12
+- The inertia-relief mechanism check finishes on large models. Its second
+  stage, used when the first runs out of budget, may refuse a model whose
+  smallest scaled elastic eigenvalue lies between 1e-12 and about 2e-12
   ([#104](https://github.com/audunarn/ANYfeSolver/pull/104); see `docs/INERTIA_RELIEF.md`).
 - Add shell results in chosen axes, `anyfesolver.shell_axes_outputs`, and an
   opt-in light import for ANYfem's child processes ([#94](https://github.com/audunarn/ANYfeSolver/pull/94), [#98](https://github.com/audunarn/ANYfeSolver/pull/98), [#101](https://github.com/audunarn/ANYfeSolver/pull/101)).

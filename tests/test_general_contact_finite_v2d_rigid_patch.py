@@ -16,11 +16,12 @@ def oracle():
 
 
 def emit(name,value):
-    # Written only on request, so an ordinary run leaves no files behind.
+    # Every run checks that the record is finite JSON; only a requested run writes it.
+    text=json.dumps(json_value(value),allow_nan=False,indent=2)
     folder=os.environ.get('FINITE_RIGID_DETAILS',os.environ.get('FINITE_RIGID_WORKFLOW'))
     if folder is None:return
     root=Path(folder)
-    root.mkdir(parents=True,exist_ok=True);(root/(name+'.json')).write_text(json.dumps(json_value(value),allow_nan=False,indent=2))
+    root.mkdir(parents=True,exist_ok=True);(root/(name+'.json')).write_text(text)
 
 
 def test_declared_penalty_exact_owner_and_work_maps():

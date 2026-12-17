@@ -16,7 +16,7 @@ See the project README and ``docs/`` directory in the source repository for
 the capability boundary, architecture, theory, and qualification evidence.
 """
 
-from importlib import import_module as _import_module
+from importlib import import_module
 
 # Establish CPython's lazy ABC metadata before any qualified MRO capture.
 # Do not execute an annotation callback supplied before package import.
@@ -1084,12 +1084,12 @@ else:
 
     def __getattr__(name: str):
         if name == "stiffened_shell":
-            value = _import_module(".stiffened_shell", __name__)
+            value = import_module(".stiffened_shell", __name__)
             globals()[name] = value
             return value
         if name not in _GENERAL_CONTACT_EXPORTS:
             raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-        value = getattr(_import_module(".general_contact", __name__), name)
+        value = getattr(import_module(".general_contact", __name__), name)
         globals()[name] = value
         return value
 

@@ -2347,7 +2347,7 @@ work/energy balance and remaining convergence/admission remain open.
 [Evidence](d1_review_support/contact_native_fibre_s3_20261005/material_results.md).
 
 
-### Native physical-fibre enforcement sensitivity — NONPASS, 5 October 2026
+### Native physical-fibre enforcement sensitivity â€” NONPASS, 5 October 2026
 
 Reused actual plastic1e7 checkpoint; independent angular/axial coarse gap control
 passes. Installed2e7 solve rejects the root-band tangent uncertainty at iteration7

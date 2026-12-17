@@ -242,6 +242,8 @@ MAIN_NAMES = {
     "solid_coupling": ["solve_shell_solid_coupled", "CoupledSolution"],
 }
 SHOWN = 8
+#: Required arguments shown in a call; the source docstring has the rest.
+LONGEST_CALL = 6
 
 #: Implementation modules without a leading underscore.  Nothing here is meant to
 #: be imported by applications; the analysis functions use them.
@@ -304,6 +306,13 @@ IMPLEMENTATION = {
 
 #: Descriptions for constants, names owned by another package, and definitions in
 #: files whose bytes are recorded by a source binding or a retained inventory.
+DIAGNOSTICS = {
+    ("jit_compiler", "jit_diagnostics"): "which compiled kernels are active",
+    ("nonlinear_performance_bootstrap", "nonlinear_performance_status"): "whether the fast nonlinear assembly is active",
+    ("nonlinear_performance_bootstrap", "clear_nonlinear_assembly_cache"): "discard a model's assembly plan after a "
+    "direct change that the model methods do not see",
+}
+
 DESCRIPTIONS: dict[str, str] = {
     # Owned by ANYmaterial
     "Material": "Homogeneous isotropic material in SI units (ANYmaterial)",
@@ -373,7 +382,7 @@ DESCRIPTIONS: dict[str, str] = {
     "CouplingPolicy": "What to do with a coupling when an element it depends on is deleted",
     "CouplingResolutionError": "A strict coupling policy met a coupling to a deleted element",
     "ResolvedResultQuantity": "A result quantity's description together with its data",
-    "solve_outcome": "The common outcome record of any solver result",
+    "solve_outcome": "The common outcome record of a result object; raises `TypeError` for other values, such as the tuple from `solve_linear`",
     "marine_contributions": "Trial and committed history for generic dynamic contributions",
     # Batches and envelopes
     "EnvelopeExtrema": "Minimum, maximum and absolute maximum of one enveloped quantity",
@@ -420,6 +429,75 @@ DESCRIPTIONS: dict[str, str] = {
     "element_tangent_metrics": "Compare beam and shell tangents with finite differences",
     "generate_plasticity_qualification_report": "Run the plasticity checks and return the report",
     "write_plasticity_qualification_report": "Run the plasticity checks and write the report",
+    # Plain wording for names whose source text speaks to the development history
+    "InterpolatedBeamShellMPCElement": "Coupling of an eccentric beam node to the interpolated motion of a shell",
+    "verify_mesh_quality": "Mesh quality figures of a model as a dictionary (measured by ANYmesher)",
+    "LegacyQ4DeprecationWarning": "Warning when the former four-node shell formulation is selected",
+    "LegacyS3MigrationWarning": "Warning when a saved three-node shell without a formulation identifier loads as the former S3",
+    "QualifiedS3MigrationWarning": "Warning when a saved S3 element gets its new identifier; its mechanics do not change",
+    "shell_formulation_diagnostics": "Report which shell formulations are selected and whether the former Q4 is in use",
+    "shell_element_from_dict": "Rebuild a saved shell element; refuses an unknown formulation identifier",
+    "QualifiedE4PLS3ShellElement": "The first qualified S3 triangle (flat MITC3+ based), selected explicitly",
+    "StrictFlatLinearE4PLS3V2ShellElement": "S3 V2 study triangle for flat, linear, isotropic shells only",
+    "StrictFlatLinearE4PLS3V2BShellElement": "S3 V2B study triangle for flat, linear, isotropic shells only",
+    "StrictFlatLinearE4PLS3V2CShellElement": "S3 V2C study triangle for flat, linear, isotropic shells only",
+    "StrictFlatLinearCapabilityError": "An analysis asked the S3 V2 study triangle for something it does not support",
+    "StrictFlatLinearV2BCapabilityError": "An analysis asked the S3 V2B study triangle for something it does not support",
+    "StrictFlatLinearV2CCapabilityError": "An analysis asked the S3 V2C study triangle for something it does not support",
+    "GeometricallyExactBeam3D3NElement": "Straight three-node geometrically exact (Simo-Reissner) beam, selected explicitly",
+    "generate_beam_mesh": "Build a fixed-end steel beam model",
+    "generate_simple_panel_mesh": "Build a rectangular steel panel model without stiffeners",
+    "generate_stiffened_panel_mesh": "Build a stiffened steel panel model with eccentric beam stiffeners",
+    "EnvelopeReducer": "Track the minimum, maximum and absolute maximum of selected quantities over many cases",
+    "evaluate_calculix_comparisons": "Compare CalculiX results with given absolute and relative tolerances",
+    "threading_policy": "Set and report the number of threads used by the solver and its native libraries",
+    "add_region_load": "Add a region load to a load case as nodal forces and moments",
+    "element_kernel": "Nodal forces and moments of a fully wet element per unit corner pressure, and the wet area",
+    "region_wrench": "Total force and moment of a region load about a point: `(Fx, Fy, Fz, Mx, My, Mz)`",
+    "wet_region_load": "Nodal forces and moments of a pressure on the part of an element where the corner levels are positive",
+    "prepare_static_response_evaluator": "Prepare an evaluator that combines solved load patterns with one fixed baseline load case",
+    "PreparedStaticResponseEvaluator": "Evaluator that combines solved load patterns with one fixed baseline load case",
+    "solve_transient_contact": "Impact of an elastic shell or round beam on rigid surfaces; plastic Q4 shells by explicit opt-in (in development)",
+    "registered_result_quantity_ids": "All identifiers that `resolve_result_quantity` accepts",
+    "ContactSolverSettings": "Limits, tolerances and integration settings of the static contact solve",
+    "RigidCappedCylinder": "A rigid cylinder with end caps",
+    "TransientContactSettings": "Settings of the original fixed-plane transient contact call",
+    "TransientContactResults": "Accepted states and histories of a transient contact solve (in development)",
+    "create_native_transient_pair_analysis": "Build the development analysis of contact between two native three-node beams",
+    "solve_native_transient_pair": "Run an analysis from `create_native_transient_pair_analysis`",
+    "identify_general_contact_request": "Fingerprint one static contact request without solving it",
+    "verify_general_contact_request": "Check that files and inputs still match a recorded contact request",
+    "report_general_contact_capability": "Report whether the static contact solver implements a given request",
+    "solve_static_contact_path": "Solve static contact along a path of prescribed displacements and forces",
+    # Modules
+    "b3_ge": "Workflow for the geometrically exact three-node beam; selected explicitly",
+    "ge_beam3_native": "Lower-level interface of the geometrically exact three-node beam",
+    "stiffened_shell": "Stiffened-shell workflow (experimental)",
+    "solid_trace": "Edge displacements of linear Q4 and S3 shells, used by the shell-solid coupling",
+    "marine_rigid": "Six-DOF rigid-body mechanics in SI units and world axes (in development)",
+    "marine_mechanical": "Fixed-step nonlinear Newmark solver for rigid bodies and mooring nodes (in development)",
+    "marine_linear": "Linear radiation dynamics with a fixed time step (experimental)",
+    "marine_potential_flow": "Potential-flow loads as a contribution to the marine solver (in development)",
+    "marine_hydro_coordinates": "Transformations between body motion and equilibrium coordinates (in development)",
+    "marine_morison": "Morison loads on straight submerged members (in development)",
+    "marine_mooring": "Assembly of mooring lines connected to rigid bodies (in development)",
+    "marine_equilibrium": "Static equilibrium of a mooring line with fixed end points (in development)",
+    "marine_coupled_equilibrium": "Static equilibrium of bodies, links and lines together (in development)",
+    "marine_seabed": "Frictionless spring-damper seabed contact for lines (in development)",
+    "marine_link": "Six-DOF spring-damper links between two rigid bodies (in development)",
+    "ge_beam3_native_dynamics": "Dynamics of the geometrically exact three-node beam, without contact (in development)",
+    "ge_beam3_native_connected_dynamics": "Dynamics of connected geometrically exact three-node beams (in development)",
+    "e4_pl_enriched": "E4-PL shell with four extra bubble freedoms for contact studies (experimental)",
+    "e4_pl_enriched_nonlinear": "Nonlinear elastic version of the enriched E4-PL shell (in development)",
+    "experimental_csr_assembly": "Alternative sparse assembly used for speed comparisons; normal analyses do not use it",
+    "quality_control": "Analytical checks, patch tests and convergence studies of the solver",
+    "test_cases": "Ready-made ship-panel, buckling and vibration demonstration cases",
+    "composite_strip_verification": "Analytical composite-strip checks of beam-to-shell coupling",
+    "sestra_verification": "Comparison with Sestra on the same model: linear membrane (development)",
+    "sestra_three_case": "Comparison with Sestra: plate, flat bar, and both together (development)",
+    "sestra_structure_benchmarks": "Comparison with Sestra: small structures (development)",
+    "sestra_mixed_verification": "Comparison with Sestra: pressure-loaded shells with beams (development)",
+    "sestra_deep_diagnostics": "Comparison with Sestra: diagnosis of plate and attachment differences (development)",
 }
 
 
@@ -500,8 +578,9 @@ def call(node) -> str:
     arguments = node.args
     positional = arguments.posonlyargs + arguments.args
     required = [item.arg for item in positional[: len(positional) - len(arguments.defaults)]]
-    required += [f"{a.arg}=" for a, d in zip(arguments.kwonlyargs, arguments.kw_defaults) if d is None]
-    optional = arguments.defaults or arguments.vararg or arguments.kwarg
+    required += [f"{a.arg}=..." for a, d in zip(arguments.kwonlyargs, arguments.kw_defaults) if d is None]
+    optional = arguments.defaults or arguments.vararg or arguments.kwarg or len(required) > LONGEST_CALL
+    required = required[:LONGEST_CALL]
     optional = optional or any(default is not None for default in arguments.kw_defaults)
     return f"{node.name}({', '.join(required + (['...'] if optional else []))})"
 
@@ -664,7 +743,7 @@ def build() -> str:
             if not public:
                 problems.append(f"module {module} exports no names")
             main = MAIN_NAMES.get(module, public[:SHOWN])
-            problems += [f"main name {n!r} is not exported by {module}" for n in main if n not in public and n not in exported]
+            problems += [f"main name {n!r} is not exported by {module}" for n in main if n not in public and find(module, n)[1] is None]
             shown = ", ".join(f"`{name}`" for name in main)
             if len(public) > len(main):
                 shown += f"; [all {len(public)}](#names-by-module)"
@@ -686,6 +765,14 @@ def build() -> str:
     ]
     for group, modules in IMPLEMENTATION.items():
         lines.append(f"- **{group}:** " + ", ".join(f"`{module}`" for module in modules) + ".")
+    lines += ["", "Three functions in these modules are supported for diagnostics; "
+              "[nonlinear performance](NONLINEAR_PERFORMANCE.md) explains them:", ""]
+    for (module, name), purpose in DIAGNOSTICS.items():
+        node = find(module, name)[1]
+        if node is None or module not in implementation:
+            problems.append(f"diagnostic function {name!r} is not in implementation module {module}")
+        else:
+            lines.append(f"- `anyfesolver.{module}.{call(node)}`: {purpose}.")
     unused = sorted(set(DESCRIPTIONS) - set(exported) - set(entry))
     problems += [f"DESCRIPTIONS entry {name!r} is unused" for name in unused]
     if problems:

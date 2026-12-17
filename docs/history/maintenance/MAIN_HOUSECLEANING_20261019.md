@@ -162,4 +162,4 @@ The reviews performed no numerical runs. Mistral/local availability remained
 cached unavailable; this supporting assessment does not establish different-family
 independence. Full reports remain in the task directory. For the general-contact
 candidate's measured accuracy, operating limits and prioritized scientific work,
-start with [the contact handoff](../general_contact/GENERAL_CONTACT_CANDIDATE_HANDOFF_20261019.md).
+start with [the contact handoff](../../GENERAL_CONTACT_CANDIDATE_HANDOFF_20261019.md).

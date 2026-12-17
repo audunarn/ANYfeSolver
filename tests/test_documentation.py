@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import subprocess
@@ -13,41 +14,24 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 
-#: Pages a user reads.  Records (docs/history, agent_plans, the dated evidence
-#: below docs/) are left out: they describe the code at their own date.
-GUIDES = [
-    ROOT / "README.md",
-    ROOT / "AGENTS.md",
-    ROOT / "MIGRATION.md",
-    ROOT / "examples" / "README.md",
-    ROOT / "packages" / "results" / "README.md",
-    DOCS / "README.md",
-    DOCS / "API.md",
-    DOCS / "ARCHITECTURE.md",
-    DOCS / "ARC_LENGTH.md",
-    DOCS / "E4_PL_MIGRATION.md",
-    DOCS / "INERTIA_RELIEF.md",
-    DOCS / "KNOWN_FAILURES.md",
-    DOCS / "QUALITY_CONTROL.md",
-    DOCS / "RESULT_CAPSULE.md",
-    DOCS / "STATUS.md",
-    DOCS / "THEORY.md",
-    DOCS / "history" / "README.md",
-]
-
 #: Families of records in docs/ that the guide describes by name pattern.
-RECORD_FAMILIES = re.compile(r"(E3_|E4_(?!PL_MIGRATION)|S4_|GE_BEAM3_(G|Q4_|B2_|DELIVERY|LEGACY|QUALIFICATION)|GENERAL_CONTACT_)")
+RECORD_FAMILIES = re.compile(r"(E3_|E4_(?!PL_MIGRATION)|S4_|GE_BEAM3_(G|Q4_|B2_|DELIVERY|LEGACY|QUALIFICATION)|GENERAL_CONTACT_(?!CAPABILITIES|STATIC_CANDIDATE))")
+
+#: Largest von Mises stress of the README plate on its 8 by 4 mesh (52.7 MPa on 32 by 16).
+PLATE_STRESS_MPA = 48.230716
 
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 PYTHON_BLOCK = re.compile(r"```python\n(.*?)```", re.DOTALL)
 
 
-def _read(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
+def _read(path: Path, errors: str = "strict") -> str:
+    return path.read_text(encoding="utf-8", errors=errors)
 
 
 def _without_code(text: str) -> str:
-    return re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+    text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+    text = re.sub(r"^ {8}.*$", "", text, flags=re.MULTILINE)  # indented formulas
+    return re.sub(r"`[^`\n]*\]\([^`\n]*`", "", text)
 
 
 def _anchors(text: str) -> set[str]:
@@ -60,11 +44,41 @@ def _anchors(text: str) -> set[str]:
     return result
 
 
-def _links(path: Path):
-    for target in LINK.findall(_without_code(_read(path))):
+def _links(path: Path, errors: str = "strict"):
+    for target in LINK.findall(_without_code(_read(path, errors))):
         if not re.match(r"[a-z]+:", target):
             file, _, anchor = target.partition("#")
             yield target, (path.parent / file).resolve() if file else path, anchor
+
+
+def _guides() -> list[Path]:
+    """The pages a user reads: the entry pages and every page they link to.
+
+    Records (docs/history, docs/agent_plans, dated evidence) describe the code at
+    their own date and are left out.
+    """
+
+    entry = [
+        ROOT / "README.md",
+        ROOT / "AGENTS.md",
+        ROOT / "MIGRATION.md",
+        ROOT / "examples" / "README.md",
+        ROOT / "packages" / "results" / "README.md",
+        DOCS / "README.md",
+        DOCS / "API.md",
+        DOCS / "STATUS.md",
+        DOCS / "history" / "README.md",
+    ]
+    linked = {
+        file
+        for page in (DOCS / "README.md", DOCS / "API.md")
+        for _target, file, _anchor in _links(page)
+        if file.suffix == ".md" and file.is_file()
+    }
+    return entry + sorted(linked - set(entry))
+
+
+GUIDES = _guides()
 
 
 def test_api_reference_is_current():
@@ -95,10 +109,24 @@ def test_every_guide_is_linked_from_the_documentation_guide():
     assert not missing, missing
 
 
-@pytest.mark.parametrize("path", GUIDES, ids=lambda p: p.relative_to(ROOT).as_posix())
+def test_no_link_points_at_the_former_place_of_a_moved_record():
+    """Records moved from ``docs/`` or the root to ``docs/history`` keep their names."""
+
+    former = {folder / path.name: path for path in (DOCS / "history").glob("*/*.md") for folder in (ROOT, DOCS)}
+    stale = [
+        f"{page.relative_to(ROOT).as_posix()}: {target}"
+        for page in [*ROOT.glob("*.md"), *DOCS.rglob("*.md")]
+        for target, file, _anchor in _links(page, errors="replace")  # some old records are not UTF-8
+        if file in former and not file.exists()
+    ]
+    assert not stale, stale
+
+
+#: The migration guide shows the former imports on purpose.
+@pytest.mark.parametrize(
+    "path", [p for p in GUIDES if p.name != "MIGRATION.md"], ids=lambda p: p.relative_to(ROOT).as_posix()
+)
 def test_guides_use_the_current_import_name(path):
-    if path.name == "MIGRATION.md":
-        pytest.skip("the migration guide names the former package")
     old = re.findall(r"^\s*(?:from|import) anysolver\w*.*$", _read(path), flags=re.MULTILINE)
     assert not old, old
 
@@ -115,7 +143,13 @@ def test_readme_examples_run(tmp_path):
             [sys.executable, str(script)], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=600
         )
         assert result.returncode == 0, result.stdout + result.stderr
+        output = result.stdout
+        numbers = [float(text) for text in re.findall(r"-?\d+\.\d*(?:e[-+]?\d+)?", output)]
         if number == 0:
-            assert "tip deflection -1.273 mm" in result.stdout, result.stdout
+            assert "tip deflection -1.273 mm" in output, output
+            # Bending modes of a cantilever: (beta L)^2 / (2 pi L^2) * sqrt(E I / (rho A)).
+            euler = 1.875104**2 / (2 * math.pi * 2.0**2) * math.sqrt(210e9 * 1e-5 / (7850.0 * 0.01))
+            assert numbers[-2:] == pytest.approx([euler, euler], rel=0.05), output  # four elements
         else:
-            assert "completed at load factor 1.0" in result.stdout, result.stdout
+            assert "completed at load factor 1.0" in output, output
+            assert numbers[0] == pytest.approx(PLATE_STRESS_MPA, rel=1e-6), output

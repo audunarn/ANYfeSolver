@@ -5,7 +5,7 @@ contact candidate** delivered on 2026-10-19 and its supported public
 entrypoints, examples and restart/archive workflows. It is a usability guide,
 not a qualification claim: full C0-C9/D0-D8 qualification, capability
 admission and released/admitted flags remain unchanged and false. Start with
-[the durable status/restart handoff](history/general_contact/GENERAL_CONTACT_CANDIDATE_HANDOFF_20261019.md)
+[the durable status/restart handoff](GENERAL_CONTACT_CANDIDATE_HANDOFF_20261019.md)
 for the measured evidence, artifact hashes and consumed allowances.
 
 ## Scope
