@@ -24,9 +24,10 @@
   [native transient contact guide](docs/GENERAL_CONTACT_NATIVE_TRANSIENT_DEV.md).
   Qualification records store their SHA-256, so they are not edited. The
   documentation guide, the API reference and the contact capabilities page give
-  the current name beside the links. Other guides that name `anysolver` describe
-  runs made before 0.5 (installed-wheel checks, worktree paths, archive names)
-  and keep the names those runs had.
+  the current name beside the links. Other guides that name `anysolver` as a
+  package describe runs made before 0.5 (installed-wheel checks, worktree paths,
+  archive names) and keep the names those runs had. Saved-file identifiers such
+  as `anysolver.recovery_capsule` keep the former name on purpose.
 - Correct names from before 0.5 in other guides: the results dependency
   (`ANYfeSolver-results>=2.2,<3`) in the result capsule guide and the results
   README, the results distribution in the storage prediction guide, the checkout
