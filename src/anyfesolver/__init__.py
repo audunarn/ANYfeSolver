@@ -131,6 +131,7 @@ else:
         shell_formulation_diagnostics,
         shell_element_from_dict,
     )
+    from .shell_construction import create_shell_elements
     from .e4_pl_element import (
         FORMULATION_ID as QUALIFIED_Q4_FORMULATION_ID,
         QualifiedE4PLShellElement,
@@ -661,6 +662,7 @@ else:
         "ShellElement",
         "create_element",
         "create_shell_element",
+        "create_shell_elements",
         "shell_formulation_diagnostics",
         "shell_element_from_dict",
         "QualifiedE4PLShellElement",

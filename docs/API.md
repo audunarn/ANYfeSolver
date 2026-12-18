@@ -113,7 +113,7 @@ Material data is owned by ANYmaterial; these names are the solver's view of it.
 
 ## Elements
 
-Use `create_shell_element` and `BeamElement` for ordinary models; they select the production formulations. The other classes are explicit choices. See [theory](THEORY.md), [E4-PL migration](E4_PL_MIGRATION.md) and [native beam opt-in](B3_GE_PRODUCTION_OPT_IN.md).
+Use `create_shell_element` and `BeamElement` for ordinary models; they select the production formulations. `create_shell_elements` builds many shells at once at a lower guard cost. The other classes are explicit choices. See [theory](THEORY.md), [E4-PL migration](E4_PL_MIGRATION.md) and [native beam opt-in](B3_GE_PRODUCTION_OPT_IN.md).
 
 | Name | Description | Module |
 |---|---|---|
@@ -132,6 +132,7 @@ Use `create_shell_element` and `BeamElement` for ordinary models; they select th
 | `DEFAULT_S3_FORMULATION` | Formulation `create_shell_element` uses for three-node shells: `e4-pl-s3-v2d` | `elements` |
 | `LEGACY_Q4_AVAILABLE_THROUGH` | Last release line that promises the former Q4 formulation: `0.4.x` | `elements` |
 | `LEGACY_Q4_REMOVAL_TARGET` | Earliest release that may remove the former Q4 formulation: `0.5.0` | `elements` |
+| `create_shell_elements(specs)` | Create shell elements from keyword mappings, in one guarded batch | `shell_construction` |
 | `QualifiedE4PLShellElement` | The E4-PL element, the default four-node shell | `e4_pl_element` |
 | `QUALIFIED_Q4_FORMULATION_ID` | Formulation identifier stored with qualified Q4 elements: `E4_PL_QUALIFIED_Q4_HYBRID_V2` | `e4_pl_element` |
 | `QualifiedE4PLS3ShellElement` | The first qualified S3 triangle (flat, MITC3+ based); only by direct construction or from a saved file | `e4_pl_s3_element` |
