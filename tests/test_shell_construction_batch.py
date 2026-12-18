@@ -90,7 +90,7 @@ def _q4_specs(nx=4, ny=3, **extra):
     return specs
 
 
-def _s3_specs(start=1):
+def _s3_specs(start=1, formulation="e4-pl-s3-v2d"):
     normal = np.array([0.0, 0.0, 1.0])
     specs = []
     for k in range(6):
@@ -101,7 +101,7 @@ def _s3_specs(start=1):
                 "node_ids": [a, a + 1, a + 2],
                 "material_name": "steel",
                 "thickness": 0.02,
-                "formulation": "e4-pl-s3-v2d",
+                "formulation": formulation,
                 "reference_normal": normal,
             }
         )
@@ -173,8 +173,16 @@ def _element_fingerprint(element):
 
 @pytest.mark.parametrize(
     "factory",
-    [_q4_specs, _s3_specs, _mixed_specs],
-    ids=["q4", "s3_v2d", "mixed"],
+    [
+        _q4_specs,
+        _s3_specs,
+        lambda: _s3_specs(formulation="e4-pl-s3-v2"),
+        lambda: _s3_specs(formulation="e4-pl-s3-v2b"),
+        lambda: _s3_specs(formulation="e4-pl-s3-v2c"),
+        lambda: _s3_specs(formulation="qualified-s3"),
+        _mixed_specs,
+    ],
+    ids=["q4", "s3_v2d", "s3_v2", "s3_v2b", "s3_v2c", "s3_qualified_alias", "mixed"],
 )
 def test_batch_builds_bit_identical_elements(factory):
     specs = factory()
@@ -184,7 +192,7 @@ def test_batch_builds_bit_identical_elements(factory):
     assert len(built) == len(expected)
     for got, want in zip(built, expected):
         assert _element_fingerprint(got) == _element_fingerprint(want)
-        assert got.to_dict() == want.to_dict()
+        assert _outcome(lambda e: e.to_dict(), got) == _outcome(lambda e: e.to_dict(), want)
 
 
 def test_batch_returns_new_list_and_accepts_any_iterable():
@@ -339,19 +347,89 @@ def test_reentered_batch_from_caller_code():
         _batch(specs)
 
 
+def _outcome(build, specs):
+    try:
+        result = build(specs)
+        if isinstance(result, list):
+            return ("ok", [_element_fingerprint(e) for e in result])
+        return ("ok", result)
+    except Exception as error:  # noqa: BLE001 - the outcome is compared
+        return (type(error), str(error))
+
+
 @pytest.mark.parametrize(
-    "bad, error",
+    "bad",
     [
-        ([[1, [1, 2, 3, 4]]], TypeError),
-        ([{"node_ids": [1, 2, 3, 4]}], TypeError),
-        ([{"element_id": 1}], TypeError),
-        ([{"element_id": 1, "node_ids": [1, 2, 3, 4], "unknown_option": 1}], TypeError),
+        [{"node_ids": [1, 2, 3, 4]}],
+        [{"element_id": 1}],
+        [{"element_id": 1, "node_ids": [1, 2, 3, 4], "unknown_option": 1}],
+        # The first spec's error wins, as in the one-by-one loop.
+        [{"element_id": 1, "node_ids": [1, 2, 3, 4], "formulation": "invalid"}, {"node_ids": [1, 2, 3, 4]}],
+        [{"element_id": 1, "node_ids": [1, 2, 3, 4]}, {"element_id": 2, "node_ids": [1, 2]}],
     ],
-    ids=["not_mapping", "no_element_id", "no_node_ids", "unknown_keyword"],
+    ids=["no_element_id", "no_node_ids", "unknown_keyword", "first_error_wins", "late_error"],
 )
-def test_malformed_specs_are_refused(bad, error):
-    with pytest.raises(error):
-        _batch(bad)
+def test_malformed_specs_fail_as_one_by_one(bad):
+    expected = _outcome(_one_by_one, bad)
+    assert expected[0] != "ok"
+    assert _outcome(_batch, bad) == expected
+
+
+def test_non_mapping_spec_is_refused():
+    with pytest.raises(TypeError, match="mappings"):
+        _batch([[1, [1, 2, 3, 4]]])
+
+
+def test_spec_changed_after_it_was_consumed_matches_one_by_one():
+    # Specs are built as they are read: mutating a shared list after a spec was
+    # yielded must not change the element built from it.
+    def specs():
+        nodes = [1, 2, 3, 4]
+        yield {"element_id": 1, "node_ids": nodes, "thickness": 0.01}
+        nodes[:] = [5, 6, 7, 8]
+        yield {"element_id": 2, "node_ids": nodes, "thickness": 0.01}
+
+    assert _outcome(_batch, specs()) == _outcome(_one_by_one, specs())
+    assert tuple(_batch(specs())[0].node_ids) == (1, 2, 3, 4)
+
+
+def test_batch_without_qualified_q4_matches_one_by_one_after_class_change():
+    # Non-Q4 formulations never run the Q4 class check: same outcome as the loop.
+    specs = [{"element_id": 1, "node_ids": [1, 2, 3], "formulation": "legacy-s3"}]
+    _plant(FEMesh)
+    assert _outcome(_batch, specs) == _outcome(_one_by_one, specs)
+
+
+def test_spec_finaliser_runs_before_the_closing_check():
+    class Finalising(dict):
+        def __del__(self):
+            _plant(FEMesh)
+
+    def specs():
+        yield from _q4_specs(nx=1, ny=1)
+        yield Finalising(_q4_specs(nx=1, ny=1)[0], element_id=2)
+
+    with pytest.raises(ValueError, match="FEMesh class namespace changed"):
+        _batch(specs())
+
+
+def test_refused_batch_leaves_no_elements_in_the_traceback():
+    from anyfesolver.elements import ShellElement as _Shell
+
+    specs = _q4_specs(nx=3, ny=1)
+    specs[2]["thickness"] = HookFloat(0.01, lambda: _plant(ShellElement))
+    with pytest.raises(ValueError) as info:
+        _batch(specs)
+    frame_elements = []
+    tb = info.value.__traceback__
+    while tb is not None:
+        for value in tb.tb_frame.f_locals.values():
+            if isinstance(value, list):
+                frame_elements.extend(v for v in value if isinstance(v, _Shell))
+            elif isinstance(value, _Shell):
+                frame_elements.append(value)
+        tb = tb.tb_next
+    assert frame_elements == []
 
 
 def test_spec_mappings_are_not_modified():

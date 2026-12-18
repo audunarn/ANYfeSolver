@@ -14,50 +14,52 @@ from .elements import ShellElement, create_shell_element
 
 __all__ = ["create_shell_elements"]
 
-_REQUIRED_KEYS = ("element_id", "node_ids")
-
 
 def create_shell_elements(specs: Iterable[Mapping[str, Any]]) -> List[ShellElement]:
     """Create shell elements from keyword mappings, in one guarded batch.
 
     Each item of ``specs`` is a mapping of the keyword arguments of
-    :func:`create_shell_element`: ``element_id`` and ``node_ids`` are required,
-    ``material_name``, ``formulation`` and the element options (``thickness``,
-    ``reference_normal`` ...) are optional.  The result lists the elements in
-    the order of ``specs``; each equals what ``create_shell_element(**spec)``
-    returns for the same input.  Add them to a model with ``add_element``.
+    :func:`create_shell_element` (``element_id``, ``node_ids``,
+    ``material_name``, ``formulation``, ``thickness``, ``reference_normal``
+    ...).  The specifications are read and built one at a time, in order, so
+    the result and any error equal those of the loop
+    ``[create_shell_element(**dict(spec)) for spec in specs]``.  Add the
+    returned elements to a model with ``add_element``.
 
-    All specifications are read first.  The constructions then run inside one
-    qualified Q4 class-authority window (the owner's G2 cadence, see
-    ``e4_pl_element._make_q4_class_authority_window``): the class and
-    namespace checks of the qualified Q4 shell run on first use and again when
-    the batch ends, instead of twice per element.  Per-element instance,
-    quadrature and runtime checks are unchanged.  Elements are returned only
-    after that closing check passes; if any construction or the closing check
-    raises, the error propagates and no element is returned.
+    The loop runs inside one qualified Q4 class-authority window (the owner's
+    G2 cadence, see ``e4_pl_element._make_q4_class_authority_window``): the
+    qualified Q4 class and namespace checks run on their first use and again
+    when the batch ends, instead of before and after every Q4 construction.
+    Per-element instance, quadrature and runtime checks, and the checks of
+    every other shell formulation, are unchanged.  The elements are returned
+    only after the closing check passes; if a construction or the closing
+    check raises, the error propagates and no element is returned.
 
-    Limit (the window's trust boundary): a change to a guarded solver class
-    made and undone inside one batch is not detected.  A change that is still
-    present when the batch ends is refused.
+    Limits (the window's trust boundary): a change to a class guarded by the
+    qualified Q4 checks that is made and undone inside one batch is not
+    detected; a change still present when the batch ends is refused if the
+    batch built a qualified Q4 shell.  A batch without qualified Q4 shells
+    runs no Q4 class check, exactly as one-by-one construction.
     """
 
-    requests = []
-    for spec in specs:
-        if not isinstance(spec, Mapping):
-            raise TypeError(
-                "create_shell_elements specifications must be mappings of "
-                "create_shell_element keyword arguments"
-            )
-        request = dict(spec)
-        missing = [key for key in _REQUIRED_KEYS if key not in request]
-        if missing:
-            raise TypeError(
-                "shell specification is missing " + ", ".join(missing)
-            )
-        requests.append(request)
-
     built: List[ShellElement] = []
-    with _q4_class_authority_window():
-        for request in requests:
-            built.append(create_shell_element(**request))
+    try:
+        with _q4_class_authority_window():
+            iterator = iter(specs)
+            spec = None
+            for spec in iterator:
+                if not isinstance(spec, Mapping):
+                    raise TypeError(
+                        "create_shell_elements specifications must be mappings "
+                        "of create_shell_element keyword arguments"
+                    )
+                built.append(create_shell_element(**dict(spec)))
+            # Release the caller's objects while the window is still open, so
+            # their finalisers run before the closing check.
+            del spec, iterator
+    except BaseException:
+        # Elements of a failed batch must not reach the caller, also not
+        # through the traceback's frame locals.
+        built.clear()
+        raise
     return built
