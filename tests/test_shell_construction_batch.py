@@ -509,7 +509,7 @@ def test_spec_finaliser_runs_before_the_closing_check():
         _batch(specs())
 
 
-def test_refused_batch_leaves_no_elements_in_the_traceback():
+def test_refused_batch_clears_result_list_in_traceback():
     from anyfesolver.elements import ShellElement as _Shell
 
     specs = _q4_specs(nx=3, ny=1)

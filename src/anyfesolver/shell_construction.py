@@ -36,8 +36,8 @@ def create_shell_elements(specs: Iterable[Mapping[str, Any]]) -> List[ShellEleme
     check raises, the error propagates and no element is returned.
 
     Limits (the window's trust boundary): a change to a class guarded by the
-    qualified Q4 checks that is made and undone inside one batch is not
-    detected; a change still present when the batch ends is refused if the
+    qualified Q4 checks that is made and undone between two of its checks
+    inside one batch may go undetected; a change still present when the batch ends is refused if the
     batch used a qualified Q4 guard (built a qualified Q4 shell, or caller
     code inside the batch called a guarded qualified Q4 method).  A batch that
     uses no qualified Q4 guard runs no Q4 class check, exactly as one-by-one
