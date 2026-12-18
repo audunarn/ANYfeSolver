@@ -426,6 +426,40 @@ def test_specs_iterated_exactly_like_one_by_one():
     assert batch_result[0].element_id == 1
 
 
+class WeakWatchingIterator:
+    """The second spec's id depends on whether the first spec is still alive."""
+
+    def __init__(self):
+        import weakref
+
+        self._weakref = weakref.ref
+        self.first = None
+        self.count = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        class Spec(dict):
+            pass
+
+        self.count += 1
+        if self.count == 1:
+            spec = Spec(element_id=1, node_ids=[1, 2, 3, 4])
+            self.first = self._weakref(spec)
+            return spec
+        if self.count == 2:
+            alive = self.first() is not None
+            return {"element_id": 2 if alive else 3, "node_ids": [1, 2, 3, 4]}
+        raise StopIteration
+
+
+def test_spec_lifetime_matches_one_by_one():
+    expected = _one_by_one(WeakWatchingIterator())
+    got = _batch(WeakWatchingIterator())
+    assert [e.element_id for e in got] == [e.element_id for e in expected] == [1, 2]
+
+
 def test_reentrant_single_call_inside_batch_still_refuses_the_batch():
     # Documented window limit: a Q4 the caller builds itself inside the batch is
     # accepted by the window's earlier check; the batch still raises at its end.

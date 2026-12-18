@@ -38,12 +38,16 @@ def create_shell_elements(specs: Iterable[Mapping[str, Any]]) -> List[ShellEleme
     Limits (the window's trust boundary): a change to a class guarded by the
     qualified Q4 checks that is made and undone inside one batch is not
     detected; a change still present when the batch ends is refused if the
-    batch built a qualified Q4 shell.  A batch without qualified Q4 shells
-    runs no Q4 class check, exactly as one-by-one construction.  Caller code
+    batch used a qualified Q4 guard (built a qualified Q4 shell, or caller
+    code inside the batch called a guarded qualified Q4 method).  A batch that
+    uses no qualified Q4 guard runs no Q4 class check, exactly as one-by-one
+    construction of other formulations.  Caller code
     that runs inside the batch (spec iteration, conversion hooks of option
     values) is inside the window: a qualified Q4 it builds itself is accepted
     by the window's earlier check, and the batch still raises at its end if the
-    change persists.
+    change persists.  When the closing check refuses, the qualified Q4
+    elements built in the batch have their derived caches dropped by the
+    window, as a per-call refusal drops those of the refused element.
     """
 
     built: List[ShellElement] = []
@@ -58,10 +62,12 @@ def create_shell_elements(specs: Iterable[Mapping[str, Any]]) -> List[ShellEleme
                 except StopIteration:
                     break
                 built.append(create_shell_element(**dict(spec)))
-                del spec
-            # Release the caller's objects while the window is still open, so
-            # their finalisers run before the closing check.
-            del iterator
+            # As in the reference loop, each spec stays referenced until the
+            # next one is requested.  Release the caller's objects while the
+            # window is still open, so their finalisers run before the closing
+            # check.
+            spec = None
+            del spec, iterator
     except BaseException:
         # Elements of a failed batch must not reach the caller, also not
         # through the traceback's frame locals.
