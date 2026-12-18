@@ -40,10 +40,11 @@ TOPICS = [
     (
         "Elements",
         "Use `create_shell_element` and `BeamElement` for ordinary models; they select the production "
-        "formulations. The other classes are explicit choices. See [theory](THEORY.md), "
+        "formulations. `create_shell_elements` builds many shells at once at a lower guard cost. The other classes are explicit choices. See [theory](THEORY.md), "
         "[E4-PL migration](E4_PL_MIGRATION.md) and [native beam opt-in](B3_GE_PRODUCTION_OPT_IN.md).",
         [
             "elements",
+            "shell_construction",
             "e4_pl_element",
             "e4_pl_s3_element",
             "e4_pl_s3_v2_element",
