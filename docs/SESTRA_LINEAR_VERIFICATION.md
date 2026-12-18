@@ -37,7 +37,7 @@ and [input definitions](https://sesam.dnv.com/download/windows64/sesam_input_int
 are the primary sources.
 
 ```powershell
-$env:PYTHONPATH='C:/Github/ANYfileIO/src;C:/Github/ANYsolver/src'
+$env:PYTHONPATH='C:/Github/ANYfileIO/src;C:/Github/ANYfeSolver/src'
 $env:NUMBA_DISABLE_JIT='1'
 $env:OMP_NUM_THREADS='1'; $env:OPENBLAS_NUM_THREADS='1'; $env:MKL_NUM_THREADS='1'
 & .venv/Scripts/python.exe scripts/run_sestra_three_cases.py prepare `
@@ -151,7 +151,7 @@ The immutable local comparison manifest and full evidence are under
 `reports/sestra_development/mixed_model_worker/`. To replay that retained pair:
 
 ```powershell
-$env:PYTHONPATH='C:/Github/ANYfileIO/src;C:/Github/ANYsolver/src'
+$env:PYTHONPATH='C:/Github/ANYfileIO/src;C:/Github/ANYfeSolver/src'
 $env:NUMBA_DISABLE_JIT='1'
 $env:OMP_NUM_THREADS='1'; $env:OPENBLAS_NUM_THREADS='1'; $env:MKL_NUM_THREADS='1'
 & .venv/Scripts/python.exe scripts/run_sestra_verification.py `
@@ -275,7 +275,7 @@ Installed ANYfileIO was not updated: select the source checkout explicitly when
 reproducing this development evidence.
 
 ```powershell
-$env:PYTHONPATH = 'C:/Github/ANYfileIO/src;C:/Github/ANYsolver/src'
+$env:PYTHONPATH = 'C:/Github/ANYfileIO/src;C:/Github/ANYfeSolver/src'
 $env:NUMBA_DISABLE_JIT = '1'
 $env:OMP_NUM_THREADS = '1'
 $env:OPENBLAS_NUM_THREADS = '1'
@@ -358,6 +358,6 @@ The strip oracle is a **tip** oracle: native interior deflections differ from th
 
 Shell controls use THCK=1. Native admission audits finite coordinates, source/effective material and section properties, support and sole-case load coverage, planar convex Q4 normals, explicit right-handed beam axes and exact effective global rigid-arm offsets. Canonical readers own result numbering and frames; transformed or unsupported result layouts are refused. The suite is development evidence for these particular models, not general correctness or qualification.
 
-Current execution uses the source ANYfileIO checkout via `PYTHONPATH=C:/Github/ANYfileIO/src;C:/Github/ANYsolver/src`, one numerical thread and `NUMBA_DISABLE_JIT=1`; reports retain actual loaded paths and observed pools. The installed ANYfileIO package has not been updated by this work. Full 16-field GBEAMG records and separate TDLOAD `LC1` continuation are generated through its public raw-document writer. An earlier 12-field geometry record was rejected by actual SESTRA and remains historical failed evidence.
+Current execution uses the source ANYfileIO checkout via `PYTHONPATH=C:/Github/ANYfileIO/src;C:/Github/ANYfeSolver/src`, one numerical thread and `NUMBA_DISABLE_JIT=1`; reports retain actual loaded paths and observed pools. The installed ANYfileIO package has not been updated by this work. Full 16-field GBEAMG records and separate TDLOAD `LC1` continuation are generated through its public raw-document writer. An earlier 12-field geometry record was rejected by actual SESTRA and remains historical failed evidence.
 
 The measured shell-family comparisons retained failures at every mesh level. Crossing-stiffener translations failed 36/50/72 components and beam forces failed 92/174/315 components at levels 4/8/16. Native/reference load-work energies were 2.72973/2.73117, 2.74542/2.74682 and 2.75683/2.75798 J. Folded translations failed 53/91/244 components; maximum UZ errors fell from 10.726 to 2.277 to 0.407 µm and energy differences narrowed, but complete translation acceptance still failed. Counts apply to different node populations and cannot establish convergence by themselves. `convergence.json` retains energies, signed changes at the same physical probe locations and per-axis errors; local-force and singular-corner convergence are not inferred from displacement trends.

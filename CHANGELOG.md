@@ -18,6 +18,21 @@
   static checkpoints are not affected.
 - Tests no longer write JSON files into the checkout, and four such files are
   removed.
+- Three linked guides still write `anysolver`, the import name before 0.5: the
+  [native beam workflows](docs/GE_BEAM3_NATIVE_WORKFLOWS.md), the
+  [static guard speed-up](docs/NONLINEAR_STATIC_GUARD_SPEEDUP.md) and the
+  [native transient contact guide](docs/GENERAL_CONTACT_NATIVE_TRANSIENT_DEV.md).
+  Qualification records store their SHA-256, so they are not edited. The
+  documentation guide, the API reference and the contact capabilities page give
+  the current name beside the links. Other guides that name `anysolver` as a
+  package describe runs made before 0.5 (installed-wheel checks, worktree paths,
+  archive names) and keep the names those runs had. Saved-file identifiers such
+  as `anysolver.recovery_capsule` keep the former name on purpose.
+- Correct names from before 0.5 in other guides: the results dependency
+  (`ANYfeSolver-results>=2.2,<3`) in the result capsule guide and the results
+  README, the results distribution in the storage prediction guide, the checkout
+  folder in the SESTRA commands, and the build variable
+  `ANYFESOLVER_BUILD_NATIVE_GUARD` in the native guard guide.
 
 ### Corrected results
 
@@ -212,7 +227,7 @@
   with exact S3 V2D triangles. The solver's own cancellation token and the V2D
   elements now use the constant-time trusted lifecycle guard inside the Newton
   loop, and every Numba kernel is cached on disk by default (`cache=True` is
-  applied by `anysolver.jit_compiler`; pass `cache=False` to opt out).
+  applied by `anyfesolver.jit_compiler`; pass `cache=False` to opt out).
   Displacements, load factors and step histories are bit-identical to 0.4.7.
   On the representative plate/cylinder case a warm solve drops from 22.5 s to
   11.7 s and the first solve in a fresh process from 38.5 s to 12.0 s.

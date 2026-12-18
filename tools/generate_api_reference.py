@@ -473,7 +473,8 @@ DESCRIPTIONS: dict[str, str] = {
     "solve_static_contact_path": "Solve static contact along a path of prescribed displacements and forces",
     # Modules
     "b3_ge": "Workflow for the geometrically exact three-node beam; selected explicitly",
-    "ge_beam3_native": "Lower-level interface of the geometrically exact three-node beam",
+    "ge_beam3_native": "Lower-level interface of the geometrically exact three-node beam; import it with "
+    "`from anyfesolver import ge_beam3_native as beam` (the linked guide is frozen and still writes `anysolver`)",
     "stiffened_shell": "Stiffened-shell workflow (experimental)",
     "solid_trace": "Edge displacements of linear Q4 and S3 shells, used by the shell-solid coupling",
     "marine_rigid": "Six-DOF rigid-body mechanics in SI units and world axes (in development)",

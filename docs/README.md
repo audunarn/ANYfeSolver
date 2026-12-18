@@ -13,6 +13,10 @@ the guide for one topic.
 | Is there an example? | [Examples](../examples/README.md) |
 | What changed between versions? | [Changelog](../CHANGELOG.md), [migration](../MIGRATION.md), [release notes](releases/) |
 
+Two guides below are marked *frozen page*. A qualification record stores their
+SHA-256, so their text is not corrected in place. They still write `anysolver`,
+the import name before 0.5: read it as `anyfesolver`.
+
 ## Analyses
 
 | Topic | Guide |
@@ -32,7 +36,7 @@ the guide for one topic.
 | Q4 plasticity law | [Q4 assumed-strain plasticity](Q4_ASSUMED_STRAIN_PLASTICITY_20261023.md) |
 | S3 von Karman law and triangle angles | [S3 definition](S3_VON_KARMAN_ELEMENT_DEFINITION.md), [S3 angle extension](S3_ANGLE_EXTENSION.md) |
 | Beam-shell connection | [Connection options](BEAM_SHELL_CONNECTION.md), [standard edge coupling](standard_edge_beam_shell_coupling.md) |
-| Native geometrically exact beams (opt-in) | [Production opt-in](B3_GE_PRODUCTION_OPT_IN.md), [workflows](GE_BEAM3_NATIVE_WORKFLOWS.md) |
+| Native geometrically exact beams (opt-in) | [Production opt-in](B3_GE_PRODUCTION_OPT_IN.md), [workflows](GE_BEAM3_NATIVE_WORKFLOWS.md) (frozen page: import with `from anyfesolver import ge_beam3_native as beam`) |
 | Stiffened shells with native beams (experimental) | [Workflows](STIFFENED_SHELL_EXPERIMENTAL.md), and the [development notes](#stiffened-shell-development-notes) |
 
 Results computed with different element laws are not interchangeable. Each guide
@@ -83,7 +87,7 @@ These routes have their own contracts and carry no general marine qualification.
 | Checks for each development, integration and release step | [Quality control](QUALITY_CONTROL.md) |
 | Tests that are known to fail | [Known failures](KNOWN_FAILURES.md) |
 | External and analytical comparisons | [Reference cases](reference_cases/README.md), [SESTRA comparisons](SESTRA_LINEAR_VERIFICATION.md) |
-| Performance design and measurements | [Performance architecture](PERFORMANCE_ARCHITECTURE.md), [static guard speed](NONLINEAR_STATIC_GUARD_SPEEDUP.md), [Q4 planar batch](Q4_PLANAR_BATCH_SPEEDUP.md), [static runtime](STATIC_RUNTIME_PERFORMANCE.md), [spectral and recovery gate](SPECTRAL_AUTHORITY_AND_RECOVERY_PERFORMANCE.md), [spectral results](SPECTRAL_MEDIUM_FINE_RESULTS.md) |
+| Performance design and measurements | [Performance architecture](PERFORMANCE_ARCHITECTURE.md), [static guard speed](NONLINEAR_STATIC_GUARD_SPEEDUP.md) (frozen page: read `anysolver` as `anyfesolver`), [Q4 planar batch](Q4_PLANAR_BATCH_SPEEDUP.md), [static runtime](STATIC_RUNTIME_PERFORMANCE.md), [spectral and recovery gate](SPECTRAL_AUTHORITY_AND_RECOVERY_PERFORMANCE.md), [spectral results](SPECTRAL_MEDIUM_FINE_RESULTS.md) |
 | Source-identity guards | [Native source authority](NATIVE_SOURCE_AUTHORITY.md), [native authority matching](NATIVE_AUTHORITY_DAG.md) |
 | Working rules | [Repository instructions](../AGENTS.md), [ecosystem guide](../ECOSYSTEM_GUIDE.md) |
 
