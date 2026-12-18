@@ -10,7 +10,8 @@ the normal setuptools backend and an installed MSVC toolchain. No NumPy or
 SciPy code is included in this extension. Its version-specific wheel does not
 claim a stable Python ABI. Missing compilers are optional build failures;
 unsupported Python/platform combinations retain the complete Python guard.
-`ANYSOLVER_BUILD_NATIVE_GUARD=0` produces the comparison pure build, and
+`ANYFESOLVER_BUILD_NATIVE_GUARD=0` produces the comparison pure build (the former
+`ANYSOLVER_BUILD_NATIVE_GUARD` is read when the new name is not set), and
 `ANYSOLVER_NATIVE_GUARD=python` selects the literal guard at process startup.
 
 The native plan owns only original expected facts. Every existing native safe

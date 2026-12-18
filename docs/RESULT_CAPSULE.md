@@ -1,4 +1,4 @@
-# ANYsolver recovery capsule export (contracts v1 and v2)
+# ANYfeSolver recovery capsule export (contracts v1 and v2)
 
 This document describes the solver-owned capsule exporter and the NumPy-only
 `anyfesolver_results` runtime, as adopted for the ANYpostFE integration contract
@@ -140,8 +140,8 @@ association, and calls `derive_field` with aligned 1-D arrays.
 NumPy-only package (`packages/results/src/anyfesolver_results`), no imports from `anyfesolver`,
 scipy, ANYfem or ANYpostFE.  Built standalone from
 `packages/results/pyproject.toml` (`ANYfeSolver-results` wheel); the full
-ANYsolver wheel does not package this runtime and instead declares the
-dependency `ANYsolver-results>=2,<3` (the solver imports it at runtime for
+ANYfeSolver wheel does not package this runtime and instead declares the
+dependency `ANYfeSolver-results>=2.2,<3` (the solver imports it at runtime for
 the shared beam/shell/principal formulas).
 
 ```python

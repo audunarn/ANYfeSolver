@@ -42,7 +42,7 @@ anyfesolver, scipy, ANYfem or ANYpostFE:
 
 The only runtime dependency is NumPy.  The full ANYfeSolver distribution
 delegates its shared beam/shell/principal formulas to this package and
-depends on it as `ANYfeSolver-results>=2,<3`; this standalone wheel
+depends on it as `ANYfeSolver-results>=2.2,<3`; this standalone wheel
 carries no ANYfeSolver payload.
 
 The capsule format and exporter are documented in the ANYfeSolver
