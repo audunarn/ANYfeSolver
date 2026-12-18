@@ -253,8 +253,8 @@ def test_class_identity_change_during_batch_is_refused():
 
 
 def test_change_during_spec_iteration_is_refused():
-    # Specs are read before the window opens; a change made while they are read
-    # is seen by the first guard inside the window.
+    # Specs are read inside the window.  The first Q4 validates the class guard
+    # before the change, so the window's closing check refuses it.
     def specs():
         yield from _q4_specs(nx=1, ny=1)
         _plant(ShellElement)
@@ -531,5 +531,35 @@ def test_refused_batch_leaves_no_elements_in_the_traceback():
 def test_spec_mappings_are_not_modified():
     specs = _q4_specs(nx=2, ny=1)
     before = [dict(spec) for spec in specs]
+    connectivity = [list(spec["node_ids"]) for spec in specs]
     _batch(specs)
     assert specs == before
+    assert [list(spec["node_ids"]) for spec in specs] == connectivity
+
+
+@pytest.mark.parametrize("build", ["reference", "batch"])
+def test_failed_batch_releases_its_iterator(build):
+    # The reference comprehension drops its iterator while the error unwinds; a
+    # failed batch must not keep it (and what it holds open) alive through the
+    # traceback of the error the caller keeps.
+    closed = []
+
+    class Source:
+        def __iter__(self):
+            def generate():
+                try:
+                    yield from _q4_specs(nx=1, ny=1)
+                    yield {"node_ids": (1, 2, 3, 4)}
+                finally:
+                    closed.append(True)
+
+            return generate()
+
+    def reference(specs):
+        return [create_shell_element(**dict(spec)) for spec in specs]
+
+    with pytest.raises(TypeError) as info:
+        (reference if build == "reference" else _batch)(Source())
+    kept = info.value
+    assert closed == [True]
+    del kept

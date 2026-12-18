@@ -48,6 +48,20 @@ def create_shell_elements(specs: Iterable[Mapping[str, Any]]) -> List[ShellEleme
     change persists.  When the closing check refuses, the qualified Q4
     elements built in the batch have their derived caches dropped by the
     window, as a per-call refusal drops those of the refused element.
+
+    Stated limits of this guarantee:
+
+    * A change to a guarded class that is made and restored between two guard
+      checks may go undetected.
+    * Caller code running inside the batch may keep elements it builds itself,
+      even if the batch then refuses.
+    * Exception tracebacks, including chained causes, may hold partly
+      constructed elements, as in one-by-one construction.
+    * The batch does not control when caller-owned objects (``specs`` itself,
+      spec mappings and their values) are finalised; their finalisers may run
+      after the window closes.
+    * ANYfeSolver's classes, descriptors, guard machinery and finalisers are
+      trusted.  Replacing them at run time is unsupported.
     """
 
     built: List[ShellElement] = []
@@ -55,22 +69,25 @@ def create_shell_elements(specs: Iterable[Mapping[str, Any]]) -> List[ShellEleme
         with _q4_class_authority_window():
             # The same protocol calls as the reference loop: one iter(), then
             # next() and dict() per item.
-            iterator = iter(specs)
-            while True:
-                try:
-                    spec = next(iterator)
-                except StopIteration:
-                    break
-                built.append(create_shell_element(**dict(spec)))
-            # As in the reference loop, each spec stays referenced until the
-            # next one is requested.  Release the caller's objects while the
-            # window is still open, so their finalisers run before the closing
-            # check.
-            spec = None
-            del spec, iterator
+            iterator = spec = None
+            try:
+                iterator = iter(specs)
+                while True:
+                    try:
+                        spec = next(iterator)
+                    except StopIteration:
+                        break
+                    built.append(create_shell_element(**dict(spec)))
+            finally:
+                # As in the reference loop, each spec stays referenced until
+                # the next one is requested.  Release the iterator and the last
+                # spec while the window is still open, on success and on
+                # failure, so the traceback of a failed batch does not keep
+                # them alive.
+                iterator = spec = None
     except BaseException:
-        # Elements of a failed batch must not reach the caller, also not
-        # through the traceback's frame locals.
+        # The elements of a failed batch must not reach the caller through the
+        # result list in the traceback's frame locals.
         built.clear()
         raise
     return built
