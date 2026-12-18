@@ -39,24 +39,29 @@ def create_shell_elements(specs: Iterable[Mapping[str, Any]]) -> List[ShellEleme
     qualified Q4 checks that is made and undone inside one batch is not
     detected; a change still present when the batch ends is refused if the
     batch built a qualified Q4 shell.  A batch without qualified Q4 shells
-    runs no Q4 class check, exactly as one-by-one construction.
+    runs no Q4 class check, exactly as one-by-one construction.  Caller code
+    that runs inside the batch (spec iteration, conversion hooks of option
+    values) is inside the window: a qualified Q4 it builds itself is accepted
+    by the window's earlier check, and the batch still raises at its end if the
+    change persists.
     """
 
     built: List[ShellElement] = []
     try:
         with _q4_class_authority_window():
+            # The same protocol calls as the reference loop: one iter(), then
+            # next() and dict() per item.
             iterator = iter(specs)
-            spec = None
-            for spec in iterator:
-                if not isinstance(spec, Mapping):
-                    raise TypeError(
-                        "create_shell_elements specifications must be mappings "
-                        "of create_shell_element keyword arguments"
-                    )
+            while True:
+                try:
+                    spec = next(iterator)
+                except StopIteration:
+                    break
                 built.append(create_shell_element(**dict(spec)))
+                del spec
             # Release the caller's objects while the window is still open, so
             # their finalisers run before the closing check.
-            del spec, iterator
+            del iterator
     except BaseException:
         # Elements of a failed batch must not reach the caller, also not
         # through the traceback's frame locals.

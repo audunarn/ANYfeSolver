@@ -375,9 +375,71 @@ def test_malformed_specs_fail_as_one_by_one(bad):
     assert _outcome(_batch, bad) == expected
 
 
-def test_non_mapping_spec_is_refused():
-    with pytest.raises(TypeError, match="mappings"):
-        _batch([[1, [1, 2, 3, 4]]])
+class KeysMapping:
+    """Not a collections.abc.Mapping, but dict() accepts it."""
+
+    def __init__(self, data):
+        self._data = data
+
+    def keys(self):
+        return self._data.keys()
+
+    def __getitem__(self, key):
+        return self._data[key]
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: [[1, [1, 2, 3, 4]]],
+        lambda: [KeysMapping(_q4_specs(nx=1, ny=1)[0])],
+        lambda: [[("element_id", 1), ("node_ids", [1, 2, 3, 4])]],
+    ],
+    ids=["bad_sequence", "keys_mapping", "pair_list"],
+)
+def test_non_dict_specs_follow_dict_conversion_as_one_by_one(make):
+    assert _outcome(_batch, make()) == _outcome(_one_by_one, make())
+
+
+class CountingIterable:
+    """Its own iterator; the element id is the number of __iter__ calls."""
+
+    def __init__(self):
+        self.iter_calls = 0
+        self.done = False
+
+    def __iter__(self):
+        self.iter_calls += 1
+        return self
+
+    def __next__(self):
+        if self.done:
+            raise StopIteration
+        self.done = True
+        return {"element_id": self.iter_calls, "node_ids": [1, 2, 3, 4]}
+
+
+def test_specs_iterated_exactly_like_one_by_one():
+    batch_result = _batch(CountingIterable())
+    expected = _one_by_one(CountingIterable())
+    assert [_element_fingerprint(e) for e in batch_result] == [_element_fingerprint(e) for e in expected]
+    assert batch_result[0].element_id == 1
+
+
+def test_reentrant_single_call_inside_batch_still_refuses_the_batch():
+    # Documented window limit: a Q4 the caller builds itself inside the batch is
+    # accepted by the window's earlier check; the batch still raises at its end.
+    escaped = []
+
+    def specs():
+        yield from _q4_specs(nx=1, ny=1)
+        _plant(FEMesh)
+        escaped.append(create_shell_element(9, [1, 2, 3, 4], "steel", formulation="e4-pl"))
+        yield from _q4_specs(nx=1, ny=1)
+
+    with pytest.raises(ValueError, match="FEMesh class namespace changed"):
+        _batch(specs())
+    assert len(escaped) == 1
 
 
 def test_spec_changed_after_it_was_consumed_matches_one_by_one():
