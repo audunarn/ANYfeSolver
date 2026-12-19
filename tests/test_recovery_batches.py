@@ -711,3 +711,115 @@ def test_benchmark_skips_all_timing_after_a_failed_comparison(
     assert payload["comparison_failure"] == "field mismatch"
     assert payload["repeats"] == 0 and payload["speedup"] is None
     assert payload["compiled_seconds"] == payload["scalar_seconds"] == []
+
+
+@pytest.mark.parametrize(
+    ("divisions", "with_beam"), [((10, 10), True), ((12, 11), False)]
+)
+def test_runtime_prestress_keeps_native_q4_and_beam_resultants(
+    divisions, with_beam
+) -> None:
+    """Runtime recovery feeding prestress must keep native Q4 resultants.
+
+    Planar mixed 100-element panels with a beam formerly reached an incorrect
+    compiled legacy path and must not now.  A beam makes membership mixed, so
+    even 132 elements could not take the pure assembly route; the all-planar
+    132-element case (>=128, no beam) covers that route.  Native rows must
+    match exactly with JIT enabled or disabled.
+    """
+
+    from anyfesolver import anystructure_fem_mode, runtime
+    from anyfesolver.elements import BeamElement, ShellElement
+
+    model = generate_simple_panel_mesh(
+        10.0, 10.0, 0.01, num_divisions_x=divisions[0], num_divisions_y=divisions[1]
+    )
+    shell_ids = list(model.mesh.elements)
+    assert len(shell_ids) == (100 if with_beam else 132)
+    beam_id = max(shell_ids) + 1
+    if with_beam:
+        first = model.mesh.elements[shell_ids[0]]
+        model.add_element(
+            beam_id,
+            BeamElement(
+                beam_id,
+                [first.node_ids[0], first.node_ids[1]],
+                first.material_name,
+                {"area": 0.01, "Iy": 1.0e-6, "Iz": 1.0e-6, "J": 1.0e-6},
+            ),
+        )
+
+    # Deterministic, non-affine, finite small displacement field.
+    u = np.zeros(model.mesh.dof_manager.total_dofs)
+    for node in model.mesh.nodes.values():
+        for k, dof in enumerate(node.dofs):
+            phase = 0.9 * node.x + 1.3 * node.y + 0.7 * (k + 1)
+            u[dof] = 2.0e-5 * np.sin(phase) + 1.0e-5 * np.cos(2.1 * phase + node.x * node.y)
+
+    native = _scalar_rows(model, u, list(model.mesh.elements), False)
+    for element_id in shell_ids:
+        assert isinstance(model.mesh.elements[element_id], ShellElement)
+        assert "membrane_resultants" in native[element_id]
+        assert "bending_resultants" in native[element_id]
+
+    stresses, _history_ids, provenance = runtime._runtime_display_stresses(model, u, None)
+    _assert_identical(
+        {i: stresses[i] for i in shell_ids}, {i: native[i] for i in shell_ids}
+    )
+    states, summary = anystructure_fem_mode.recover_prestress_from_static_result(
+        model,
+        u,
+        recovered_stresses=stresses,
+        recovery_provenance=provenance,
+    )
+    expected_states, expected_summary = (
+        anystructure_fem_mode.recover_prestress_from_static_result(
+            model, u, recovered_stresses=native
+        )
+    )
+
+    assert list(states) == list(expected_states) == list(model.mesh.elements)
+    assert summary["shell_elements"] == len(shell_ids)
+    assert summary["beam_elements"] == int(with_beam)
+    for element_id in shell_ids:
+        element = model.mesh.elements[element_id]
+        row = native[element_id]
+        state = states[element_id]
+        membrane = np.asarray(state["membrane_forces_at_gauss"])
+        bending = np.asarray(state["bending_moments_at_gauss"])
+        stations = len(np.asarray(element.gauss_points))
+        assert membrane.shape == bending.shape == (stations, 3)
+        # Field order and signs come straight from the native rows.
+        np.testing.assert_array_equal(membrane, row["membrane_resultants"])
+        np.testing.assert_array_equal(bending, row["bending_resultants"])
+        weighted = np.average(
+            np.asarray(row["membrane_resultants"], dtype=float),
+            axis=0,
+            weights=np.asarray(element.gauss_weights, dtype=float),
+        )
+        np.testing.assert_array_equal(
+            [
+                state["membrane_force_x"],
+                state["membrane_force_y"],
+                state["membrane_force_xy"],
+            ],
+            weighted,
+        )
+        assert state["resultant_summary_policy"] == (
+            expected_states[element_id]["resultant_summary_policy"]
+        )
+    # The test field must exercise real, non-trivial resultants.
+    assert max(
+        float(np.max(np.abs(states[i]["membrane_forces_at_gauss"]))) for i in shell_ids
+    ) > 0.0
+    assert max(
+        float(np.max(np.abs(states[i]["bending_moments_at_gauss"]))) for i in shell_ids
+    ) > 0.0
+
+    if with_beam:
+        assert states[beam_id].keys() == expected_states[beam_id].keys()
+        np.testing.assert_array_equal(
+            states[beam_id]["axial_force"], expected_states[beam_id]["axial_force"]
+        )
+    for key in ("max_shell_compression_resultant", "max_beam_compression_force"):
+        assert summary[key] == expected_summary[key]
