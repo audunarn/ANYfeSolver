@@ -2186,15 +2186,21 @@ def capture_document(
     explicit_cases: Sequence[str] | None = None,
     isolate_cases: bool = True,
     case_timeout_seconds: float = 180.0,
+    fail_fast: bool = False,
 ) -> dict[str, Any]:
     requested = selected_case_names(suite, explicit_cases)
     cases: dict[str, Any] = {}
+    stopped_after = None
     for name, spec in CASE_SPECS.items():
-        if name not in requested:
+        if name not in requested or stopped_after is not None:
             cases[name] = {
                 "status": "unavailable",
                 "description": spec.description,
-                "reason": f"not_selected_by_suite:{suite}",
+                "reason": (
+                    f"not_selected_by_suite:{suite}"
+                    if name not in requested
+                    else f"not_run_after_failure:{stopped_after}"
+                ),
                 "metrics": {},
                 "observations": {},
                 "performance": {
@@ -2210,6 +2216,8 @@ def capture_document(
             if isolate_cases
             else execute_case(name)
         )
+        if fail_fast and cases[name]["status"] != "completed":
+            stopped_after = name
     status_counts = {
         status: sum(case.get("status") == status for case in cases.values())
         for status in ("completed", "unavailable", "error")
@@ -2736,6 +2744,7 @@ def _capture_command(args: argparse.Namespace) -> int:
         explicit_cases=_parse_case_list(args.cases),
         isolate_cases=not args.in_process,
         case_timeout_seconds=args.case_timeout_seconds,
+        fail_fast=args.fail_fast,
     )
     _write_json(args.output, document)
     requested_unavailable = document["suite"]["requested_unavailable_cases"]
@@ -2796,6 +2805,10 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=180.0,
         help="hard timeout per isolated case",
+    )
+    capture.add_argument(
+        "--fail-fast", action="store_true",
+        help="stop on the first error or unavailable requested case and save partial evidence",
     )
     capture.add_argument(
         "--in-process",

@@ -929,8 +929,10 @@ def _large_recovery_case() -> Dict[str, Any]:
         RecoveryConfig(components=["von_mises"]),
         resource_config=ResourceConfig(recovery_threads=1),
     )
-    finite = all(
-        np.all(np.isfinite(np.asarray(state.get("von_mises", 0.0), dtype=float)))
+    finite = list(results) == list(model.mesh.elements) and all(
+        "von_mises" in state
+        and np.shape(state["von_mises"]) == (4,)
+        and np.all(np.isfinite(state["von_mises"]))
         for state in results.values()
     )
     return {
@@ -1187,11 +1189,20 @@ def _phase_report(invocations: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     return phases
 
 
-def run_case(spec: CaseSpec, repeats: int) -> Dict[str, Any]:
+def run_case(
+    spec: CaseSpec, repeats: int, *, fail_fast: bool = False
+) -> Dict[str, Any]:
     cold = _invoke(spec.builder)
-    warm = [_invoke(spec.builder) for _ in range(int(repeats))]
-    statuses = [cold["status"], *(invocation["status"] for invocation in warm)]
-    failed = any(str(status).lower() in {"failed", "error"} for status in statuses)
+    warm = []
+    statuses = [cold["status"]]
+    failed = str(cold["status"]).lower() in {"failed", "error"}
+    for _ in range(int(repeats)):
+        if fail_fast and failed:
+            break
+        sample = _invoke(spec.builder)
+        warm.append(sample)
+        statuses.append(sample["status"])
+        failed |= str(sample["status"]).lower() in {"failed", "error"}
     warm_wall = _numeric_summary([float(invocation["wall_seconds"]) for invocation in warm])
     warm_python_peak = _numeric_summary(
         [float(invocation["python_peak_bytes"]) for invocation in warm]
@@ -1218,7 +1229,7 @@ def run_case(spec: CaseSpec, repeats: int) -> Dict[str, Any]:
                 if key != "payload"
             },
             "warm": {
-                "repeats": int(repeats),
+                "repeats": len(warm),
                 "wall_seconds": warm_wall,
                 "python_peak_bytes": warm_python_peak,
                 "process_peak_rss_bytes": warm_process_peak,
@@ -1242,7 +1253,7 @@ def run_suite(
     suite_start = time.perf_counter()
     cases = []
     for case_id in case_ids:
-        case = run_case(CASE_BY_ID[case_id], repeats)
+        case = run_case(CASE_BY_ID[case_id], repeats, fail_fast=fail_fast)
         cases.append(case)
         if fail_fast and case["status"] == "failed":
             break
@@ -1483,7 +1494,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         default=None,
         help="Optional JSON evidence to preserve under campaign_context.",
     )
-    parser.add_argument("--fail-fast", action="store_true")
+    parser.add_argument(
+        "--fail-fast", action="store_true",
+        help="stop after the first failed cold or warm invocation and save partial results",
+    )
     parser.add_argument("--list-cases", action="store_true")
     parser.add_argument(
         "--render-existing",
