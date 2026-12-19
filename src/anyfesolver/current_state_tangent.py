@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import gc
 import inspect
 import math
+import re
 import sys
 import weakref
-from types import MappingProxyType, ModuleType
+from types import BuiltinFunctionType, FunctionType, MappingProxyType, ModuleType
 from typing import TYPE_CHECKING, Any, Dict
 
 import numpy as np
@@ -127,6 +129,241 @@ CURRENT_STATE_EIGEN_ACTIVITY_POLICY_ID = (
 # an otherwise read-only process, so exclude only that exact stdlib cache key
 # from both sides of every class-namespace comparison.
 _IGNORED_STDLIB_CLASS_CACHE_NAME = "__slotnames__"
+
+# Fast equality proofs for frozen module-data authority signatures.  A plan is a
+# sufficient condition for ``_module_authority_signature(value) == expected``.
+# Plans are built once at import from the live object whose signature already
+# equals the captured one, and are then frozen.  They cover only exact builtin
+# dict/list/tuple/frozenset/str/int/bytes/bool/None values, dict-backed mapping
+# proxies (trusted by identity, contents re-read live) and leaves whose
+# signature is a pure identity of an immutable builtin type.  Nothing else is
+# planned, so no plan ever signs, hashes, compares or iterates unknown data.
+# Matching runs no user code: it only reads exact builtin containers and
+# compares exact builtin str/int/bytes.  Whenever a plan does not prove equality
+# the caller runs the original signer, so answers, errors and aggregation order
+# are those of the unchanged comparison.
+_DEFAULT_AUTHORITY_SIGNER = _module_authority_signature
+_PLAN_IDENTITY = 0
+_PLAN_MAPPING = 1
+_PLAN_SEQUENCE = 2
+_PLAN_STATIC_IDENTITY_TYPES = (
+    FunctionType,
+    BuiltinFunctionType,
+    ModuleType,
+    re.Pattern,
+    type,
+    classmethod,
+    staticmethod,
+    property,
+)
+_PLAN_MAX_DEPTH = 12
+
+
+def _capture_plan_referent_provider() -> Any:
+    """The authentic builtin ``gc.get_referents``, else ``None``.
+
+    Proxies are planned only through this exact builtin, so a replaced provider
+    is never executed; without it proxies are simply not planned.
+    """
+
+    if type(gc) is not ModuleType or sys.modules.get("gc") is not gc:
+        return None
+    getter = vars(gc).get("get_referents")
+    if (
+        type(getter) is BuiltinFunctionType
+        and getter.__name__ == "get_referents"
+        and getter.__module__ == "gc"
+        and getter.__self__ is gc
+    ):
+        return getter
+    return None
+
+
+_PLAN_REFERENTS = _capture_plan_referent_provider()
+# The signer reads these live NumPy attributes on every call; the fast path is
+# used only while they are the originals so a changed or missing dependency
+# reaches the original signer.
+_PLAN_NP_NAMESPACE = vars(np)
+_PLAN_NP_DEPENDENCIES = (
+    ("ndarray", np.ndarray),
+    ("asarray", np.asarray),
+    ("float64", np.float64),
+)
+
+
+def _plan_is_inert(value: Any, depth: int) -> bool:
+    kind = type(value)
+    if (
+        value is None
+        or kind is bool
+        or kind is int
+        or kind is str
+        or kind is bytes
+    ):
+        return True
+    if (kind is tuple or kind is frozenset) and depth < 8 and len(value) <= 256:
+        return all(_plan_is_inert(member, depth + 1) for member in value)
+    return False
+
+
+def _build_authority_plan(value: Any, depth: int) -> tuple[Any, ...] | None:
+    """Plan proving equality of one live value's signature, or ``None``."""
+
+    if depth > _PLAN_MAX_DEPTH:
+        return None
+    kind = type(value)
+    if (
+        value is None
+        or kind is bool
+        or kind is int
+        or kind is str
+        or kind is bytes
+    ):
+        return (
+            _PLAN_IDENTITY,
+            value,
+            kind,
+            kind is int or kind is str or kind is bytes,
+        )
+    if (kind is tuple or kind is frozenset) and _plan_is_inert(value, 0):
+        return (_PLAN_IDENTITY, value, kind, False)
+    if any(kind is static for static in _PLAN_STATIC_IDENTITY_TYPES):
+        return (_PLAN_IDENTITY, value, kind, False)
+    if kind is dict or kind is MappingProxyType:
+        if kind is MappingProxyType:
+            if _PLAN_REFERENTS is None:
+                return None
+            referents = _PLAN_REFERENTS(value)
+            if len(referents) != 1 or type(referents[0]) is not dict:
+                return None
+        keys: list[Any] = []
+        key_plans: list[Any] = []
+        item_plans: list[Any] = []
+        for key, item in list(value.items()):
+            key_plan = _build_authority_plan(key, depth + 1)
+            if key_plan is None or key_plan[0] != _PLAN_IDENTITY:
+                return None
+            item_plan = _build_authority_plan(item, depth + 1)
+            if item_plan is None:
+                return None
+            keys.append(key)
+            key_plans.append(key_plan)
+            item_plans.append(item_plan)
+        return (
+            _PLAN_MAPPING,
+            kind,
+            value if kind is MappingProxyType else None,
+            tuple(keys),
+            tuple(key_plans),
+            tuple(item_plans),
+        )
+    if kind is tuple or kind is list:
+        children: list[Any] = []
+        for member in value:
+            child = _build_authority_plan(member, depth + 1)
+            if child is None:
+                return None
+            children.append(child)
+        return (_PLAN_SEQUENCE, kind, tuple(children))
+    return None
+
+
+def _make_plan_matcher(
+    identity_code: int = _PLAN_IDENTITY,
+    mapping_code: int = _PLAN_MAPPING,
+    proxy_type: type = MappingProxyType,
+) -> Any:
+    """Build the matcher with its constants and recursion closure-bound."""
+
+    def matches(value: Any, plan: tuple[Any, ...]) -> bool:
+        """Whether live ``value`` provably has the plan's captured signature.
+
+        Runs no user code: unknown values are only compared by identity and
+        exact type, and containers are read only after an exact builtin type
+        check.
+        """
+
+        code = plan[0]
+        if code == identity_code:
+            if value is plan[1]:
+                return type(value) is plan[2]
+            return plan[3] and type(value) is plan[2] and value == plan[1]
+        if code == mapping_code:
+            if plan[1] is proxy_type:
+                if value is not plan[2]:
+                    return False
+            elif type(value) is not dict:
+                return False
+            keys = plan[3]
+            if len(value) != len(keys):
+                return False
+            key_plans = plan[4]
+            item_plans = plan[5]
+            index = 0
+            for key, item in value.items():
+                key_plan = key_plans[index]
+                # An unchanged key identity still needs its exact type: a
+                # module's ``__class__`` can be switched in place.
+                if type(key) is not key_plan[2] or (
+                    key is not keys[index] and not matches(key, key_plan)
+                ):
+                    return False
+                child = item_plans[index]
+                # Dominant case: the identical immutable leaf.
+                if not (
+                    child[0] == identity_code
+                    and item is child[1]
+                    and type(item) is child[2]
+                ) and not matches(item, child):
+                    return False
+                index += 1
+            return True
+        children = plan[2]
+        if type(value) is not plan[1] or len(value) != len(children):
+            return False
+        index = 0
+        for member in value:
+            child = children[index]
+            if not (
+                child[0] == identity_code
+                and member is child[1]
+                and type(member) is child[2]
+            ) and not matches(member, child):
+                return False
+            index += 1
+        return True
+
+    return matches
+
+
+_plan_matches = _make_plan_matcher()
+
+
+def _collect_authority_plans(
+    plans: dict[int, tuple[Any, tuple[Any, ...]]],
+    namespace: Mapping[str, Any],
+    bindings: Mapping[str, Any],
+) -> None:
+    """Import-time only: plan live trusted values equal to their capture."""
+
+    for name, record in tuple(bindings.items()):
+        try:
+            expected_type, expected = record
+            if name not in namespace:
+                continue
+            value = namespace[name]
+            if type(value) is not expected_type:
+                continue
+            plan = _build_authority_plan(value, 0)
+            if (
+                plan is None
+                or _DEFAULT_AUTHORITY_SIGNER(value) != expected
+                or not _plan_matches(value, plan)
+            ):
+                continue
+            plans[id(expected)] = (expected, plan)
+        except Exception:
+            continue
 
 
 def _capture_numerical_module_authority(
@@ -686,6 +923,57 @@ _QUALIFIED_PROFILE_CAPTURED_CLASS_NAMES = MappingProxyType(
 )
 
 
+def _build_default_authority_plans() -> Mapping[int, tuple[Any, tuple[Any, ...]]]:
+    plans: dict[int, tuple[Any, tuple[Any, ...]]] = {}
+    for profile in _QUALIFIED_PROFILES.values():
+        authority_module = sys.modules.get(str(profile["module_name"]))
+        if authority_module is not None:
+            _collect_authority_plans(
+                plans, vars(authority_module), profile["module_data_authority"]
+            )
+        for dependency in profile["dependency_module_authority"]:
+            _collect_authority_plans(
+                plans, vars(dependency["module"]), dependency["data_bindings"]
+            )
+    return MappingProxyType(plans)
+
+
+# Frozen at import and bound as a default of the comparison below, so no later
+# module-level rebinding or mutation decides which values are trusted.
+_DEFAULT_AUTHORITY_PLANS = _build_default_authority_plans()
+
+
+def _authority_signature_differs(
+    value: Any,
+    expected: Any,
+    signer: Any,
+    *,
+    _default_signer: Any = _DEFAULT_AUTHORITY_SIGNER,
+    _plans: Mapping[int, tuple[Any, tuple[Any, ...]]] = _DEFAULT_AUTHORITY_PLANS,
+    _np_namespace: Mapping[str, Any] = _PLAN_NP_NAMESPACE,
+    _np_dependencies: tuple[tuple[str, Any], ...] = _PLAN_NP_DEPENDENCIES,
+    _matches: Any = _plan_matches,
+) -> bool:
+    """``signer(value) != expected``, skipping the signer only on a proof.
+
+    The signer is never run speculatively: the proof makes no signer call, so a
+    failed proof leaves exactly one original call with its own answer or error.
+    """
+
+    if signer is _default_signer:
+        for name, original in _np_dependencies:
+            if _np_namespace.get(name) is not original:
+                return signer(value) != expected
+        record = _plans.get(id(expected))
+        if (
+            record is not None
+            and record[0] is expected
+            and _matches(value, record[1])
+        ):
+            return False
+    return signer(value) != expected
+
+
 def _static_mro_attribute(owner: type[Any], name: str) -> Any:
     """Return a class attribute without invoking a runtime-replaced descriptor."""
 
@@ -1068,6 +1356,7 @@ def _require_exact_qualified_component_lifecycle_api_implementation(
         _QUALIFIED_PROFILE_CAPTURED_CLASS_NAMES
     ),
     _authority_signer: Any = _module_authority_signature,
+    _signature_differs: Any = _authority_signature_differs,
     _mapping_type: Any = Mapping,
     _capability_error: Any = ElementCapabilityError,
     _sys_module: Any = sys,
@@ -1179,8 +1468,9 @@ def _require_exact_qualified_component_lifecycle_api_implementation(
                 for name, (expected_type, expected) in profile["module_data_authority"].items()
                 if name not in authority_namespace
                 or type(authority_namespace[name]) is not expected_type
-                or _authority_signer(authority_namespace[name])
-                != expected
+                or _signature_differs(
+                    authority_namespace[name], expected, _authority_signer
+                )
             )
         )
         if changed_data:
@@ -1212,8 +1502,11 @@ def _require_exact_qualified_component_lifecycle_api_implementation(
                 ].items()
                 if name not in dependency_namespace
                 or type(dependency_namespace[name]) is not expected_type
-                or _authority_signer(dependency_namespace[name])
-                != expected_signature
+                or _signature_differs(
+                    dependency_namespace[name],
+                    expected_signature,
+                    _authority_signer,
+                )
             )
             for owner, expected_namespace in dependency[
                 "class_namespaces"

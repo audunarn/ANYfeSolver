@@ -724,3 +724,378 @@ def test_custom_profile_failure_callbacks_never_receive_a_snapshot() -> None:
 
     assert len(received) == 2
     assert all("_snapshot" not in keywords for keywords in received)
+
+
+# ---------------------------------------------------------------------------
+# authority-signature equality proofs (fast path must equal the signer)
+# ---------------------------------------------------------------------------
+def _signer() -> Any:
+    return tangent._DEFAULT_AUTHORITY_SIGNER
+
+
+def _planned(value: Any) -> tuple[Any, dict[int, Any]]:
+    """Plan *value* privately; return its signature and an isolated plan table."""
+
+    expected = _signer()(value)
+    plan = tangent._build_authority_plan(value, 0)
+    assert plan is not None, type(value)
+    return expected, {id(expected): (expected, plan)}
+
+
+def _differs(value: Any, expected: Any, plans: Any, signer: Any = None) -> bool:
+    return tangent._authority_signature_differs(
+        value, expected, _signer() if signer is None else signer, _plans=plans
+    )
+
+
+_HOSTILE_EVENTS: list[str] = []
+
+
+class _HostileMeta(type):
+    def __hash__(cls) -> int:
+        _HOSTILE_EVENTS.append("metaclass-hash")
+        return type.__hash__(cls)
+
+    def __eq__(cls, other: object) -> bool:
+        _HOSTILE_EVENTS.append("metaclass-eq")
+        return cls is other
+
+
+class Hostile(metaclass=_HostileMeta):
+    def __hash__(self) -> int:
+        _HOSTILE_EVENTS.append("hash")
+        return 1
+
+    def __eq__(self, other: object) -> bool:
+        _HOSTILE_EVENTS.append("eq")
+        return self is other
+
+
+def _frozen_tree() -> Any:
+    from types import MappingProxyType
+
+    def helper() -> None:
+        return None
+
+    class Owner:
+        pass
+
+    return {
+        "table": {"a": 1, "b": "two", "c": (1, 2, ("x", None)), "d": b"raw"},
+        "proxy": MappingProxyType({"fn": helper, "cls": Owner, "n": 3}),
+        "list": [1, 2, {"k": "v"}],
+        "frozen": frozenset({1, 2, 3}),
+        "tuple_with_list": (1, [2, 3]),
+        Owner: "class key",
+    }
+
+
+def _mutations() -> dict[str, Callable[[Any], Any]]:
+    from types import MappingProxyType
+
+    def nested(tree):
+        tree["table"]["a"] = 2
+
+    def nested_equal_new_str(tree):
+        tree["table"]["b"] = "tw" + "o"
+
+    def reorder(tree):
+        tree["table"] = {k: tree["table"][k] for k in reversed(tree["table"])}
+
+    def add_key(tree):
+        tree["table"]["z"] = 0
+
+    def del_key(tree):
+        del tree["table"]["a"]
+
+    def list_item(tree):
+        tree["list"][2]["k"] = "w"
+
+    def list_append(tree):
+        tree["list"].append(0)
+
+    def tuple_inner_list(tree):
+        tree["tuple_with_list"][1][0] = 99
+
+    def float_in_place_of_int(tree):
+        tree["table"]["a"] = 1.5
+
+    def hostile_set_in_place_of_tuple(tree):
+        tree["table"]["c"] = {Hostile()}
+
+    def replace_proxy(tree):
+        tree["proxy"] = MappingProxyType(dict(tree["proxy"]))
+
+    def int_to_bool(tree):
+        tree["table"]["a"] = True
+
+    def int_to_float(tree):
+        tree["table"]["a"] = 1.0
+
+    def replace_function(tree):
+        tree["proxy"] = MappingProxyType(
+            {**tree["proxy"], "fn": lambda: None}
+        )
+
+    def frozen_equal_new(tree):
+        tree["frozen"] = frozenset({3, 2, 1})
+
+    return {
+        "clean": lambda tree: None,
+        "nested": nested,
+        "nested-equal-new-str": nested_equal_new_str,
+        "reorder": reorder,
+        "add-key": add_key,
+        "del-key": del_key,
+        "list-item": list_item,
+        "list-append": list_append,
+        "tuple-inner-list": tuple_inner_list,
+        "float-in-place-of-int": float_in_place_of_int,
+        "hostile-set": hostile_set_in_place_of_tuple,
+        "replace-proxy": replace_proxy,
+        "int-to-bool": int_to_bool,
+        "int-to-float": int_to_float,
+        "replace-function": replace_function,
+        "frozen-equal-new": frozen_equal_new,
+    }
+
+
+@pytest.mark.parametrize("name", tuple(_mutations()))
+def test_authority_fast_path_agrees_with_the_signer(name: str) -> None:
+    tree = _frozen_tree()
+    expected, plans = _planned(tree)
+    _mutations()[name](tree)
+
+    assert _differs(tree, expected, plans) is (_signer()(tree) != expected)
+    if name == "clean":
+        assert not _differs(tree, expected, plans)
+
+
+def test_matching_runs_no_code_of_unknown_values() -> None:
+    tree = _frozen_tree()
+    expected, plans = _planned(tree)
+    tree["table"]["c"] = {Hostile()}
+    tree["table"]["z"] = Hostile()
+    del tree["table"]["z"]
+    tree["list"][0] = Hostile()
+    _HOSTILE_EVENTS.clear()
+
+    assert tangent._plan_matches(tree, plans[id(expected)][1]) is False
+    assert _HOSTILE_EVENTS == []
+
+
+def test_unknown_leaves_and_containers_are_never_planned() -> None:
+    import numpy as np
+
+    for value in (
+        {Hostile(): 1},
+        {"s": {1, 2}},
+        {"f": 0.5},
+        {"a": np.arange(3.0)},
+        {"n": np.float64(1.0)},
+        [Hostile()],
+    ):
+        _HOSTILE_EVENTS.clear()
+        assert tangent._build_authority_plan(value, 0) is None
+        assert "eq" not in _HOSTILE_EVENTS
+
+
+def test_unplanned_value_runs_the_original_signer_once() -> None:
+    value = {"f": 0.5, "s": {1, 2}}
+    expected = _signer()(value)
+    calls: list[Any] = []
+
+    def counting(candidate: Any) -> Any:
+        calls.append(candidate)
+        return _signer()(candidate)
+
+    assert tangent._authority_signature_differs(
+        value, expected, counting, _plans={}
+    ) is False
+    assert len(calls) == 1
+    value["s"].add(3)
+    assert _differs(value, expected, {}) is True
+
+
+def test_injected_signer_keeps_its_call_cadence() -> None:
+    tree = _frozen_tree()
+    expected, plans = _planned(tree)
+    calls: list[Any] = []
+
+    def counting(value: Any) -> Any:
+        calls.append(value)
+        return _signer()(value)
+
+    assert _differs(tree, expected, plans, counting) is False
+    assert len(calls) == 1 and calls[0] is tree
+
+
+@pytest.mark.parametrize("change", ("replace", "delete"))
+def test_numpy_dependency_change_defers_to_the_original_signer(
+    change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import numpy as np
+
+    tree = _frozen_tree()
+    expected, plans = _planned(tree)
+    if change == "replace":
+        real_asarray = np.asarray
+        monkeypatch.setattr(np, "asarray", lambda *a, **k: real_asarray(*a, **k))
+    else:
+        monkeypatch.delattr(np, "float64")
+
+    try:
+        original = _signer()(tree) != expected
+    except Exception as exc:  # the unchanged comparison's own error
+        with pytest.raises(type(exc)):
+            _differs(tree, expected, plans)
+    else:
+        assert _differs(tree, expected, plans) is original
+
+
+def test_unknown_mapping_proxy_is_never_planned_or_read_speculatively() -> None:
+    from collections.abc import Mapping
+    from types import MappingProxyType
+
+    reads: list[str] = []
+
+    class Custom(Mapping):
+        def __getitem__(self, key: Any) -> Any:
+            return 1
+
+        def __iter__(self):
+            return iter(("a",))
+
+        def __len__(self) -> int:
+            return 1
+
+        def items(self):
+            reads.append("items")
+            return [("a", 1)]
+
+    foreign = MappingProxyType(Custom())
+    expected = _signer()(foreign)
+    assert reads == ["items"]
+    reads.clear()
+    assert tangent._build_authority_plan(foreign, 0) is None
+    assert reads == []  # planning did not read the foreign mapping either
+    assert _differs(foreign, expected, {}) is False
+    assert reads == ["items"]  # exactly the one original read
+
+
+def test_proxy_over_dict_is_trusted_only_by_identity() -> None:
+    from types import MappingProxyType
+
+    backing = {"a": 1}
+    proxy = MappingProxyType(backing)
+    expected, plans = _planned(proxy)
+    assert _differs(proxy, expected, plans) is False
+    backing["a"] = 2  # live mutation behind the identical proxy
+    assert _differs(proxy, expected, plans) is True
+    backing["a"] = 1
+    assert _differs(proxy, expected, plans) is False
+    clone = MappingProxyType({"a": 1})
+    assert tangent._plan_matches(clone, plans[id(expected)][1]) is False
+    assert _differs(clone, expected, plans) is False  # decided by the signer
+
+
+def test_default_plans_are_frozen_and_prove_every_real_binding_unchanged() -> None:
+    import sys
+    from types import MappingProxyType
+
+    assert type(tangent._DEFAULT_AUTHORITY_PLANS) is MappingProxyType
+    assert tangent._DEFAULT_AUTHORITY_PLANS
+    checked = 0
+    for profile in tangent._QUALIFIED_PROFILES.values():
+        namespace = vars(sys.modules[profile["module_name"]])
+        for name, (expected_type, expected) in profile[
+            "module_data_authority"
+        ].items():
+            value = namespace[name]
+            assert type(value) is expected_type
+            assert tangent._authority_signature_differs(
+                value, expected, _signer()
+            ) is False
+            checked += 1
+    assert checked
+
+
+def test_mapping_key_with_switched_class_is_not_proven_by_identity() -> None:
+    from types import ModuleType
+
+    class Switched(ModuleType):
+        pass
+
+    key = ModuleType("planned_key")
+    tree = {key: 1}
+    expected, plans = _planned(tree)
+    plan = plans[id(expected)][1]
+    assert tangent._plan_matches(tree, plan) is True
+
+    key.__class__ = Switched  # same key identity, different exact type
+    try:
+        assert tangent._plan_matches(tree, plan) is False
+    finally:
+        key.__class__ = ModuleType
+    assert tangent._plan_matches(tree, plan) is True
+
+
+def test_replaced_referent_provider_is_never_executed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gc
+    from types import MappingProxyType
+
+    calls: list[Any] = []
+    monkeypatch.setattr(gc, "get_referents", lambda *args: calls.append(args) or [])
+    assert tangent._capture_plan_referent_provider() is None
+    assert calls == []
+
+    monkeypatch.undo()
+    assert tangent._capture_plan_referent_provider() is gc.get_referents
+
+    monkeypatch.setattr(tangent, "_PLAN_REFERENTS", None)
+    assert tangent._build_authority_plan(MappingProxyType({"a": 1}), 0) is None
+    assert tangent._build_authority_plan({"a": 1}, 0) is not None
+
+
+def test_missing_referent_provider_disables_proxy_plans_without_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gc
+
+    monkeypatch.delattr(gc, "get_referents")
+    assert tangent._capture_plan_referent_provider() is None
+
+
+def test_lifecycle_call_observes_a_changed_planned_nested_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The S3 state manifest is shared by the Q4 lifecycle guard. Both
+    # mapping proxies keep their identity through this in-place edit.
+    import gc
+    from anyfesolver import e4_pl_s3_state as state
+
+    profile = tangent._QUALIFIED_PROFILES[tangent.QUALIFIED_Q4_FORMULATION_ID]
+    dependency = next(
+        dep for dep in profile["dependency_module_authority"]
+        if dep["module"] is state
+    )
+    _, expected = dependency["data_bindings"]["STATE_FIELD_MANIFEST"]
+    assert tangent._DEFAULT_AUTHORITY_PLANS[id(expected)][0] is expected
+    manifest = state.STATE_FIELD_MANIFEST
+    row = manifest["committed_total_u"]
+    (data,) = gc.get_referents(row)
+    assert type(data) is dict
+    model = _model(_q4(1))
+    check = tangent.require_exact_qualified_component_lifecycle_api
+    check(model, context="before manifest change")
+    with monkeypatch.context() as patch:
+        patch.setitem(data, "role", "changed")
+        assert state.STATE_FIELD_MANIFEST is manifest
+        assert manifest["committed_total_u"] is row
+        with pytest.raises(ElementCapabilityError) as caught:
+            check(model, context="changed manifest")
+        assert "DEPENDENCY_AUTHORITY_MISMATCH" in str(caught.value)
+        assert "e4_pl_s3_state.STATE_FIELD_MANIFEST" in str(caught.value)
+    check(model, context="restored manifest")
