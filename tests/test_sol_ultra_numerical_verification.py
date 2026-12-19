@@ -329,3 +329,78 @@ def test_metric_shape_change_and_missing_metric_fail_closed(harness) -> None:
     assert report["cases"]["fixture"]["metrics"]["value"]["reason"] == (
         "missing_candidate_metric"
     )
+
+
+def _max_alpha(states) -> float:
+    values = [
+        float(np.max(np.asarray(state["alpha"], dtype=float)))
+        for state in states.values()
+        if isinstance(state, dict) and "alpha" in state
+    ]
+    return max(values, default=0.0)
+
+
+def test_hill48_fixture_uses_explicit_legacy_route_and_yields(harness) -> None:
+    from anyfesolver import nonlinear_static
+    from anyfesolver.elements import create_element
+
+    model = harness._orthotropic_hill_shell_model()
+    element = model.mesh.elements[1]
+    legacy = create_element(
+        "shell", 1, [1, 2, 3, 4], "lamina", thickness=0.02, formulation="legacy"
+    )
+    assert type(element) is type(legacy)
+
+    nonlinear_static._ensure_nonlinear_acceleration()
+    displacement = np.zeros(model.mesh.dof_manager.total_dofs, dtype=float)
+    for node in model.mesh.nodes.values():
+        displacement[node.dofs[0]] = 0.004 * float(node.x)
+    _, tangent, states = nonlinear_static._assemble_nonlinear_system(
+        model, displacement, {}, 5, tangent=True
+    )
+    assert tangent is not None
+    assert _max_alpha(states) > 0.0
+
+
+def test_generalized_shell_fixture_has_explicit_plus_z_reference_normal(
+    harness,
+) -> None:
+    from anyfesolver.matrix_assembly import (
+        assemble_mass_matrix,
+        assemble_stiffness_matrix,
+    )
+
+    model, element = harness._generalized_shell_model()
+    assert element.shell_section is not None
+    np.testing.assert_array_equal(element.reference_normal, [0.0, 0.0, 1.0])
+    stiffness, _ = assemble_stiffness_matrix(model)
+    mass, _ = assemble_mass_matrix(model)
+    assert np.all(np.isfinite(stiffness.toarray()))
+    assert np.all(np.isfinite(mass.toarray()))
+    assert stiffness.nnz > 0 and mass.nnz > 0
+
+
+def test_benchmark_hill48_and_generalized_builders_pass_with_route_label(monkeypatch) -> None:
+    from anyfesolver.nonlinear_performance_bootstrap import (
+        install_nonlinear_performance_optimizations,
+    )
+
+    assert install_nonlinear_performance_optimizations()
+    script = ROOT / "scripts" / "benchmark_sol_ultra_performance.py"
+    spec = importlib.util.spec_from_file_location(
+        "anyfesolver_sol_ultra_benchmark_fixture_builders", script
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+
+    hill = module._hill48_shell_case()
+    assert hill["status"] == "completed"
+    assert hill["results"]["yielded"] is True
+    assert hill["results"]["maximum_alpha_active"] > 0.0
+    assert hill["results"]["shell_formulation_route"] == "legacy"
+
+    generalized = module._generalized_shell_case()
+    assert generalized["status"] == "completed"
+    assert generalized["results"]["nonzero_B_coupling"] is True

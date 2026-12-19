@@ -97,6 +97,13 @@ def _build_model(kind: str, nx: int, ny: int) -> FEModel:
                     material_direction=np.array([1.0, 0.25, 0.08]),
                     material_angle_deg=float((row + 2 * column) % 4) * 15.0,
                     shell_section=section,
+                    # Generalized sections require an explicit physical +Z
+                    # reference normal on the qualified Q4.
+                    reference_normal=(
+                        np.array([0.0, 0.0, 1.0])
+                        if section is not None
+                        else None
+                    ),
                 ),
             )
             element_id += 1

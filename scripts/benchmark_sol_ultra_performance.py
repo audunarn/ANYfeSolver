@@ -572,10 +572,20 @@ def _orthotropic_elastic_shell_case() -> Dict[str, Any]:
 
 def _hill48_shell_case() -> Dict[str, Any]:
     start = time.perf_counter()
-    model = generate_simple_panel_mesh(1.5, 1.0, 0.01, 4, 3)
+    thickness = 0.01
+    model = generate_simple_panel_mesh(1.5, 1.0, thickness, 4, 3)
     model.register_material(_orthotropic_material(plastic=True))
-    for index, element in enumerate(model.mesh.elements.values()):
-        element.material_angle_deg = (0.0, 30.0, 45.0, 90.0)[index % 4]
+    # Qualified Q4 refuses Hill-48 plasticity. Select the documented legacy
+    # route explicitly, retaining the generated mesh and its node order.
+    for index, (element_id, element) in enumerate(tuple(model.mesh.elements.items())):
+        model.add_element(
+            element_id,
+            create_element(
+                "shell", element_id, list(element.node_ids), element.material_name,
+                thickness=thickness, formulation="legacy",
+                material_angle_deg=(0.0, 30.0, 45.0, 90.0)[index % 4],
+            ),
+        )
     model.bump_revision("material")
     displacement = np.zeros(model.mesh.dof_manager.total_dofs, dtype=float)
     for node in model.mesh.nodes.values():
@@ -607,10 +617,12 @@ def _hill48_shell_case() -> Dict[str, Any]:
     alpha_reference = maximum_alpha(states_reference)
     alpha_active = maximum_alpha(states_active)
     alpha_error = abs(alpha_active - alpha_reference)
+    yielded = alpha_reference > 0.0 and alpha_active > 0.0
     passed = (
         force_error <= 1.0e-11
         and tangent_error <= 1.0e-10
         and alpha_error <= 1.0e-12
+        and yielded
     )
     return {
         "status": "completed" if passed else "failed",
@@ -620,6 +632,8 @@ def _hill48_shell_case() -> Dict[str, Any]:
             "nonlinear_local_response_seconds": active_seconds,
         },
         "results": {
+            "shell_formulation_route": "legacy",
+            "yielded": bool(yielded),
             "relative_force_error": force_error,
             "relative_tangent_error": tangent_error,
             "maximum_alpha_reference": alpha_reference,
@@ -662,6 +676,9 @@ def _generalized_shell_case() -> Dict[str, Any]:
     model = generate_simple_panel_mesh(2.0, 1.0, 0.02, 6, 3)
     section = _generalized_shell_section()
     for element in model.mesh.elements.values():
+        # The fixture lies on the physical +Z plate surface. A nonzero B
+        # block requires its director independently of connectivity winding.
+        element.reference_normal = (0.0, 0.0, 1.0)
         element.shell_section = section
     model.bump_revision("material")
     displacement = np.random.default_rng(818).normal(
@@ -952,7 +969,7 @@ CASE_SPECS: tuple[CaseSpec, ...] = (
     ),
     CaseSpec(
         "hill48_plastic_s4_plate",
-        "Hill-48 plastic S4 plate",
+        "Hill-48 plastic S4 plate (explicit legacy formulation)",
         "Yielded orthotropic shell response compared with the retained scalar oracle.",
         ("nonlinear", "shell", "plasticity", "hill48"),
         _hill48_shell_case,

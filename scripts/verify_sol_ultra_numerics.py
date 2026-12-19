@@ -884,6 +884,9 @@ def _orthotropic_hill_shell_model() -> Any:
             [1, 2, 3, 4],
             "lamina",
             thickness=0.02,
+            # Hill48 plasticity: the only supported four-node route is the
+            # explicit public legacy selector (no qualified Q4 plastic route).
+            formulation="legacy",
             material_direction=(1.0, 0.0, 1.0),
             material_angle_deg=30.0,
         ),
@@ -999,6 +1002,7 @@ def _case_hill48_shell_path() -> dict[str, Any]:
     return {
         "metrics": metrics,
         "observations": {
+            "shell_formulation_route": "legacy",
             "topology": _topology(model),
             "unavailable_diagnostics": unavailable_diagnostics,
             "campaign_diagnostics": _campaign_diagnostics(
@@ -1052,6 +1056,8 @@ def _generalized_shell_model() -> tuple[Any, Any]:
         thickness=0.02,
         shell_section=section,
         material_angle_deg=30.0,
+        # Qualified Q4 requires an explicit physical +Z reference normal.
+        reference_normal=np.array([0.0, 0.0, 1.0]),
     )
     model.add_element(1, element)
     return model, element
