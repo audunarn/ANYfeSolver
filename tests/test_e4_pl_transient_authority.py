@@ -155,6 +155,143 @@ def _install_premechanics_tripwires(
     return reached
 
 
+class _BeamScanReached(Exception):
+    pass
+
+
+def _beam_scan_model(count: int = 3, keys=None):
+    from types import SimpleNamespace
+
+    from anyfesolver.elements import BeamElement
+
+    ids = list(keys) if keys is not None else list(range(1, count + 1))
+    elements = {
+        key: BeamElement(i, [1, 2], "steel") for i, key in enumerate(ids, start=1)
+    }
+    return SimpleNamespace(mesh=SimpleNamespace(elements=elements))
+
+
+def _run_beam_scan(model, monkeypatch, *, fallback: bool):
+    if fallback:
+        monkeypatch.setattr(
+            dynamics, "_stock_beam_formulation_absence_proof", lambda: None
+        )
+
+    def guard(*_args, **_kwargs):
+        raise _BeamScanReached
+
+    try:
+        return dynamics._require_qualified_reference_transient_authority(
+            model, _prestress_guard=guard
+        )
+    except _BeamScanReached:
+        return "qualified"
+
+
+@pytest.mark.parametrize("fallback", (False, True))
+def test_stock_beam_scan_is_inactive_and_matches_fallback(
+    monkeypatch: pytest.MonkeyPatch, fallback: bool
+) -> None:
+    from anyfesolver.elements import BeamElement
+
+    assert dynamics._stock_beam_formulation_absence_proof() is not None
+    assert BeamElement.__mro__[1].__name__ == "Element"
+    result = _run_beam_scan(_beam_scan_model(), monkeypatch, fallback=fallback)
+    assert result["active"] is False
+    assert result["qualified_element_ids"] == []
+
+
+@pytest.mark.parametrize("fallback", (False, True))
+@pytest.mark.parametrize("target", ("BeamElement", "Element", "subclass"))
+def test_contaminated_beam_class_formulation_id_is_detected(
+    monkeypatch: pytest.MonkeyPatch, fallback: bool, target: str
+) -> None:
+    from anyfesolver.elements import BeamElement, Element
+
+    value = dynamics._QUALIFIED_Q4_FORMULATION_ID
+    model = _beam_scan_model()
+    if target == "subclass":
+
+        class SubBeam(BeamElement):
+            formulation_id = value
+
+        model.mesh.elements[2] = SubBeam(9, [1, 2], "steel")
+    else:
+        owner = {"BeamElement": BeamElement, "Element": Element}[target]
+        monkeypatch.setattr(owner, "formulation_id", value, raising=False)
+    assert _run_beam_scan(model, monkeypatch, fallback=fallback) == "qualified"
+
+
+@pytest.mark.parametrize("fallback", (False, True))
+def test_beam_class_descriptor_and_non_string_ids_match_fallback(
+    monkeypatch: pytest.MonkeyPatch, fallback: bool
+) -> None:
+    from anyfesolver.elements import BeamElement
+
+    calls: list[object] = []
+
+    class Spoof:
+        def __get__(self, instance, owner):
+            calls.append(owner)
+            return dynamics._QUALIFIED_Q4_FORMULATION_ID
+
+    monkeypatch.setattr(BeamElement, "formulation_id", Spoof(), raising=False)
+    result = _run_beam_scan(_beam_scan_model(), monkeypatch, fallback=fallback)
+    assert result["active"] is False
+    assert calls == []
+
+
+@pytest.mark.parametrize("fallback", (False, True))
+def test_class_mutation_during_key_conversion_is_observed(
+    monkeypatch: pytest.MonkeyPatch, fallback: bool
+) -> None:
+    from anyfesolver.elements import BeamElement
+
+    class MutatingKey(int):
+        def __int__(self) -> int:
+            monkeypatch.setattr(
+                BeamElement,
+                "formulation_id",
+                dynamics._QUALIFIED_Q4_FORMULATION_ID,
+                raising=False,
+            )
+            return int.__index__(self)
+
+    model = _beam_scan_model(keys=[MutatingKey(1), 2, 3])
+    assert _run_beam_scan(model, monkeypatch, fallback=fallback) == "qualified"
+
+
+def test_replaced_beam_discovery_is_observed(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = _beam_scan_model()
+    seen = []
+
+    def identify(element):
+        seen.append(element)
+        return dynamics._QUALIFIED_S3_FORMULATION_ID
+
+    monkeypatch.setattr(dynamics, "_static_formulation_id", identify)
+    assert _run_beam_scan(model, monkeypatch, fallback=False) == "qualified"
+    assert seen == list(model.mesh.elements.values())
+
+
+def test_beam_scan_has_no_stale_cache_between_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from anyfesolver.elements import BeamElement
+
+    model = _beam_scan_model()
+    assert _run_beam_scan(model, monkeypatch, fallback=False)["active"] is False
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            BeamElement,
+            "formulation_id",
+            dynamics._QUALIFIED_Q4_FORMULATION_ID,
+            raising=False,
+        )
+        assert _run_beam_scan(model, monkeypatch, fallback=False) == "qualified"
+    assert _run_beam_scan(model, monkeypatch, fallback=False)["active"] is False
+
+
 @pytest.mark.parametrize("disposition", ("foreign", "closed"))
 def test_transient_rejects_foreign_or_closed_session_before_mechanics(
     monkeypatch: pytest.MonkeyPatch,
