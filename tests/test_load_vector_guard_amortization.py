@@ -390,6 +390,61 @@ def test_instance_method_shadow_refuses_owned_span(member: str) -> None:
     assert boundary._exact_load_case_instance_namespace(case) is None
 
 
+def _run_owned(model: FEModel, case: LoadCase) -> Any:
+    return boundary._run_foreign_code_free_load_vector(
+        case, model.mesh, model.mesh.dof_manager, model.get_material, None, None,
+        stage_guard=lambda *, stage: None,
+    )
+
+
+def test_untouched_pressure_helpers_are_admitted() -> None:
+    model, ids = _model()
+    assert boundary._pressure_helpers_are_untouched()
+    assert _run_owned(model, _cases(ids)[1]) is not None
+
+
+@pytest.mark.parametrize("attack", ["rebind", "delete", "code", "defaults", "np-cross", "captured-cross", "constant"])
+def test_replaced_pressure_helper_refuses_owned_span_before_it_runs(
+    attack: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model, ids = _model()
+    case = _cases(ids)[1]
+    calls: list[int] = []
+    original = boundary._cross3
+    saved_code = original.__code__
+    saved_defaults = original.__defaults__
+
+    def hostile(a: Any, b: Any) -> Any:
+        calls.append(1)
+        return np.zeros(3)
+
+    def code_only(a: Any, b: Any) -> Any:
+        return np.zeros(3)
+
+    try:
+        if attack == "rebind":
+            monkeypatch.setattr(boundary, "_cross3", hostile)
+        elif attack == "delete":
+            monkeypatch.delattr(boundary, "_cross3")
+        elif attack == "code":
+            original.__code__ = code_only.__code__
+        elif attack == "defaults":
+            original.__defaults__ = (1,)
+        elif attack == "np-cross":
+            monkeypatch.setattr(np, "cross", hostile)
+        elif attack == "captured-cross":
+            monkeypatch.setattr(boundary, "_NP_CROSS", hostile)
+        else:
+            monkeypatch.setattr(boundary, "_CROSS_LOW", 1.0e-50)
+        assert not boundary._pressure_helpers_are_untouched()
+        assert boundary._exact_load_case_instance_namespace(case) is None
+        assert _run_owned(model, case) is None
+        assert calls == []
+    finally:
+        original.__code__ = saved_code
+        original.__defaults__ = saved_defaults
+
+
 @pytest.mark.parametrize("source", ["nodal_loads", "element_loads", "displacements"])
 def test_object_arrays_refuse_owned_span_without_conversion(source: str) -> None:
     model, ids = _model()

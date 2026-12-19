@@ -5,6 +5,8 @@ copied verbatim; the refactored kernel must give the same bytes on every case, a
 ledger's view (``report_skips``) must name every component the native loop leaves out.
 """
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -145,6 +147,171 @@ def test_report_skips_names_every_component_the_native_loop_leaves_out():
     kept = [item for item in items if item[1] is not None]
     assert kept == list(case._load_contributions(model.mesh, None, lambda eid: 1.0))
     assert all(value is None for _record, dof, value in items if dof is None)
+
+
+def _outcome(function, *args):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            result = function(*args)
+        except Exception as exc:  # compare the original error type and message
+            value = type(exc), str(exc)
+        else:
+            array = np.asarray(result)
+            value = type(result), array.dtype, array.shape, array.tobytes()
+    return value, [(w.category, str(w.message)) for w in caught]
+
+
+class _Vec(np.ndarray):
+    pass
+
+
+def test_cross3_matches_np_cross_bitwise_including_adverse_inputs():
+    from anyfesolver import boundary as boundary_module
+
+    rng = np.random.default_rng(2612)
+    pairs = [(rng.standard_normal(3) * 10.0 ** rng.integers(-9, 10),
+              rng.standard_normal(3) * 10.0 ** rng.integers(-9, 10)) for _ in range(400)]
+    pairs += [
+        (np.zeros(3), np.array([1.0, 2.0, 3.0])),
+        (np.array([-0.0, 0.0, -0.0]), np.array([1.0, -0.0, 3.0])),
+        (np.array([1.0, 2.0, 3.0]), np.array([2.0, 4.0, 6.0])),
+        (np.array([np.nan, 1.0, 2.0]), np.array([1.0, 2.0, 3.0])),
+        (np.array([np.inf, 1.0, 2.0]), np.array([1.0, 0.0, 3.0])),
+        (np.array([1e200, 1.0, 1.0]), np.array([1e200, 1e200, 1.0])),
+        (np.array([1e-200, 1.0, 1.0]), np.array([1e-200, 1e-200, 1.0])),
+        (np.array([1e-310, 1.0, 0.0]), np.array([1e-10, 1e-10, 1.0])),
+        (np.array([1e100, 1e-100, 1.0]), np.array([-1e100, 1e100, -1e-100])),
+        (np.array([1, 2, 3]), np.array([4, 5, 6])),
+        (np.array([1, 2, 3], dtype=np.float32), np.array([4, 5, 6], dtype=np.float32)),
+        (np.array([1.0, 2.0, 3.0]), np.array([4, 5, 6])),
+        (np.array([1.0, 2.0, 3.0]).view(_Vec), np.array([4.0, 5.0, 6.0])),
+        (np.array([1.0, 2.0, 3.0], dtype=">f8"), np.array([4.0, 5.0, 6.0])),
+        ([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]),
+        (np.array([1.0, 2.0]), np.array([4.0, 5.0])),
+        (np.ones((3, 1)), np.ones((3, 1))),
+        (np.arange(6.0).reshape(2, 3), np.ones(3)),
+        (np.array([1.0, 2.0, 3.0]), np.array([4.0, 5.0, 6.0, 7.0])),
+    ]
+    for errstate in ({"all": "ignore"}, {"all": "raise"}, {"all": "warn"}):
+        with np.errstate(**errstate):
+            for a, b in pairs:
+                expected = _outcome(np.cross, a, b)
+                actual = _outcome(boundary_module._cross3, a, b)
+                assert actual == expected, (errstate, a, b)
+
+
+def test_cross3_honours_a_replaced_np_cross(monkeypatch):
+    from anyfesolver import boundary as boundary_module
+
+    calls = []
+
+    def replaced(a, b):
+        calls.append((a, b))
+        return np.array([7.0, 8.0, 9.0])
+
+    monkeypatch.setattr(np, "cross", replaced)
+    out = boundary_module._cross3(np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0]))
+    assert len(calls) == 1 and out.tolist() == [7.0, 8.0, 9.0]
+
+
+def _warp_and_rotate(model, angle):
+    rotation = np.array([[np.cos(angle), -np.sin(angle), 0.0],
+                         [np.sin(angle), np.cos(angle), 0.0],
+                         [0.0, 0.0, 1.0]])
+    tilt = np.array([[1.0, 0.0, 0.0],
+                     [0.0, np.cos(0.4), -np.sin(0.4)],
+                     [0.0, np.sin(0.4), np.cos(0.4)]])
+    for node in model.mesh.nodes.values():
+        x = np.array([node.x, node.y, node.z]) + np.array([0.0, 0.0, 0.003 * node.x * node.y])
+        node.x, node.y, node.z = (tilt @ rotation @ x).tolist()
+
+
+@pytest.mark.parametrize("triangles", [False, True], ids=["q4", "s3"])
+@pytest.mark.parametrize("warp", [False, True], ids=["flat", "rotated_warped"])
+def test_pressure_kernel_matches_the_np_cross_kernel_bitwise(monkeypatch, triangles, warp):
+    from anyfesolver import boundary as boundary_module
+
+    model = _plate(triangles=triangles)
+    if warp:
+        _warp_and_rotate(model, 0.7)
+    mesh = model.mesh
+    case = LoadCase("pressure-diff")
+    rng = np.random.default_rng(5)
+    original_cross3 = boundary_module._cross3
+    cross3_calls = []
+
+    def counting_cross3(a, b):
+        cross3_calls.append(1)
+        return original_cross3(a, b)
+
+    def observe(element, pressure, coords):
+        """Exact outcome (value bytes, or refusal type and message) and warnings."""
+        with np.errstate(all="ignore"), warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                out = ("value", case._consistent_pressure_load(element, mesh, pressure, coords).tobytes())
+            except Exception as exc:  # noqa: BLE001 - refusal identity is the observable
+                out = ("refused", type(exc), str(exc))
+        return out, [(w.category, str(w.message)) for w in caught]
+
+    valid = 0
+    for pressure in (2.5e4, -2.5e4, 0.0, 1.0e-3, 3.0e7):
+        for eid in sorted(mesh.elements):
+            element = mesh.get_element(eid)
+            current = np.asarray(element.get_node_coordinates(mesh), dtype=float)
+            current = current + 1e-3 * rng.standard_normal(current.shape)
+            for coords in (None, current, current * 1.0e-90, current * 1.0e90):
+                with monkeypatch.context() as patch:
+                    patch.setattr(boundary_module, "_cross3", counting_cross3)
+                    actual = observe(element, pressure, coords)
+                with monkeypatch.context() as patch:
+                    patch.setattr(boundary_module, "_cross3", np.cross)
+                    expected = observe(element, pressure, coords)
+                assert actual == expected
+                valid += actual[0][0] == "value"
+    # A pass must not be vacuous: some call produced a value, and the generic
+    # Q4 route really went through the optimised helper.  The S3 V2D elements
+    # use their native pressure kernels and never reach it.
+    assert valid > 0 or (triangles and warp)
+    assert bool(cross3_calls) is (not triangles)
+
+
+def test_pressure_kernel_flat_s3_native_route_yields_values_with_no_cross3():
+    model = _plate(triangles=True)
+    mesh = model.mesh
+    case = LoadCase("pressure-s3")
+    element = mesh.get_element(sorted(mesh.elements)[0])
+    first = case._consistent_pressure_load(element, mesh, 2.5e4, None)
+    second = case._consistent_pressure_load(element, mesh, 2.5e4, None)
+    assert first.tobytes() == second.tobytes() and np.any(first)
+
+
+def test_pressure_kernel_floating_error_route_is_unchanged(monkeypatch):
+    from anyfesolver import boundary as boundary_module
+
+    model = _plate()
+    mesh = model.mesh
+    case = LoadCase("pressure-err")
+    element = mesh.get_element(sorted(mesh.elements)[0])
+    huge = np.asarray(element.get_node_coordinates(mesh), dtype=float) * 1.0e200
+    tiny = np.asarray(element.get_node_coordinates(mesh), dtype=float) * 1.0e-200
+    for coords in (huge, tiny):
+        for mode in ("raise", "warn", "ignore"):
+            def run():
+                with np.errstate(all=mode), warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    try:
+                        out = case._consistent_pressure_load(element, mesh, 1.0e3, coords).tobytes()
+                    except FloatingPointError as exc:
+                        out = str(exc)
+                return out, [str(w.message) for w in caught]
+
+            actual = run()
+            with monkeypatch.context() as patch:
+                patch.setattr(boundary_module, "_cross3", np.cross)
+                expected = run()
+            assert actual == expected
 
 
 def test_native_path_never_reports_skips():
