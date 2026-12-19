@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
+import struct
+from types import FunctionType, SimpleNamespace
 from typing import Any, Callable
 
+import numpy as np
 import pytest
 
 import anyfesolver.current_state_tangent as tangent
@@ -189,6 +191,165 @@ def test_prepared_class_names_preserve_standalone_class_mutation_predicate(
     assert prepared == standalone
     assert standalone is not None
     assert "CRITICAL_API_MISMATCH=compute_mass_matrix" in standalone
+
+
+# --- authority plans for descriptor, float and exact-ndarray leaves ---------
+
+class _ArraySubclass(np.ndarray):
+    pass
+
+
+class _FailingArray(np.ndarray):
+    def tobytes(self, *args: Any, **kwargs: Any) -> bytes:
+        raise RuntimeError("callback ran")
+
+    @property
+    def dtype(self) -> Any:  # pragma: no cover - must never be read
+        raise RuntimeError("callback ran")
+
+
+_DESCRIPTORS = {
+    "method": dict.get,
+    "wrapper": object.__init__,
+    "member": FunctionType.__dict__["__globals__"],
+    "getset": FunctionType.__dict__["__code__"],
+    "classmethod": dict.__dict__["fromkeys"],
+}
+
+
+def _leaf_data() -> dict[str, Any]:
+    return {
+        **_DESCRIPTORS,
+        "zero": 0.0,
+        "ratio": 1.5,
+        "array": np.arange(6.0).reshape(2, 3),
+    }
+
+
+def _leaf_plan(data: dict[str, Any]):
+    plan = tangent._build_authority_plan(data, 0)
+    assert plan is not None
+    return plan, tangent._DEFAULT_AUTHORITY_SIGNER(data)
+
+
+def _assert_refused(candidate: Any, plan: Any, expected: Any) -> None:
+    assert tangent._plan_matches(candidate, plan) is False
+    assert tangent._DEFAULT_AUTHORITY_SIGNER(candidate) != expected
+
+
+def test_descriptor_float_and_array_leaves_are_planned_and_match_signer() -> None:
+    assert [type(value).__name__ for value in _DESCRIPTORS.values()] == [
+        "method_descriptor",
+        "wrapper_descriptor",
+        "member_descriptor",
+        "getset_descriptor",
+        "classmethod_descriptor",
+    ]
+    data = _leaf_data()
+    plan, expected = _leaf_plan(data)
+    assert tangent._plan_matches(data, plan) is True
+    assert tangent._DEFAULT_AUTHORITY_SIGNER(data) == expected
+    # An equal array with different identity is proven by content, not trusted
+    # by identity; equal-but-distinct floats are left to the original signer.
+    copied = dict(data, array=data["array"].copy())
+    assert tangent._plan_matches(copied, plan) is True
+    assert tangent._DEFAULT_AUTHORITY_SIGNER(copied) == expected
+    other = dict(data, ratio=float("1.5"))
+    assert tangent._plan_matches(other, plan) is False
+    assert tangent._DEFAULT_AUTHORITY_SIGNER(other) == expected
+
+
+@pytest.mark.parametrize("name", sorted(_DESCRIPTORS))
+def test_swapped_descriptor_is_refused(name: str) -> None:
+    data = _leaf_data()
+    plan, expected = _leaf_plan(data)
+    replacement = {
+        "method": list.append,
+        "wrapper": object.__repr__,
+        "member": FunctionType.__dict__["__closure__"],
+        "getset": FunctionType.__dict__["__defaults__"],
+        "classmethod": dict.__dict__["__class_getitem__"],
+    }[name]
+    candidate = dict(data, **{name: replacement})
+    _assert_refused(candidate, plan, expected)
+    _assert_refused(dict(data, **{name: object()}), plan, expected)
+
+
+def test_float_sign_and_nan_payload_are_refused() -> None:
+    data = _leaf_data()
+    plan, expected = _leaf_plan(data)
+    _assert_refused(dict(data, zero=-0.0), plan, expected)
+    _assert_refused(dict(data, ratio=float(np.nextafter(1.5, 2.0))), plan, expected)
+    quiet_nan = struct.unpack("=d", bytes.fromhex("010000000000f87f"))[0]
+    other_nan = struct.unpack("=d", bytes.fromhex("020000000000f87f"))[0]
+    nan_data = dict(data, ratio=quiet_nan)
+    nan_plan, nan_expected = _leaf_plan(nan_data)
+    assert tangent._plan_matches(nan_data, nan_plan) is True
+    _assert_refused(dict(nan_data, ratio=other_nan), nan_plan, nan_expected)
+    _assert_refused(dict(nan_data, ratio=np.float64(quiet_nan)), nan_plan, nan_expected)
+
+
+_ARRAY_CHANGES = {
+    "dtype": lambda a: a.view(np.int64),
+    "shape": lambda a: a.reshape(3, 2),
+    "strides": lambda a: np.asfortranarray(a),
+    "value": lambda a: np.where(a == 3.0, 99.0, a),
+    "negative-zero": lambda a: np.where(a == 0.0, -0.0, a),
+    "subclass": lambda a: a.view(_ArraySubclass),
+    "scalar-type": lambda a: np.float64(1.0),
+}
+
+
+@pytest.mark.parametrize("change", sorted(_ARRAY_CHANGES))
+def test_array_replacement_is_refused_on_every_signed_field(change: str) -> None:
+    data = _leaf_data()
+    plan, expected = _leaf_plan(data)
+    candidate = dict(data, array=_ARRAY_CHANGES[change](data["array"]))
+    _assert_refused(candidate, plan, expected)
+
+
+def test_array_mutation_in_place_is_never_trusted_stale() -> None:
+    data = _leaf_data()
+    plan, expected = _leaf_plan(data)
+    array = data["array"]
+    array[1, 2] = -5.0
+    _assert_refused(data, plan, expected)
+    array[1, 2] = 5.0
+    assert tangent._plan_matches(data, plan) is True
+    array.flags.writeable = False
+    _assert_refused(data, plan, expected)
+    array.flags.writeable = True
+    base = np.arange(6.0)
+    data["array"] = base.reshape(2, 3)
+    assert tangent._plan_matches(data, plan) is True
+    base[0] = 7.0  # a write through the base is seen by the live read
+    _assert_refused(data, plan, expected)
+
+
+def test_array_subclass_overrides_are_never_called_by_plan() -> None:
+    data = _leaf_data()
+    plan, expected = _leaf_plan(data)
+    candidate = dict(data, array=data["array"].view(_FailingArray))
+    assert tangent._plan_matches(candidate, plan) is False
+    assert tangent._DEFAULT_AUTHORITY_SIGNER(candidate) != expected
+
+
+@pytest.mark.parametrize(
+    "leaf",
+    (
+        np.float64(1.0),
+        1.0 + 2.0j,
+        {1.0},
+        object(),
+        [1.0].__len__,
+        np.zeros(1).view(_ArraySubclass),
+        np.int64(3),
+        type("FloatChild", (float,), {})(1.0),
+    ),
+    ids=lambda leaf: type(leaf).__name__,
+)
+def test_other_leaf_types_remain_unplanned(leaf: Any) -> None:
+    assert tangent._build_authority_plan({"leaf": leaf}, 0) is None
 
 
 def test_guard_rechecks_class_authority_between_calls(
@@ -890,14 +1051,165 @@ def test_unknown_leaves_and_containers_are_never_planned() -> None:
     for value in (
         {Hostile(): 1},
         {"s": {1, 2}},
-        {"f": 0.5},
-        {"a": np.arange(3.0)},
         {"n": np.float64(1.0)},
         [Hostile()],
     ):
         _HOSTILE_EVENTS.clear()
         assert tangent._build_authority_plan(value, 0) is None
         assert "eq" not in _HOSTILE_EVENTS
+
+
+def test_floats_and_exact_arrays_are_planned_with_a_live_proof() -> None:
+    import numpy as np
+
+    # Equivalent-or-stronger than the signer: a float is proven only as the
+    # very same object, an exact ndarray only by re-reading every signed field.
+    for value in ({"f": 0.5}, {"a": np.arange(3.0)}):
+        expected = _signer()(value)
+        plan = tangent._build_authority_plan(value, 0)
+        assert plan is not None
+        plans = {id(expected): (expected, plan)}
+        assert tangent._plan_matches(value, plan) is True
+        assert _differs(value, expected, plans) is False
+
+    floats = {"f": 0.5}
+    expected, plans = _planned(floats)
+    floats["f"] = 0.5 + 0.0  # an equal but not identical object never proves
+    assert _differs(floats, expected, plans) is (_signer()(floats) != expected)
+    floats["f"] = 0.25
+    assert _differs(floats, expected, plans) is True
+
+    arrays = {"a": np.arange(3.0)}
+    expected, plans = _planned(arrays)
+    arrays["a"][1] = 7.0
+    assert tangent._plan_matches(arrays, plans[id(expected)][1]) is False
+    assert _differs(arrays, expected, plans) is True
+    arrays["a"] = np.arange(3.0).astype(np.float32)
+    assert _differs(arrays, expected, plans) is True
+
+
+def test_no_numpy_provider_runs_when_its_dependencies_changed(monkeypatch) -> None:
+    import numpy as np
+
+    value = {"f": 0.5, "a": np.arange(3.0)}
+    expected, plans = _planned(value)
+    calls: list[str] = []
+    original = np.asarray
+
+    def hostile_asarray(*args: Any, **kwargs: Any) -> Any:
+        calls.append("asarray")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(np, "asarray", hostile_asarray)
+    # Only the original signer (one call) runs; the fast path and the
+    # import-time plan builder run no replaced provider.
+    plans_before = tangent._build_default_authority_plans()
+    assert calls == []
+    assert plans_before == {}
+    assert tangent._plan_numpy_is_original() is False
+    # The fast path is bypassed: exactly the original signer decides.
+    calls.clear()
+    assert _differs(value, expected, plans) is False
+    assert calls != []
+
+
+def test_switched_numpy_module_class_defers_to_the_original_signer() -> None:
+    from types import ModuleType
+
+    sign = tangent._DEFAULT_AUTHORITY_SIGNER
+    value = {"a": np.array([5.0])}
+    plan = tangent._build_authority_plan(value, 0)
+    assert plan is not None
+    expected = sign(value)
+    plans = {id(expected): (expected, plan)}
+    stock_class = type(np)
+    assert tangent._numpy_lookup_is_stock(np, stock_class) is True
+    assert tangent._authority_signature_differs(
+        value, expected, sign, _plans=plans
+    ) is False
+
+    class Adapted(stock_class):
+        def __getattribute__(self, name: str) -> Any:
+            if name == "asarray":
+                return lambda a, *args, **kwargs: a + 1
+            return super().__getattribute__(name)
+
+    class Shadowed(stock_class):
+        asarray = property(lambda self: (lambda a, *args, **kwargs: a + 1))
+
+    for replacement in (Adapted, Shadowed):
+        ModuleType.__setattr__(np, "__class__", replacement)
+        try:
+            assert tangent._numpy_lookup_is_stock(np, stock_class) is False
+            assert tangent._plan_numpy_is_original() is False
+            # Whatever the live signer now answers, the comparison is that
+            # single original call.
+            assert tangent._authority_signature_differs(
+                value, expected, sign, _plans=plans
+            ) is (sign(value) != expected)
+            if replacement is Adapted:
+                assert sign(value) != expected
+        finally:
+            ModuleType.__setattr__(np, "__class__", stock_class)
+    assert type(np) is stock_class
+    assert tangent._authority_signature_differs(
+        value, expected, sign, _plans=plans
+    ) is False
+
+
+def test_plan_kind_metadata_accepts_only_exact_type_metaclass() -> None:
+    import abc
+
+    class Plain(abc.ABC):
+        pass
+
+    assert tangent._plan_kind_metadata(abc.ABCMeta) == (
+        abc.ABCMeta.__module__,
+        abc.ABCMeta.__qualname__,
+    )
+    # A class whose metaclass is not exactly ``type`` is left to the signer.
+    assert tangent._plan_kind_metadata(Plain) is None
+
+
+def test_authority_epoch_and_abc_type_leaves_recheck_live_metadata() -> None:
+    import abc
+
+    from anyfesolver._qualified_authority_epoch import AuthorityEpochMeta
+
+    class Tracked(metaclass=AuthorityEpochMeta):
+        pass
+
+    class Plain(abc.ABC):
+        pass
+
+    for owner in (Tracked, Plain):
+        tree = {owner: {"_abc_impl": vars(owner).get("_abc_impl"), "x": 1}}
+        expected = _signer()(tree)
+        plan = tangent._build_authority_plan(tree, 0)
+        assert plan is not None
+        assert tangent._plan_matches(tree, plan) is True
+        plans = {id(expected): (expected, plan)}
+        assert _differs(tree, expected, plans) is False
+        # Any change to the owner's type identity or the leaf defers.
+        tree[owner]["_abc_impl"] = object()
+        assert tangent._plan_matches(tree, plan) is False
+        assert _differs(tree, expected, plans) is True
+
+    kind = type(Tracked)
+    original_qualname = kind.__qualname__
+    tree = {Tracked: 1}
+    expected = _signer()(tree)
+    plan = tangent._build_authority_plan(tree, 0)
+    assert plan is not None
+    try:
+        type.__setattr__(kind, "__qualname__", "Changed")
+        assert tangent._plan_matches(tree, plan) is False
+        assert _differs(tree, expected, {id(expected): (expected, plan)}) is (
+            _signer()(tree) != expected
+        )
+    finally:
+        type.__setattr__(kind, "__qualname__", original_qualname)
+    assert tangent._plan_matches(tree, plan) is True
 
 
 def test_unplanned_value_runs_the_original_signer_once() -> None:

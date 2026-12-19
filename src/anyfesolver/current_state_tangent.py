@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from abc import ABC, ABCMeta
 from collections.abc import Mapping, Sequence
 import gc
 import inspect
@@ -9,7 +10,17 @@ import math
 import re
 import sys
 import weakref
-from types import BuiltinFunctionType, FunctionType, MappingProxyType, ModuleType
+from types import (
+    BuiltinFunctionType,
+    ClassMethodDescriptorType,
+    FunctionType,
+    GetSetDescriptorType,
+    MappingProxyType,
+    MemberDescriptorType,
+    MethodDescriptorType,
+    ModuleType,
+    WrapperDescriptorType,
+)
 from typing import TYPE_CHECKING, Any, Dict
 
 import numpy as np
@@ -22,6 +33,7 @@ import anymaterial.curves as _anymaterial_curves_module
 import anymaterial.yield_criteria as _anymaterial_yield_module
 
 from . import _native_rotation_state as _native_rotation_state_module
+from ._qualified_authority_epoch import AuthorityEpochMeta as _AuthorityEpochMeta
 from . import _q4_assumed_strain_plasticity as _q4_assumed_strain_module
 from . import corotational as _corotational_module
 from . import e4_pl_s3_initial_fields as _s3_initial_fields_module
@@ -146,7 +158,18 @@ _DEFAULT_AUTHORITY_SIGNER = _module_authority_signature
 _PLAN_IDENTITY = 0
 _PLAN_MAPPING = 1
 _PLAN_SEQUENCE = 2
+_PLAN_NDARRAY = 3
+_PLAN_KIND = 4
+# Immutable builtin types: their module/qualname cannot change and the signer
+# reads only the object's identity, so the same object of the exact type has
+# the same signature.  The inherited-descriptor types appear in captured class
+# namespaces.
 _PLAN_STATIC_IDENTITY_TYPES = (
+    ClassMethodDescriptorType,
+    GetSetDescriptorType,
+    MemberDescriptorType,
+    MethodDescriptorType,
+    WrapperDescriptorType,
     FunctionType,
     BuiltinFunctionType,
     ModuleType,
@@ -184,11 +207,148 @@ _PLAN_REFERENTS = _capture_plan_referent_provider()
 # used only while they are the originals so a changed or missing dependency
 # reaches the original signer.
 _PLAN_NP_NAMESPACE = vars(np)
-_PLAN_NP_DEPENDENCIES = (
-    ("ndarray", np.ndarray),
-    ("asarray", np.asarray),
-    ("float64", np.float64),
-)
+_PLAN_UNAVAILABLE = object()
+
+
+_PLAN_NP_LOOKUP_NAMES = ("ndarray", "asarray", "float64")
+
+
+def _numpy_lookup_is_stock(
+    module: Any,
+    expected_class: type,
+    module_type: type = ModuleType,
+    names: tuple[str, ...] = _PLAN_NP_LOOKUP_NAMES,
+) -> bool:
+    """Whether ``module.<name>`` resolves by the stock module lookup.
+
+    Read statically, running no hook: the live class must be exactly
+    *expected_class* (a module's ``__class__`` can be switched in place), its
+    plain-``type`` metaclass, its first ``__getattribute__`` in the MRO must be
+    ``ModuleType``'s own, and no class on the MRO may define any signed name
+    (a data descriptor would win over the module dictionary).
+    """
+
+    if type(module) is not expected_class or type(expected_class) is not type:
+        return False
+    stock = type.__getattribute__(module_type, "__dict__").get("__getattribute__")
+    if stock is None:
+        return False
+    found = False
+    for base in type.__getattribute__(expected_class, "__mro__"):
+        namespace = type.__getattribute__(base, "__dict__")
+        if not found and "__getattribute__" in namespace:
+            if namespace["__getattribute__"] is not stock:
+                return False
+            found = True
+        for name in names:
+            if name in namespace:
+                return False
+    return found
+
+
+_PLAN_NP_CLASS = type(np)
+
+
+def _capture_plan_numpy_dependencies() -> tuple[tuple[str, Any], ...]:
+    """The NumPy objects the default signer itself trusts, never live ones.
+
+    The originals come from the signer's own closure (captured when it was
+    built), not from ``np`` now, so a NumPy attribute replaced before this
+    module was imported is a mismatch rather than the baseline.  If they
+    cannot be read exactly, a sentinel no live attribute equals is returned
+    and no plan is ever built or trusted.
+    """
+
+    unavailable = (("asarray", _PLAN_UNAVAILABLE),)
+    try:
+        # A module class with a replaced attribute lookup could redirect the
+        # signer's NumPy reads, so nothing is captured from such a module.
+        if not _numpy_lookup_is_stock(np, type(np)):
+            return unavailable
+        signer = _DEFAULT_AUTHORITY_SIGNER
+        if type(signer) is not FunctionType:
+            return unavailable
+        cells = dict(zip(signer.__code__.co_freevars, signer.__closure__ or ()))
+        helper = cells["cached_immutable"].cell_contents
+        if type(helper) is not FunctionType:
+            return unavailable
+        inner = dict(zip(helper.__code__.co_freevars, helper.__closure__ or ()))
+        original_asarray = inner["original_asarray"].cell_contents
+        original_float64 = inner["original_float64"].cell_contents
+        if inner["numpy_module"].cell_contents is not np:
+            return unavailable
+        # A replacement could predate even the signer's capture. Never
+        # invoke a Python provider while establishing a fast-path identity.
+        if (
+            type(original_asarray) is not BuiltinFunctionType
+            or original_asarray.__name__ != "asarray"
+            or original_asarray.__module__ != "numpy"
+        ):
+            return unavailable
+        probe = original_asarray(0.0)
+        if probe.dtype.type is not original_float64:
+            return unavailable
+        original_ndarray = type(probe)
+    except Exception:
+        return unavailable
+    return (
+        ("ndarray", original_ndarray),
+        ("asarray", original_asarray),
+        ("float64", original_float64),
+    )
+
+
+_PLAN_NP_DEPENDENCIES = _capture_plan_numpy_dependencies()
+
+
+def _plan_numpy_is_original(
+    namespace: Mapping[str, Any] = _PLAN_NP_NAMESPACE,
+    dependencies: tuple[tuple[str, Any], ...] = _PLAN_NP_DEPENDENCIES,
+    module: Any = np,
+    module_class: type = _PLAN_NP_CLASS,
+    lookup_is_stock: Any = _numpy_lookup_is_stock,
+) -> bool:
+    """Whether every NumPy attribute the signer reads is still its original."""
+
+    if not lookup_is_stock(module, module_class):
+        return False
+    for name, original in dependencies:
+        if namespace.get(name) is not original:
+            return False
+    return True
+
+
+# Types whose instances are signed as pure identity of (type module, type
+# qualname, id).  They are planned only for these exact types; the type's live
+# module and qualname are re-read on every match, without running any
+# attribute hook (see ``_plan_kind_metadata``).
+def _capture_plan_kinds() -> tuple[type, ...]:
+    kinds: list[type] = [_AuthorityEpochMeta, ABCMeta]
+    abc_data = type(vars(ABC).get("_abc_impl"))
+    if abc_data is not type(None) and abc_data.__module__ == "_abc":
+        kinds.append(abc_data)
+    return tuple(kinds)
+
+
+_PLAN_KINDS = _capture_plan_kinds()
+
+
+def _plan_kind_metadata(kind: Any) -> tuple[str, str] | None:
+    """Exact ``(module, qualname)`` of *kind* read statically, else ``None``.
+
+    The planned kinds are the authority-epoch and ABC metaclasses and the ABC
+    data type; each has exactly ``type`` as its own metaclass.  Any other
+    metaclass, or a non-string entry, returns ``None`` so the original signer
+    decides.
+    """
+
+    if type(kind) is not type:
+        return None
+    module = type.__getattribute__(kind, "__module__")
+    qualname = type.__getattribute__(kind, "__qualname__")
+    if type(module) is not str or type(qualname) is not str:
+        return None
+    return module, qualname
 
 
 def _plan_is_inert(value: Any, depth: int) -> bool:
@@ -227,8 +387,24 @@ def _build_authority_plan(value: Any, depth: int) -> tuple[Any, ...] | None:
         )
     if (kind is tuple or kind is frozenset) and _plan_is_inert(value, 0):
         return (_PLAN_IDENTITY, value, kind, False)
-    if any(kind is static for static in _PLAN_STATIC_IDENTITY_TYPES):
+    if kind is float or any(kind is static for static in _PLAN_STATIC_IDENTITY_TYPES):
+        # A float is proven only by being the very same immutable object; any
+        # other float (signed zero, NaN payload) reaches the original signer.
         return (_PLAN_IDENTITY, value, kind, False)
+    if any(kind is known for known in _PLAN_KINDS):
+        metadata = _plan_kind_metadata(kind)
+        if metadata is None:
+            return None
+        return (_PLAN_KIND, value, kind, metadata[0], metadata[1])
+    if (
+        _PLAN_NP_DEPENDENCIES
+        and kind is _PLAN_NP_DEPENDENCIES[0][1]
+        and _PLAN_NP_DEPENDENCIES[0][0] == "ndarray"
+        and _plan_numpy_is_original()
+    ):
+        # Content is never trusted: the matcher re-reads every signed field.
+        # The signer runs only while its NumPy dependencies are the originals.
+        return (_PLAN_NDARRAY, _DEFAULT_AUTHORITY_SIGNER(value))
     if kind is dict or kind is MappingProxyType:
         if kind is MappingProxyType:
             if _PLAN_REFERENTS is None:
@@ -241,7 +417,7 @@ def _build_authority_plan(value: Any, depth: int) -> tuple[Any, ...] | None:
         item_plans: list[Any] = []
         for key, item in list(value.items()):
             key_plan = _build_authority_plan(key, depth + 1)
-            if key_plan is None or key_plan[0] != _PLAN_IDENTITY:
+            if key_plan is None or key_plan[0] not in (_PLAN_IDENTITY, _PLAN_KIND):
                 return None
             item_plan = _build_authority_plan(item, depth + 1)
             if item_plan is None:
@@ -272,6 +448,10 @@ def _make_plan_matcher(
     identity_code: int = _PLAN_IDENTITY,
     mapping_code: int = _PLAN_MAPPING,
     proxy_type: type = MappingProxyType,
+    ndarray_code: int = _PLAN_NDARRAY,
+    array_type: type = _PLAN_NP_DEPENDENCIES[0][1],
+    kind_code: int = _PLAN_KIND,
+    kind_metadata: Any = _plan_kind_metadata,
 ) -> Any:
     """Build the matcher with its constants and recursion closure-bound."""
 
@@ -288,6 +468,35 @@ def _make_plan_matcher(
             if value is plan[1]:
                 return type(value) is plan[2]
             return plan[3] and type(value) is plan[2] and value == plan[1]
+        if code == kind_code:
+            # Same object of the same exact type, whose live module and
+            # qualname are still those captured (read without any hook).
+            if value is not plan[1] or type(value) is not plan[2]:
+                return False
+            metadata = kind_metadata(plan[2])
+            return (
+                metadata is not None
+                and metadata[0] == plan[3]
+                and metadata[1] == plan[4]
+            )
+        if code == ndarray_code:
+            # Same fields, in the same order, as the signer's exact-ndarray
+            # branch; an exact ndarray's ``asarray`` is itself.  Any failure
+            # is not a proof: the original signer then runs and reports it.
+            if type(value) is not array_type:
+                return False
+            try:
+                return plan[1] == (
+                    "ndarray",
+                    value.dtype.str,
+                    tuple(int(size) for size in value.shape),
+                    tuple(int(stride) for stride in value.strides),
+                    bool(value.flags.c_contiguous),
+                    bool(value.flags.writeable),
+                    value.tobytes(order="A"),
+                )
+            except Exception:
+                return False
         if code == mapping_code:
             if plan[1] is proxy_type:
                 if value is not plan[2]:
@@ -304,8 +513,10 @@ def _make_plan_matcher(
                 key_plan = key_plans[index]
                 # An unchanged key identity still needs its exact type: a
                 # module's ``__class__`` can be switched in place.
+                # A type-identity key additionally rechecks its live metadata.
                 if type(key) is not key_plan[2] or (
-                    key is not keys[index] and not matches(key, key_plan)
+                    (key is not keys[index] or key_plan[0] == kind_code)
+                    and not matches(key, key_plan)
                 ):
                     return False
                 child = item_plans[index]
@@ -347,6 +558,10 @@ def _collect_authority_plans(
     """Import-time only: plan live trusted values equal to their capture."""
 
     for name, record in tuple(bindings.items()):
+        # No signer (and so no NumPy provider) runs unless the signer's own
+        # NumPy dependencies are still the originals.
+        if not _plan_numpy_is_original():
+            return
         try:
             expected_type, expected = record
             if name not in namespace:
@@ -953,6 +1168,9 @@ def _authority_signature_differs(
     _np_namespace: Mapping[str, Any] = _PLAN_NP_NAMESPACE,
     _np_dependencies: tuple[tuple[str, Any], ...] = _PLAN_NP_DEPENDENCIES,
     _matches: Any = _plan_matches,
+    _np_module: Any = np,
+    _np_class: type = _PLAN_NP_CLASS,
+    _np_stock: Any = _numpy_lookup_is_stock,
 ) -> bool:
     """``signer(value) != expected``, skipping the signer only on a proof.
 
@@ -961,6 +1179,9 @@ def _authority_signature_differs(
     """
 
     if signer is _default_signer:
+        # Uncertain NumPy lookup: the single original call decides.
+        if not _np_stock(_np_module, _np_class):
+            return signer(value) != expected
         for name, original in _np_dependencies:
             if _np_namespace.get(name) is not original:
                 return signer(value) != expected

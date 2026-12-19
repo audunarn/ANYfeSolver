@@ -14,7 +14,7 @@ import pytest
 from anyfesolver import e4_pl_s3_state as state
 
 
-def fresh_signer():
+def fresh_signer(numpy_proxy=None):
     # The production factory is intentionally deleted after initialization.
     tree = ast.parse(Path(state.__file__).read_text(encoding="utf-8"))
     factory = next(node for node in tree.body
@@ -23,9 +23,10 @@ def fresh_signer():
     namespace = {"Any": Any}
     exec(compile(ast.Module(body=[factory], type_ignores=[]),
                  state.__file__, "exec"), namespace)
-    numpy_proxy = SimpleNamespace(sctypeDict=np.sctypeDict, generic=np.generic,
-                                  ndarray=np.ndarray, asarray=np.asarray,
-                                  float64=np.float64)
+    if numpy_proxy is None:
+        numpy_proxy = SimpleNamespace(sctypeDict=np.sctypeDict, generic=np.generic,
+                                      ndarray=np.ndarray, asarray=np.asarray,
+                                      float64=np.float64)
     signer = namespace[factory.name](numpy_proxy, MappingProxyType)
     cached = inspect.getclosurevars(signer).nonlocals["cached_immutable"]
     cache = inspect.getclosurevars(cached).nonlocals["immutable_cache"]
@@ -34,6 +35,26 @@ def fresh_signer():
 
 def retained(cache, value):
     return any(entry is not None and entry[0] is value for entry in cache)
+
+
+def test_plan_capture_rejects_an_already_replaced_provider(monkeypatch):
+    from anyfesolver import current_state_tangent as tangent
+
+    calls = []
+    original = np.asarray
+
+    def replacement(*args, **kwargs):
+        calls.append(args)
+        return original(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(np, "asarray", replacement)
+        signer, _, _ = fresh_signer(np)
+        patch.setattr(tangent, "_DEFAULT_AUTHORITY_SIGNER", signer)
+        dependencies = tangent._capture_plan_numpy_dependencies()
+        trusted = tangent._plan_numpy_is_original(dependencies=dependencies)
+    assert calls == []
+    assert trusted is False
 
 
 def test_float_bits_order_and_immutable_hit():
