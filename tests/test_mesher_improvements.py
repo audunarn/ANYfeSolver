@@ -118,6 +118,113 @@ def test_simple_panel_adapter_calls_anymesher(monkeypatch) -> None:
     assert len(model.mesh.nodes) == 20
 
 
+def _spy_batch(monkeypatch, replacement=None) -> list:
+    """Record calls to the production batch constructor (the only patch)."""
+
+    import anyfesolver.shell_construction as construction
+
+    calls: list = []
+    original = construction.create_shell_elements
+
+    def spy(specs):
+        calls.append(1)
+        return (replacement or original)(specs)
+
+    monkeypatch.setattr(construction, "create_shell_elements", spy)
+    return calls
+
+
+def _shell_model(neutral, thickness, recorder=None):
+    from anyfesolver.fe_core import FEModel
+
+    model = FEModel(name="shells")
+    if recorder is not None:
+        add_element = model.add_element
+
+        def recording_add(element_id, element):
+            recorder.append(("add", element_id))
+            return add_element(element_id, element)
+
+        model.add_element = recording_add
+    mesh_gen._add_legacy_steel(model)
+    mesh_gen._install_nodes(model, neutral)
+    mesh_gen._install_shells(model, neutral, thickness=thickness)
+    return model
+
+
+def _signature(model) -> tuple:
+    return (
+        model.mesh.revision_signature(),
+        [
+            (i, type(e), tuple(e.node_ids), e.material_name, e.thickness)
+            for i, e in model.mesh.elements.items()
+        ],
+    )
+
+
+def test_pure_q4_batch_matches_scalar_reference(monkeypatch) -> None:
+    neutral = mesh_gen.neutral_simple_panel_mesh(
+        2.0, 1.0, 0.01, num_divisions_x=3, num_divisions_y=2
+    )
+    assert neutral.quads and not neutral.tris
+    # A float subclass is not plain data, so it takes the scalar loop.
+    reference = _shell_model(neutral, type("F", (float,), {})(0.01))
+    calls = _spy_batch(monkeypatch)
+    model = _shell_model(neutral, 0.01)
+    assert calls == [1]
+    assert list(model.mesh.elements) == list(neutral.quads)
+    assert _signature(model) == _signature(reference)
+
+
+def test_public_q4_generators_use_the_batch_and_q8_does_not(monkeypatch) -> None:
+    calls = _spy_batch(monkeypatch)
+    mesh_gen.generate_simple_panel_mesh(2.0, 1.0, 0.01, 3, 2)
+    assert len(calls) == 1
+    mesh_gen.generate_stiffened_panel_mesh(_panel(), mesh_gen.MeshConfig())
+    assert len(calls) == 2
+    mesh_gen.generate_simple_panel_mesh(2.0, 1.0, 0.01, 3, 2, True)
+    mesh_gen.generate_stiffened_panel_mesh(
+        _panel(), mesh_gen.MeshConfig(use_8node_shells=True)
+    )
+    assert len(calls) == 2
+
+
+def test_custom_thickness_keeps_per_element_calls(monkeypatch) -> None:
+    neutral = mesh_gen.neutral_simple_panel_mesh(
+        2.0, 1.0, 0.01, num_divisions_x=3, num_divisions_y=2
+    )
+    events: list = []
+
+    class HookFloat(float):
+        def __float__(self) -> float:
+            events.append("hook")
+            return 0.01
+
+    calls = _spy_batch(monkeypatch)
+    _shell_model(neutral, HookFloat(0.01), recorder=events)
+    expected = [item for i in neutral.quads for item in ("hook", ("add", i))]
+    assert calls == []
+    assert events == expected
+
+
+def test_batch_failure_propagates_without_scalar_retry(monkeypatch) -> None:
+    import pytest
+
+    neutral = mesh_gen.neutral_simple_panel_mesh(
+        2.0, 1.0, 0.01, num_divisions_x=3, num_divisions_y=2
+    )
+
+    def failing(specs):
+        raise RuntimeError("batch failed")
+
+    calls = _spy_batch(monkeypatch, failing)
+    added: list = []
+    with pytest.raises(RuntimeError, match="batch failed"):
+        _shell_model(neutral, 0.01, recorder=added)
+    assert calls == [1]
+    assert added == []
+
+
 def test_mesh_quality_keeps_the_legacy_dict_facade() -> None:
     model = mesh_gen.generate_simple_panel_mesh(10.0, 1.0, 0.01, 1, 1)
     report = mesh_gen.verify_mesh_quality(model)

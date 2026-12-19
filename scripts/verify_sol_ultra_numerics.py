@@ -884,6 +884,9 @@ def _orthotropic_hill_shell_model() -> Any:
             [1, 2, 3, 4],
             "lamina",
             thickness=0.02,
+            # Hill48 plasticity: the only supported four-node route is the
+            # explicit public legacy selector (no qualified Q4 plastic route).
+            formulation="legacy",
             material_direction=(1.0, 0.0, 1.0),
             material_angle_deg=30.0,
         ),
@@ -999,6 +1002,7 @@ def _case_hill48_shell_path() -> dict[str, Any]:
     return {
         "metrics": metrics,
         "observations": {
+            "shell_formulation_route": "legacy",
             "topology": _topology(model),
             "unavailable_diagnostics": unavailable_diagnostics,
             "campaign_diagnostics": _campaign_diagnostics(
@@ -1052,6 +1056,8 @@ def _generalized_shell_model() -> tuple[Any, Any]:
         thickness=0.02,
         shell_section=section,
         material_angle_deg=30.0,
+        # Qualified Q4 requires an explicit physical +Z reference normal.
+        reference_normal=np.array([0.0, 0.0, 1.0]),
     )
     model.add_element(1, element)
     return model, element
@@ -2180,15 +2186,21 @@ def capture_document(
     explicit_cases: Sequence[str] | None = None,
     isolate_cases: bool = True,
     case_timeout_seconds: float = 180.0,
+    fail_fast: bool = False,
 ) -> dict[str, Any]:
     requested = selected_case_names(suite, explicit_cases)
     cases: dict[str, Any] = {}
+    stopped_after = None
     for name, spec in CASE_SPECS.items():
-        if name not in requested:
+        if name not in requested or stopped_after is not None:
             cases[name] = {
                 "status": "unavailable",
                 "description": spec.description,
-                "reason": f"not_selected_by_suite:{suite}",
+                "reason": (
+                    f"not_selected_by_suite:{suite}"
+                    if name not in requested
+                    else f"not_run_after_failure:{stopped_after}"
+                ),
                 "metrics": {},
                 "observations": {},
                 "performance": {
@@ -2204,6 +2216,8 @@ def capture_document(
             if isolate_cases
             else execute_case(name)
         )
+        if fail_fast and cases[name]["status"] != "completed":
+            stopped_after = name
     status_counts = {
         status: sum(case.get("status") == status for case in cases.values())
         for status in ("completed", "unavailable", "error")
@@ -2730,6 +2744,7 @@ def _capture_command(args: argparse.Namespace) -> int:
         explicit_cases=_parse_case_list(args.cases),
         isolate_cases=not args.in_process,
         case_timeout_seconds=args.case_timeout_seconds,
+        fail_fast=args.fail_fast,
     )
     _write_json(args.output, document)
     requested_unavailable = document["suite"]["requested_unavailable_cases"]
@@ -2790,6 +2805,10 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=180.0,
         help="hard timeout per isolated case",
+    )
+    capture.add_argument(
+        "--fail-fast", action="store_true",
+        help="stop on the first error or unavailable requested case and save partial evidence",
     )
     capture.add_argument(
         "--in-process",

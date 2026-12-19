@@ -64,6 +64,45 @@ if TYPE_CHECKING:
 
 
 _SMALL = 1.0e-12
+_NP_CROSS = np.cross
+_NP_FLOAT64 = np.dtype(np.float64)
+_NP_ARRAY_TYPE = np.ndarray
+_CROSS_LOW = 1.0e-100
+_CROSS_HIGH = 1.0e100
+
+
+def _cross3(a: Any, b: Any) -> Any:
+    """``np.cross(a, b)`` for two plain float64 3-vectors, bit-identical.
+
+    Scalar IEEE math in np.cross's own order (``a1*b2 - a2*b1`` ...) is used
+    only when every component is 0 or has magnitude in [1e-100, 1e100]: then
+    all products are finite normal numbers (or exact zeros), so no floating
+    error flag can be raised and no errstate hook can fire.  Anything else
+    (non-finite, tiny/huge, subclass, other dtype/shape, replaced ``np.cross``)
+    takes the exact ``np.cross`` call.
+    """
+    if (
+        np.cross is _NP_CROSS
+        and type(a) is _NP_ARRAY_TYPE
+        and type(b) is _NP_ARRAY_TYPE
+        and a.dtype is _NP_FLOAT64
+        and b.dtype is _NP_FLOAT64
+        and a.shape == (3,)
+        and b.shape == (3,)
+    ):
+        a0, a1, a2 = a.tolist()
+        b0, b1, b2 = b.tolist()
+        for v in (a0, a1, a2, b0, b1, b2):
+            if v < 0.0:
+                v = -v
+            if v != 0.0 and not (_CROSS_LOW <= v <= _CROSS_HIGH):
+                break
+        else:
+            return np.array(
+                (a1 * b2 - a2 * b1, a2 * b0 - a0 * b2, a0 * b1 - a1 * b0),
+                dtype=np.float64,
+            )
+    return np.cross(a, b)
 
 
 def _identities_differ(current: tuple, expected: tuple) -> bool:
@@ -555,7 +594,7 @@ class LoadCase:
             N, dN_dxi, dN_deta = element.compute_shape_functions(float(xi), float(eta))
             tangent_xi = coords.T @ dN_dxi
             tangent_eta = coords.T @ dN_deta
-            area_vector = orientation_sign * np.cross(tangent_xi, tangent_eta)
+            area_vector = orientation_sign * _cross3(tangent_xi, tangent_eta)
             if float(np.linalg.norm(area_vector)) < _SMALL:
                 continue
             for i in range(num_nodes):
@@ -933,6 +972,42 @@ _EXACT_LOAD_CALLABLE_METADATA = {
 _EXACT_LOAD_CASE_CALLABLE_METADATA = {
     name: _callable_authority(member) for name, member in _EXACT_LOAD_CASE_NAMESPACE.items()
 }
+# ``_consistent_pressure_load`` calls the module-level ``_cross3``, which in turn
+# reads these module globals.  Snapshot all of them at import so the owned span
+# can prove, without running any of them, that none was rebound or mutated.
+_EXACT_PRESSURE_HELPER_GLOBALS = (
+    ("_cross3", _cross3), ("np", np), ("_NP_CROSS", _NP_CROSS),
+    ("_NP_FLOAT64", _NP_FLOAT64), ("_NP_ARRAY_TYPE", _NP_ARRAY_TYPE),
+    ("_CROSS_LOW", _CROSS_LOW), ("_CROSS_HIGH", _CROSS_HIGH), ("_SMALL", _SMALL),
+)
+_EXACT_PRESSURE_HELPER_AUTHORITY = _callable_authority(_cross3)
+_EXACT_PRESSURE_HELPER_NUMPY = (
+    ("cross", _NP_CROSS), ("array", np.array), ("float64", np.float64),
+)
+
+
+def _pressure_helpers_are_untouched() -> bool:
+    """True when ``_cross3`` and everything it reads are the import-time objects.
+
+    Nothing here executes foreign code: module-dict reads, identity tests,
+    and the module's own authority comparison.
+    """
+
+    namespace = globals()
+    if type(namespace) is not dict:
+        return False
+    for name, expected in _EXACT_PRESSURE_HELPER_GLOBALS:
+        if dict.get(namespace, name, _MISSING) is not expected:
+            return False
+    module_dict = object.__getattribute__(np, "__dict__")
+    if type(module_dict) is not dict:
+        return False
+    for name, expected in _EXACT_PRESSURE_HELPER_NUMPY:
+        if dict.get(module_dict, name, _MISSING) is not expected:
+            return False
+    return _callable_authority_matches(_cross3, _EXACT_PRESSURE_HELPER_AUTHORITY)
+
+
 _EXACT_MASS_CLASSES = tuple(
     (owner, type.__getattribute__(owner, "__mro__"),
      dict(type.__getattribute__(owner, "__dict__")))
@@ -1536,6 +1611,8 @@ def _exact_load_case_instance_namespace(load_case: Any) -> Optional[dict]:
         if (namespace.get(key, _MISSING) is not expected or
                 not _callable_authority_matches(expected, _EXACT_LOAD_CASE_CALLABLE_METADATA[key])):
             return None
+    if not _pressure_helpers_are_untouched():
+        return None
     state = object.__getattribute__(load_case, "__dict__")
     if (
         type(state) is not dict

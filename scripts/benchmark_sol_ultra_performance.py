@@ -572,10 +572,20 @@ def _orthotropic_elastic_shell_case() -> Dict[str, Any]:
 
 def _hill48_shell_case() -> Dict[str, Any]:
     start = time.perf_counter()
-    model = generate_simple_panel_mesh(1.5, 1.0, 0.01, 4, 3)
+    thickness = 0.01
+    model = generate_simple_panel_mesh(1.5, 1.0, thickness, 4, 3)
     model.register_material(_orthotropic_material(plastic=True))
-    for index, element in enumerate(model.mesh.elements.values()):
-        element.material_angle_deg = (0.0, 30.0, 45.0, 90.0)[index % 4]
+    # Qualified Q4 refuses Hill-48 plasticity. Select the documented legacy
+    # route explicitly, retaining the generated mesh and its node order.
+    for index, (element_id, element) in enumerate(tuple(model.mesh.elements.items())):
+        model.add_element(
+            element_id,
+            create_element(
+                "shell", element_id, list(element.node_ids), element.material_name,
+                thickness=thickness, formulation="legacy",
+                material_angle_deg=(0.0, 30.0, 45.0, 90.0)[index % 4],
+            ),
+        )
     model.bump_revision("material")
     displacement = np.zeros(model.mesh.dof_manager.total_dofs, dtype=float)
     for node in model.mesh.nodes.values():
@@ -607,10 +617,12 @@ def _hill48_shell_case() -> Dict[str, Any]:
     alpha_reference = maximum_alpha(states_reference)
     alpha_active = maximum_alpha(states_active)
     alpha_error = abs(alpha_active - alpha_reference)
+    yielded = alpha_reference > 0.0 and alpha_active > 0.0
     passed = (
         force_error <= 1.0e-11
         and tangent_error <= 1.0e-10
         and alpha_error <= 1.0e-12
+        and yielded
     )
     return {
         "status": "completed" if passed else "failed",
@@ -620,6 +632,8 @@ def _hill48_shell_case() -> Dict[str, Any]:
             "nonlinear_local_response_seconds": active_seconds,
         },
         "results": {
+            "shell_formulation_route": "legacy",
+            "yielded": bool(yielded),
             "relative_force_error": force_error,
             "relative_tangent_error": tangent_error,
             "maximum_alpha_reference": alpha_reference,
@@ -662,6 +676,9 @@ def _generalized_shell_case() -> Dict[str, Any]:
     model = generate_simple_panel_mesh(2.0, 1.0, 0.02, 6, 3)
     section = _generalized_shell_section()
     for element in model.mesh.elements.values():
+        # The fixture lies on the physical +Z plate surface. A nonzero B
+        # block requires its director independently of connectivity winding.
+        element.reference_normal = (0.0, 0.0, 1.0)
         element.shell_section = section
     model.bump_revision("material")
     displacement = np.random.default_rng(818).normal(
@@ -912,8 +929,10 @@ def _large_recovery_case() -> Dict[str, Any]:
         RecoveryConfig(components=["von_mises"]),
         resource_config=ResourceConfig(recovery_threads=1),
     )
-    finite = all(
-        np.all(np.isfinite(np.asarray(state.get("von_mises", 0.0), dtype=float)))
+    finite = list(results) == list(model.mesh.elements) and all(
+        "von_mises" in state
+        and np.shape(state["von_mises"]) == (4,)
+        and np.all(np.isfinite(state["von_mises"]))
         for state in results.values()
     )
     return {
@@ -952,7 +971,7 @@ CASE_SPECS: tuple[CaseSpec, ...] = (
     ),
     CaseSpec(
         "hill48_plastic_s4_plate",
-        "Hill-48 plastic S4 plate",
+        "Hill-48 plastic S4 plate (explicit legacy formulation)",
         "Yielded orthotropic shell response compared with the retained scalar oracle.",
         ("nonlinear", "shell", "plasticity", "hill48"),
         _hill48_shell_case,
@@ -1170,11 +1189,20 @@ def _phase_report(invocations: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     return phases
 
 
-def run_case(spec: CaseSpec, repeats: int) -> Dict[str, Any]:
+def run_case(
+    spec: CaseSpec, repeats: int, *, fail_fast: bool = False
+) -> Dict[str, Any]:
     cold = _invoke(spec.builder)
-    warm = [_invoke(spec.builder) for _ in range(int(repeats))]
-    statuses = [cold["status"], *(invocation["status"] for invocation in warm)]
-    failed = any(str(status).lower() in {"failed", "error"} for status in statuses)
+    warm = []
+    statuses = [cold["status"]]
+    failed = str(cold["status"]).lower() in {"failed", "error"}
+    for _ in range(int(repeats)):
+        if fail_fast and failed:
+            break
+        sample = _invoke(spec.builder)
+        warm.append(sample)
+        statuses.append(sample["status"])
+        failed |= str(sample["status"]).lower() in {"failed", "error"}
     warm_wall = _numeric_summary([float(invocation["wall_seconds"]) for invocation in warm])
     warm_python_peak = _numeric_summary(
         [float(invocation["python_peak_bytes"]) for invocation in warm]
@@ -1201,7 +1229,7 @@ def run_case(spec: CaseSpec, repeats: int) -> Dict[str, Any]:
                 if key != "payload"
             },
             "warm": {
-                "repeats": int(repeats),
+                "repeats": len(warm),
                 "wall_seconds": warm_wall,
                 "python_peak_bytes": warm_python_peak,
                 "process_peak_rss_bytes": warm_process_peak,
@@ -1225,7 +1253,7 @@ def run_suite(
     suite_start = time.perf_counter()
     cases = []
     for case_id in case_ids:
-        case = run_case(CASE_BY_ID[case_id], repeats)
+        case = run_case(CASE_BY_ID[case_id], repeats, fail_fast=fail_fast)
         cases.append(case)
         if fail_fast and case["status"] == "failed":
             break
@@ -1466,7 +1494,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         default=None,
         help="Optional JSON evidence to preserve under campaign_context.",
     )
-    parser.add_argument("--fail-fast", action="store_true")
+    parser.add_argument(
+        "--fail-fast", action="store_true",
+        help="stop after the first failed cold or warm invocation and save partial results",
+    )
     parser.add_argument("--list-cases", action="store_true")
     parser.add_argument(
         "--render-existing",

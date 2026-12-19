@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from copy import deepcopy
 from pathlib import Path
@@ -329,3 +330,163 @@ def test_metric_shape_change_and_missing_metric_fail_closed(harness) -> None:
     assert report["cases"]["fixture"]["metrics"]["value"]["reason"] == (
         "missing_candidate_metric"
     )
+
+
+def _max_alpha(states) -> float:
+    values = [
+        float(np.max(np.asarray(state["alpha"], dtype=float)))
+        for state in states.values()
+        if isinstance(state, dict) and "alpha" in state
+    ]
+    return max(values, default=0.0)
+
+
+def test_hill48_fixture_uses_explicit_legacy_route_and_yields(harness) -> None:
+    from anyfesolver import nonlinear_static
+    from anyfesolver.elements import create_element
+
+    model = harness._orthotropic_hill_shell_model()
+    element = model.mesh.elements[1]
+    legacy = create_element(
+        "shell", 1, [1, 2, 3, 4], "lamina", thickness=0.02, formulation="legacy"
+    )
+    assert type(element) is type(legacy)
+
+    nonlinear_static._ensure_nonlinear_acceleration()
+    displacement = np.zeros(model.mesh.dof_manager.total_dofs, dtype=float)
+    for node in model.mesh.nodes.values():
+        displacement[node.dofs[0]] = 0.004 * float(node.x)
+    _, tangent, states = nonlinear_static._assemble_nonlinear_system(
+        model, displacement, {}, 5, tangent=True
+    )
+    assert tangent is not None
+    assert _max_alpha(states) > 0.0
+
+
+def test_generalized_shell_fixture_has_explicit_plus_z_reference_normal(
+    harness,
+) -> None:
+    from anyfesolver.matrix_assembly import (
+        assemble_mass_matrix,
+        assemble_stiffness_matrix,
+    )
+
+    model, element = harness._generalized_shell_model()
+    assert element.shell_section is not None
+    np.testing.assert_array_equal(element.reference_normal, [0.0, 0.0, 1.0])
+    stiffness, _ = assemble_stiffness_matrix(model)
+    mass, _ = assemble_mass_matrix(model)
+    assert np.all(np.isfinite(stiffness.toarray()))
+    assert np.all(np.isfinite(mass.toarray()))
+    assert stiffness.nnz > 0 and mass.nnz > 0
+
+
+@pytest.fixture
+def performance(monkeypatch):
+    script = ROOT / "scripts" / "benchmark_sol_ultra_performance.py"
+    spec = importlib.util.spec_from_file_location(
+        "anyfesolver_sol_ultra_benchmark_fixture_builders", script
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_benchmark_hill48_and_generalized_builders_pass_with_route_label(performance) -> None:
+    from anyfesolver.nonlinear_performance_bootstrap import (
+        install_nonlinear_performance_optimizations,
+    )
+
+    assert install_nonlinear_performance_optimizations()
+    hill = performance._hill48_shell_case()
+    assert hill["status"] == "completed"
+    assert hill["results"]["yielded"] is True
+    assert hill["results"]["maximum_alpha_active"] > 0.0
+    assert hill["results"]["shell_formulation_route"] == "legacy"
+
+    generalized = performance._generalized_shell_case()
+    assert generalized["status"] == "completed"
+    assert generalized["results"]["nonzero_B_coupling"] is True
+
+
+@pytest.mark.parametrize("stop_at", [0, 1, 3])
+def test_performance_stops_on_first_failed_invocation(
+    performance, monkeypatch, stop_at, tmp_path
+) -> None:
+    calls = []
+
+    def fail():
+        calls.append("call")
+        if len(calls) == stop_at + 1:
+            if stop_at == 0:
+                raise ValueError("cold failure")
+            return {"status": "failed"}
+        return {"status": "completed"}
+
+    for name in ("first", "later"):
+        spec = performance.CaseSpec(name, name, "", (), fail)
+        monkeypatch.setitem(performance.CASE_BY_ID, name, spec)
+    result = performance.run_suite(
+        ["first", "later"], suite_name="selected", repeats=5,
+        label="test", fail_fast=True,
+    )
+    assert len(calls) == stop_at + 1
+    assert result["summary"]["failed_case_ids"] == ["first"]
+    assert len(result["cases"]) == 1
+    case = result["cases"][0]
+    warm = case["measurements"]["warm"]
+    assert warm["repeats"] == len(warm["wall_seconds"]["samples"]) == stop_at
+    assert case["observed_statuses"][-1] == ("error" if stop_at == 0 else "failed")
+    performance.write_report(result, tmp_path / "run.json", tmp_path / "run.md")
+    assert json.loads((tmp_path / "run.json").read_text())["summary"]["failed_count"] == 1
+    assert "failed" in (tmp_path / "run.md").read_text(encoding="utf-8")
+
+    calls.clear()
+    complete = performance.run_case(performance.CASE_BY_ID["first"], 5)
+    assert complete["status"] == "failed" and len(calls) == 6
+
+
+@pytest.mark.parametrize(("status", "code"), [("error", 1), ("unavailable", 2)])
+def test_capture_stops_and_accounts_for_unrun_requested_cases(
+    harness, monkeypatch, tmp_path, status, code
+) -> None:
+    calls = []
+    first, second, other = list(harness.CASE_SPECS)[:3]
+
+    def failure(name, timeout):
+        calls.append(name)
+        return {"status": status, "reason": "controlled", "metrics": {}}
+
+    monkeypatch.setattr(harness, "_run_case_isolated", failure)
+    path = tmp_path / "capture.json"
+    args = ["capture", "--label", "test", "--output", str(path),
+            "--cases", f"{first},{second}"]
+    assert harness.main([*args, "--fail-fast"]) == code
+    assert calls == [first]
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    harness.validate_capture(doc)
+    assert doc["cases"][first]["reason"] == "controlled"
+    assert doc["cases"][second]["reason"] == f"not_run_after_failure:{first}"
+    assert doc["cases"][other]["reason"].startswith("not_selected_by_suite:")
+    assert second in doc["suite"]["requested_unavailable_cases"]
+
+    calls.clear()
+    assert harness.main(args) == code
+    assert calls == [first, second]
+
+
+def test_large_recovery_case_rejects_missing_stress_fields(
+    performance, monkeypatch
+) -> None:
+    original = performance.recover_element_stresses_with_report
+
+    def drop_field(*args, **kwargs):
+        rows, report = original(*args, **kwargs)
+        next(iter(rows.values())).pop("von_mises")
+        return rows, report
+
+    assert performance._large_recovery_case()["status"] == "completed"
+    monkeypatch.setattr(performance, "recover_element_stresses_with_report", drop_field)
+    assert performance._large_recovery_case()["status"] == "failed"

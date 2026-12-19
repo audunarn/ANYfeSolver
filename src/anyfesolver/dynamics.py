@@ -8,6 +8,7 @@ average-acceleration method by default.
 
 from __future__ import annotations
 
+from abc import ABC as _ABC
 import copy
 from dataclasses import dataclass, field
 import math
@@ -36,6 +37,7 @@ from .element_capabilities import ElementCapabilityError, require_model_element_
 from .e4_pl_s3_state import (
     require_exact_numpy_runtime_authority as _EXACT_NUMERICAL_RUNTIME_GUARD,
 )
+from .elements import BeamElement as _StockBeam, Element as _StockElement
 from .linalg import CleanupScope, MatrixClass, factorize, lease_from
 from .boundary import LoadCase
 from .matrix_assembly import (
@@ -97,6 +99,29 @@ def _static_formulation_id(element: Any) -> Optional[str]:
     return value if type(value) is str else None
 
 
+def _stock_beam_formulation_absence_proof(
+    _lookup: Any = _static_formulation_id,
+    _attribute: Any = _static_mro_attribute,
+) -> Optional[Tuple[type, tuple, tuple]]:
+    """Read live class dictionaries once per scan, inspecting them per row.
+
+    The shortcut proves only that the stock lookup would return None. Any
+    change in the class chain or lookup falls back to ordinary discovery.
+    """
+    mro = type.__getattribute__(_StockBeam, "__mro__")
+    if (
+        len(mro) != 4
+        or mro[1] is not _StockElement
+        or mro[2] is not _ABC
+        or mro[3] is not object
+        or _static_formulation_id is not _lookup
+        or _static_mro_attribute is not _attribute
+    ):
+        return None
+    namespaces = tuple(type.__getattribute__(base, "__dict__") for base in mro)
+    return _StockBeam, mro, namespaces
+
+
 def _require_qualified_reference_transient_authority(
     model: "FEModel",
     *,
@@ -126,8 +151,23 @@ def _require_qualified_reference_transient_authority(
     qualified_ids: list[int] = []
     q4_ids: list[int] = []
     s3_ids: list[int] = []
+    beam_proof = _stock_beam_formulation_absence_proof()
+    if beam_proof is None:
+        beam_cls, beam_mro, beam_namespaces = None, None, ()
+    else:
+        beam_cls, beam_mro, beam_namespaces = beam_proof
     for raw_element_id, element in sorted(model.mesh.elements.items()):
         element_id = int(raw_element_id)
+        element_cls = type(element)
+        if (
+            element_cls is beam_cls
+            and type.__getattribute__(element_cls, "__mro__") is beam_mro
+            and "formulation_id" not in beam_namespaces[0]
+            and "formulation_id" not in beam_namespaces[1]
+            and "formulation_id" not in beam_namespaces[2]
+            and "formulation_id" not in beam_namespaces[3]
+        ):
+            continue
         formulation_id = _static_formulation_id(element)
         if (
             type(element) is QualifiedE4PLShellElement

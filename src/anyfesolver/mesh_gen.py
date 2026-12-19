@@ -619,6 +619,30 @@ def _install_nodes(model: "FEModel", mesh: NeutralMesh) -> None:
         model.add_node(int(node_id), float(x), float(y), float(z))
 
 
+def _pure_q4_items(items: Any, thickness: object, material_name: object) -> bool:
+    """True for a nonempty all-Q4 mesh made only of exact built-in values.
+
+    Exact ``type(x) is`` tests run no foreign code (no hooks, hashing or
+    ``isinstance`` protocols).  Anything else keeps the scalar loop.
+    """
+
+    if type(thickness) is not float and type(thickness) is not int:
+        return False
+    if type(material_name) is not str:
+        return False
+    found = False
+    for element_id, node_ids in items:
+        if type(element_id) is not int or type(node_ids) is not tuple:
+            return False
+        if len(node_ids) != 4:
+            return False
+        for node_id in node_ids:
+            if type(node_id) is not int:
+                return False
+        found = True
+    return found
+
+
 def _install_shells(
     model: "FEModel",
     mesh: NeutralMesh,
@@ -627,8 +651,30 @@ def _install_shells(
     material_name: str = "steel",
 ) -> None:
     from .elements import create_shell_element
+    from .shell_construction import create_shell_elements
 
-    for element_id, node_ids in {**mesh.quads, **mesh.tris}.items():
+    # Same merge as before: quads first, a duplicate id keeps its quad slot
+    # but takes the triangle connectivity.
+    items = {**mesh.quads, **mesh.tris}.items()
+    if _pure_q4_items(items, thickness, material_name):
+        thickness_value = float(thickness)
+
+        def _specs():
+            for element_id, node_ids in items:
+                yield {
+                    "element_id": element_id,
+                    "node_ids": list(node_ids),
+                    "material_name": material_name,
+                    "thickness": thickness_value,
+                }
+
+        # A batch failure propagates; there is no scalar retry.
+        elements = create_shell_elements(_specs())
+        for (element_id, _nodes), element in zip(items, elements, strict=True):
+            model.add_element(element_id, element)
+        return
+
+    for element_id, node_ids in items:
         director_kwargs: dict[str, object] = {}
         if len(node_ids) == 3:
             # NeutralMesh panel triangles are generated on the physical +Z
