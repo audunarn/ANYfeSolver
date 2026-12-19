@@ -17,7 +17,7 @@ from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -1890,11 +1890,139 @@ def _formulation_name(model: "FEModel", element: object) -> str:
     return f"scalar_{type(element).__name__}"
 
 
+_S4_STRESSES = ShellElement.compute_stresses
+_Q4_STRESSES = _QualifiedE4PLShellElement.compute_stresses
+
+
+class _S4Key(NamedTuple):
+    identity: int
+    nodes: tuple[int, ...]
+    material: str
+    thickness: float
+    tolerance: float | None
+
+
+def _s4_node_key(node: object) -> tuple | None:
+    """Allow only plain coordinate and DOF entries in the cached arrays."""
+    if type(node) is not _Node:
+        return None
+    state = object.__getattribute__(node, "__dict__")
+    if type(state) is not dict or "coords" in state:
+        return None
+    dofs = state.get("dofs")
+    if type(dofs) is not list or len(dofs) != 6 or not all(
+        type(dof) is int and dof >= 0 for dof in dofs
+    ):
+        return None
+    xyz = (state.get("x"), state.get("y"), state.get("z"))
+    if any(
+        type(v) is not float and type(v) is not int and type(v) is not np.float64
+        for v in xyz
+    ):
+        return None
+    return (*xyz, *dofs)
+
+
+def _compiled_s4_key(element: object) -> _S4Key | None:
+    """Identify the rows that can use the built-in S4 stress formula.
+
+    A qualified Q4 delegates to ShellElement only on a varying-frame warped
+    facet without a director or section. Recheck the inputs of admitted
+    rows on reuse, including direct edits that bypass revision counters.
+    """
+    cls = type(element)
+    if cls is not ShellElement and cls is not _QualifiedE4PLShellElement:
+        return None
+    namespace = object.__getattribute__(element, "__dict__")
+    if (
+        type(namespace) is not dict
+        or "compute_stresses" in namespace
+        or "get_node_coordinates" in namespace
+        or ShellElement.__dict__.get("compute_stresses") is not _S4_STRESSES
+        or namespace.get("shell_section", ...) is not None
+        or namespace.get("material_direction", ...) is not None
+    ):
+        return None
+    nodes = namespace.get("node_ids")
+    thickness = namespace.get("thickness")
+    material = namespace.get("material_name")
+    if (
+        (type(nodes) is not tuple and type(nodes) is not list)
+        or len(nodes) != 4
+        or not all(type(node_id) is int for node_id in nodes)
+        or type(material) is not str
+        or not material
+        or type(thickness) is not float
+        or not math.isfinite(thickness)
+        or thickness <= 0
+        or "get_dof_mapping" in namespace
+        or "GAUSS_POINTS_2x2" in namespace
+    ):
+        return None
+    if cls is ShellElement:
+        return _S4Key(id(element), tuple(nodes), material, thickness, None)
+    tolerance = namespace.get("planar_tolerance")
+    formulation = namespace.get("warped_formulation")
+    if (
+        _QualifiedE4PLShellElement.__dict__.get("compute_stresses") is not _Q4_STRESSES
+        or namespace.get("reference_normal", ...) is not None
+        or type(formulation) is not str
+        or formulation != "varying_frame"
+        or type(tolerance) is not float
+        or not math.isfinite(tolerance)
+        or tolerance < 0.0
+    ):
+        return None
+    return _S4Key(id(element), tuple(nodes), material, thickness, tolerance)
+
+
+def _compiled_s4_coordinates(
+    model: "FEModel", element: object, tolerance: float | None
+) -> np.ndarray | None:
+    if tolerance is None:
+        return element.get_node_coordinates(model.mesh)
+    from .e4_pl_element import equation7_frame
+
+    try:
+        coordinates = element.get_node_coordinates(model.mesh)
+        _frame, _local, warpage = equation7_frame(coordinates)
+    except (ValueError, IndexError, ArithmeticError, np.linalg.LinAlgError):
+        # Leave invalid rows to native recovery in selection order.
+        return None
+    return coordinates if warpage > tolerance else None
+
+
+def _can_use_q4_assembly_recovery(model: "FEModel", ids: Sequence[int]) -> bool:
+    """Keep mixed, small and custom selections on the scalar call path."""
+    from .e4_pl_element import _Q4_PLANAR_BATCH_RECOVER_MIN_ROWS
+
+    if len(ids) < _Q4_PLANAR_BATCH_RECOVER_MIN_ROWS:
+        return False
+    elements = model.mesh.elements
+    if type(elements) is not _QualifiedStateMapping:
+        return False
+    for element_id in ids:
+        element = dict.get(elements, element_id)
+        if type(element) is not _QualifiedE4PLShellElement:
+            return False
+        namespace = object.__getattribute__(element, "__dict__")
+        if type(namespace) is not dict or "compute_stresses" in namespace:
+            return False
+    return _QualifiedE4PLShellElement.__dict__.get("compute_stresses") is _Q4_STRESSES
+
+
 @dataclass(frozen=True)
 class RecoveryPlanItem:
     element_id: int
     formulation: str
     dof_mapping: np.ndarray
+
+    def native_dof_mapping(self) -> np.ndarray | None:
+        # Native S4/Q4 rows have no compiled-plan connectivity snapshot.
+        # Resolve their current node DOFs at use, including in-place edits.
+        if self.formulation in {"shell_s4_isotropic", "shell_s4r_isotropic"}:
+            return None
+        return self.dof_mapping
 
 
 @dataclass(frozen=True)
@@ -1912,6 +2040,8 @@ class RecoveryBatchPlan:
     reference_s3: "ReferenceS3RecoveryBatch | None"
     reference_s3_candidate_ids: Tuple[int, ...]
     reference_s3_fallback_reasons: Mapping[str, Tuple[int, ...]]
+    s4_keys: tuple[tuple[int, _S4Key], ...] = ()
+    s4_nodes: tuple[tuple[int, tuple], ...] = ()
 
     @classmethod
     def build(cls, model: "FEModel") -> "RecoveryBatchPlan":
@@ -1924,6 +2054,8 @@ class RecoveryBatchPlan:
         start = time.perf_counter()
         items = []
         s4_element_ids = []
+        s4_keys = []
+        s4_nodes = {}
         s4_coords = []
         s4_dof_mappings = []
         s4_q_local = []
@@ -1950,14 +2082,26 @@ class RecoveryBatchPlan:
                     (int(element_id), element, mapping)
                 )
             if items[-1].formulation in {"shell_s4_isotropic", "shell_s4r_isotropic"}:
+                key = _compiled_s4_key(element)
+                if key is None:
+                    continue
+                coords = _compiled_s4_coordinates(model, element, key.tolerance)
+                if coords is None:
+                    continue
+                new_nodes = {
+                    node_id: _s4_node_key(dict.get(model.mesh.nodes, node_id))
+                    for node_id in key.nodes if node_id not in s4_nodes
+                }
+                if any(value is None for value in new_nodes.values()):
+                    continue
+                s4_nodes.update(new_nodes)
                 material = model.get_material(element.material_name)
                 q_local, g_local, _strain_transform, _stress_transform = (
                     _shell_material_matrices(material, 0.0)
                 )
                 s4_element_ids.append(int(element_id))
-                s4_coords.append(
-                    np.asarray(element.get_node_coordinates(model.mesh), dtype=float)
-                )
+                s4_keys.append((int(element_id), key))
+                s4_coords.append(np.asarray(coords, dtype=float))
                 s4_dof_mappings.append(mapping)
                 s4_q_local.append(np.asarray(q_local, dtype=float))
                 s4_g_local.append(np.asarray(g_local, dtype=float))
@@ -2012,6 +2156,8 @@ class RecoveryBatchPlan:
             reference_s3=reference_s3,
             reference_s3_candidate_ids=reference_s3_candidate_ids,
             reference_s3_fallback_reasons=reference_s3_fallback_reasons,
+            s4_keys=tuple(s4_keys),
+            s4_nodes=tuple(s4_nodes.items()),
         )
 
     def is_valid(self, model: "FEModel") -> bool:
@@ -2019,6 +2165,14 @@ class RecoveryBatchPlan:
             self.revision_key == _revision_key(model)
             and self.direct_state_key == _direct_state_key(model)
             and self.material_state_key == _material_state_key(model)
+            and all(
+                _compiled_s4_key(dict.get(model.mesh.elements, element_id)) == key
+                for element_id, key in self.s4_keys
+            )
+            and all(
+                _s4_node_key(dict.get(model.mesh.nodes, node_id)) == key
+                for node_id, key in self.s4_nodes
+            )
         )
 
     def select(self, element_ids: Iterable[int]) -> Tuple[RecoveryPlanItem, ...]:

@@ -15,6 +15,7 @@ from .element_capabilities import require_model_element_capabilities
 from .jit_compiler import JIT_DISABLED_REASON, JIT_ENABLED, numba_thread_scope
 from .recovery_batches import (
     RecoveryPlanItem,
+    _can_use_q4_assembly_recovery,
     _get_recovery_batch_plan_under_lease,
     _run_with_qualified_recovery_runtime_lease,
     build_recovery_chunks,
@@ -692,7 +693,7 @@ def _compute_recovery_chunk(
             displacements,
             item.element_id,
             return_global=return_global,
-            dof_mapping=item.dof_mapping,
+            dof_mapping=item.native_dof_mapping(),
         )
         for item in items
     )
@@ -848,6 +849,7 @@ def _recover_element_stresses_with_report_under_lease(
     compiled_seconds = 0.0
     reference_s3_seconds = 0.0
     compiled_error: Optional[str] = None
+    compiled_threads: Optional[int] = None
     reference_s3_error: Optional[str] = None
     candidate_indices = (
         np.empty(0, dtype=np.intp)
@@ -862,7 +864,14 @@ def _recover_element_stresses_with_report_under_lease(
     if compiled_active:
         compiled_start = time.perf_counter()
         try:
-            with numba_thread_scope(used_workers):
+            # NUMBA_NUM_THREADS caps the initialized pool. A larger
+            # recovery request must not turn a legal S4 batch into a
+            # scalar fallback. Keep the thread-pool policy for other rows.
+            from numba import config as numba_config
+
+            limit = min(used_workers, int(numba_config.NUMBA_NUM_THREADS))
+            with numba_thread_scope(limit) as scope:
+                compiled_threads = scope["active_numba_threads"]
                 recovered_by_id.update(
                     recover_isotropic_s4(
                         plan.isotropic_s4,
@@ -909,7 +918,11 @@ def _recover_element_stresses_with_report_under_lease(
         if item.element_id not in compiled_ids
         and item.element_id not in reference_s3_ids
     )
-    chunks = build_recovery_chunks(fallback_items, used_workers)
+    chunks = (
+        build_recovery_chunks(fallback_items, used_workers)
+        if used_workers > 1 else ()
+    )
+    q4_route = "not_attempted"
     if not fallback_items:
         native_report: Mapping[str, Any] = {
             "status": "not_needed",
@@ -917,16 +930,34 @@ def _recover_element_stresses_with_report_under_lease(
             "restored": True,
         }
     elif used_workers <= 1:
-        for plan_item in fallback_items:
-            item = _compute_one_element_stress(
+        if (
+            return_global is False
+            and len(fallback_items) == len(selected_ids)
+            and _can_use_q4_assembly_recovery(model, selected_ids)
+        ):
+            # Assembly performs its own guarded row admission and scalar
+            # fallback under this same lease. A route is not a batch hit.
+            from .assembly import _compute_stresses_under_lease
+
+            q4_route = "guarded_assembly_recovery_batch_attempted"
+            recovered_by_id = _compute_stresses_under_lease(
                 model,
                 displacements,
-                plan_item.element_id,
-                return_global=return_global,
-                dof_mapping=plan_item.dof_mapping,
+                False,
+                selected_ids,
+                qualified_runtime_guard=qualified_runtime_guard,
             )
-            if item is not None:
-                recovered_by_id[item[0]] = item[1]
+        else:
+            for plan_item in fallback_items:
+                item = _compute_one_element_stress(
+                    model,
+                    displacements,
+                    plan_item.element_id,
+                    return_global=return_global,
+                    dof_mapping=plan_item.native_dof_mapping(),
+                )
+                if item is not None:
+                    recovered_by_id[item[0]] = item[1]
         native_report = {
             "status": "not_needed",
             "requested_threads": None,
@@ -981,6 +1012,8 @@ def _recover_element_stresses_with_report_under_lease(
         )
     elif compiled_ids:
         recovery_backend = "compiled_isotropic_s4"
+    elif q4_route != "not_attempted":
+        recovery_backend = "guarded_assembly_serial_q4"
     else:
         recovery_backend = (
             "scalar_serial" if used_workers <= 1 else "scalar_chunk_thread_pool"
@@ -997,24 +1030,36 @@ def _recover_element_stresses_with_report_under_lease(
         else plan.reference_s3.index_by_id
     )
     recorded_reference_s3_candidates = set(plan.reference_s3_candidate_ids)
-    unsupported_ids = [
-        int(item.element_id)
-        for item in fallback_items
+    # Preserve the original size diagnostic for mixed selections whose
+    # entire isotropic S4 group is too small, even before row admission.
+    s4_count = batch_counts.get("shell_s4_isotropic", 0) + batch_counts.get(
+        "shell_s4r_isotropic", 0
+    )
+    unsupported_ids = []
+    eligible_fallback_ids = []
+    for item in fallback_items:
+        element_id = item.element_id
         if (
-            (plan.isotropic_s4 is None
-            or int(item.element_id) not in plan.isotropic_s4.index_by_id)
-            and int(item.element_id) not in reference_s3_index
-            and int(item.element_id) not in recorded_reference_s3_candidates
-        )
-    ]
-    eligible_fallback_ids = [
-        int(item.element_id)
-        for item in fallback_items
-        if plan.isotropic_s4 is not None
-        and int(item.element_id) in plan.isotropic_s4.index_by_id
-    ]
+            plan.isotropic_s4 is not None
+            and element_id in plan.isotropic_s4.index_by_id
+        ) or (
+            s4_count < _MIN_COMPILED_RECOVERY_BATCH
+            and item.formulation in {"shell_s4_isotropic", "shell_s4r_isotropic"}
+        ):
+            eligible_fallback_ids.append(element_id)
+        elif (
+            element_id not in reference_s3_index
+            and element_id not in recorded_reference_s3_candidates
+        ):
+            unsupported_ids.append(element_id)
     if unsupported_ids:
-        fallback_reasons["unsupported_formulation"] = unsupported_ids
+        # The plan counts rows not served by its S4/S3 kernels. Some
+        # of those rows are handled by a separate guarded Q4 route.
+        reason_key = (
+            "guarded_q4_recovery"
+            if q4_route != "not_attempted" else "unsupported_formulation"
+        )
+        fallback_reasons[reason_key] = unsupported_ids
     if eligible_fallback_ids:
         if compiled_error is not None:
             fallback_reasons["compiled_batch_error"] = {
@@ -1048,10 +1093,11 @@ def _recover_element_stresses_with_report_under_lease(
                 "minimum_size": MIN_REFERENCE_S3_RECOVERY_GROUP,
             }
     for reason_name, reason_ids in plan.reference_s3_fallback_reasons.items():
+        reason_set = set(reason_ids)
         selected_reason_ids = [
             int(item.element_id)
             for item in fallback_items
-            if int(item.element_id) in set(reason_ids)
+            if int(item.element_id) in reason_set
         ]
         if selected_reason_ids:
             fallback_reasons[f"qualified_s3_{reason_name}"] = selected_reason_ids
@@ -1069,6 +1115,7 @@ def _recover_element_stresses_with_report_under_lease(
             "recovery_backend": recovery_backend,
             "batch_counts": batch_counts,
             "compiled_batch_count": int(bool(compiled_ids)),
+            "compiled_numba_threads": compiled_threads,
             "compiled_batch_seconds": float(compiled_seconds),
             "qualified_s3_reference_batch_count": int(bool(reference_s3_ids)),
             "qualified_s3_reference_batch_seconds": float(reference_s3_seconds),
@@ -1081,6 +1128,7 @@ def _recover_element_stresses_with_report_under_lease(
             "fallback_element_count": len(fallback_items),
             "fallback_reasons": fallback_reasons,
             "chunk_count": len(chunks) if used_workers > 1 else int(bool(fallback_items)),
+            "q4_planar_batch_route": q4_route,
             "plan_reused": bool(plan_reused),
             "plan_setup_seconds": float(plan.setup_seconds),
             "plan_lookup_seconds": float(plan_lookup_seconds),
