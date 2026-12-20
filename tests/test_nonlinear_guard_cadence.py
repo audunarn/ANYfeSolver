@@ -1745,15 +1745,31 @@ def test_original_q4_source_binding_builder_check_still_passes() -> None:
     its historical pins, on the prior bytes reconstructed through the
     successor, plus the live mechanics closure."""
 
-    revisions = ("e0c5f32ab40e9548ba0ea8981cf5e288ed375a1c",)
-    for revision in revisions:
-        if _git("cat-file", "-e", f"{revision}^{{commit}}").returncode != 0:
-            pytest.skip("historical source-binding revisions are not present")
-    done = subprocess.run(
-        [sys.executable, "-B", str(ROOT / "scripts" / "build_q4_source_binding_20261111.py"), "--check"],
-        cwd=ROOT, capture_output=True, check=False, env=_git_environment(),
-    )
+    script = str(ROOT / "scripts" / "build_q4_source_binding_20261111.py")
+
+    def run(mode: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "-B", script, mode],
+            cwd=ROOT, capture_output=True, check=False, env=_git_environment(),
+        )
+
+    # Portable replay (repository files only) always runs, shallow or not.
+    done = run("--check")
     assert done.returncode == 0, (done.stdout + done.stderr).decode()[-3000:]
+    assert b"PORTABLE_REPLAY_VERIFIED" in done.stdout
+    # The Git replay needs the historical commit (full clone only); a missing
+    # git executable or commit leaves only the portable replay above.
+    try:
+        present = _git("cat-file", "-e", "e0c5f32ab40e9548ba0ea8981cf5e288ed375a1c^{commit}").returncode == 0
+    except FileNotFoundError:
+        return
+    if not present:
+        return
+    # The only successful Git replay in the suite (tests/test_q4_source_binding_replay.py
+    # covers dispatch, refusal and Git-inaccessible paths without repeating it).
+    done = run("--check-git")
+    assert done.returncode == 0, (done.stdout + done.stderr).decode()[-3000:]
+    assert b"ORIGINAL_GIT_VERIFIED" in done.stdout
 
 
 @pytest.mark.parametrize(

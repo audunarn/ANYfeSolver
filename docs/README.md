@@ -91,6 +91,24 @@ These routes have their own contracts and carry no general marine qualification.
 | Source-identity guards | [Native source authority](NATIVE_SOURCE_AUTHORITY.md), [native authority matching](NATIVE_AUTHORITY_DAG.md) |
 | Working rules | [Repository instructions](../AGENTS.md), [ecosystem guide](../ECOSYSTEM_GUIDE.md) |
 
+### Check the historical Q4 source record
+
+From the repository root, run `python scripts/build_q4_source_binding_20261111.py --check`.
+This read-only check works in a source export without Git. It verifies the
+[November 11 binding](reference_cases/e4_pl_source_binding_20261111.json) and the
+[replay manifest](reference_cases/e4_pl_source_binding_20261111_successor.json)
+against pinned hashes before using them. It replays the six recorded changes and
+checks the live mechanics symbols. The manifest preserves the original evidence
+hashes and the line endings needed to reconstruct six upstream source files.
+Its mixed-file line numbers count newline characters from one.
+
+Use `--check-git` instead to compare the replay with the original commits, blobs
+and parents in a full clone. Neither check verifies the contents of the cleared
+archive or grants scientific qualification. To verify retained originals, use
+`--check-original --lineage-dir PATH` with the original `lineage.json` and
+`README.md`. Add `--verify-evidence-files` to require the six cited reports at
+their recorded paths. These strict checks fail when required originals are absent.
+
 ### Adding or changing a public name
 
 1. Export it in the matching group of `__all__` in `src/anyfesolver/__init__.py`,

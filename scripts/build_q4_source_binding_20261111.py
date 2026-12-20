@@ -10,14 +10,39 @@ objects, or (b) a cited constant from the independent comparison evidence
 (q4-source-comparison.json) that is *asserted* against the computed value.  Any
 disagreement is reported as a problem and ``--write`` refuses to write.
 
-Usage (from the repository root, with the historical commits present):
+Usage (from the repository root):
 
-    python scripts/build_q4_source_binding_20261111.py            # dry run
-    python scripts/build_q4_source_binding_20261111.py --write    # write record
-    python scripts/build_q4_source_binding_20261111.py --check    # freshness
-    python scripts/build_q4_source_binding_20261111.py --verify-evidence-files
+    python scripts/build_q4_source_binding_20261111.py --check           # portable replay
+    python scripts/build_q4_source_binding_20261111.py --check-git       # + original Git
+    python scripts/build_q4_source_binding_20261111.py --check-original  # strict original, OUTPUT fresh
+    python scripts/build_q4_source_binding_20261111.py                   # original dry run
+    python scripts/build_q4_source_binding_20261111.py --write           # original, writes record
+    python scripts/build_q4_source_binding_20261111.py --verify-evidence-files  # + six reports
 
-Git is used read-only (cat-file / rev-parse) for historical objects only.
+``--check`` (portable) needs no Git and no external input.  It (1) pins the
+successor manifest ``e4_pl_source_binding_20261111_successor.json`` by length
+and sha256, (2) authenticates the existing OUTPUT record by raw sha256 before
+any node is read, (3) checks the lineage ``chain_sha256``, (4) reconstructs the
+six upstream raw blobs as reverse-spelled LF of the bound live bytes in the
+manifest's physical line endings (``lf``, ``crlf`` or mixed ``lf_lines`` =
+one-based LF line numbers, all others CRLF) and checks their pinned Git ids,
+(5) replays the original six-transition lineage over the record's own nodes
+and (6) requires the full canonical output equal to the authenticated record.
+It never writes.  It reports that the original archive and Git objects were
+NOT checked.  ``--check-git`` does the same replay and additionally checks
+every original Git object, revision, node blob and node parent list.
+
+Original-evidence modes (default dry run, ``--write``, ``--check-original`` and
+``--check`` together with ``--lineage-dir PATH`` or ``--verify-evidence-files``,
+the historical invocations) stay strict: they require the original lineage
+directory and Git, never fall back to the manifest and never manufacture
+original evidence.  The check forms additionally require the existing OUTPUT
+to be byte-identical to the strict rebuild and never write.  Only
+``--verify-evidence-files`` requires all six extra cited reports.  A missing
+Git executable or original input is reported as a problem (exit 1).
+``--check-git`` cannot be combined with original-evidence options, and no check
+mode can be combined with ``--write``.  Git is used read-only (cat-file /
+rev-parse) only in modes that check Git.
 """
 
 from __future__ import annotations
@@ -27,6 +52,7 @@ import ast
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -593,14 +619,30 @@ def lineage_section(expect, problems: list[str], reviewed: Any, current: Any, li
         problems.append(f"lineage evidence missing under {lineage_dir}")
         return {}
     raw = lineage_file.read_bytes()
+    before = len(problems)
     expect("lineage.json whole-file sha256 (vetted input)", hashlib.sha256(raw).hexdigest(), LINEAGE_JSON_SHA256)
     expect("lineage README whole-file sha256 (vetted input)", hashlib.sha256(readme_file.read_bytes()).hexdigest(), LINEAGE_README_SHA256)
-    lineage = strict_json(raw)
+    if len(problems) > before:  # a tampered original is reported, never replayed
+        return {}
+    return replay_lineage(
+        expect, problems, reviewed, current, strict_json(raw),
+        hashlib.sha256(raw).hexdigest().upper(), sha256_upper(readme_file.read_bytes()), check_git=True,
+    )
+
+
+def replay_lineage(
+    expect, problems: list[str], reviewed: Any, current: Any, lineage: Any,
+    lineage_json_sha256: str, readme_sha256: str, *, check_git: bool,
+) -> dict[str, Any]:
+    """The original six-transition replay.  *lineage* is the original
+    lineage.json, or its authenticated copy in the record (portable replay);
+    *check_git* additionally checks every node and parent against Git."""
     nodes_all = [
         {key: node[key] for key in ("blob", "commit", "length", "parents", "sha256")} for node in lineage["nodes"]
     ]
     expect("lineage node count", len(nodes_all), 9)
-    verify_lineage_against_git(problems, nodes_all)
+    if check_git:
+        verify_lineage_against_git(problems, nodes_all)
     expect("lineage reader pin", lineage["original_reader_sha256"], OCT19_AS_REVIEWED_SHA256)
     expect("lineage anchor", lineage["anchor"], REVISIONS["e0c5f32ab"])
     expect("lineage anchor blob", lineage["anchor_blob"], OCT19_RECORD_BLOB)
@@ -640,11 +682,11 @@ def lineage_section(expect, problems: list[str], reviewed: Any, current: Any, li
                     problems.append(f"unexpected merge-parent leaf: {leaf}")
     return {
         "anchor": lineage["anchor"],
-        "lineage_json_sha256": hashlib.sha256(raw).hexdigest().upper(),
+        "lineage_json_sha256": lineage_json_sha256,
         "chain_sha256": _digest(nodes_all),
         "nodes": nodes_all,
         "pin_node": {"blob": pin["blob"], "commit": pin["commit"], "length": pin["length"], "sha256": pin["sha256"]},
-        "readme_sha256": sha256_upper(readme_file.read_bytes()),
+        "readme_sha256": readme_sha256,
         "scientific_transfer_endorsed": False,
     }
 
@@ -681,17 +723,39 @@ def historical_gaps(current: Any, problems: list[str]) -> list[dict[str, Any]]:
 
 
 # ------------------------------------------------------------------ builder
-def build(lineage_dir: Path = LINEAGE_DIR) -> tuple[dict[str, Any], list[str]]:
+def build(
+    lineage_dir: Path = LINEAGE_DIR, *, replay: dict[str, Any] | None = None, use_git: bool = False
+) -> tuple[dict[str, Any], list[str]]:
+    """Build the record.  Default (``replay=None``): the original strict mode,
+    which needs the original lineage directory and Git.  With *replay* (see
+    ``check_replay``): the upstream carrier bytes are rebuilt once per carrier
+    from the bound live bytes in the authenticated physical line endings, and
+    the lineage comes from the authenticated replay inputs.  No Git is used,
+    unless *use_git*, which additionally compares every Git object, revision
+    and node parent."""
     problems: list[str] = []
+    git_on = replay is None or use_git
+    replayed_upstream: dict[str, bytes] = {}
 
     def expect(label: str, actual: object, expected: object) -> None:
         if actual != expected:
             problems.append(f"{label}: computed {actual!r} != cited {expected!r}")
 
-    for key, full in REVISIONS.items():
-        done = subprocess.run(["git", "cat-file", "-e", f"{full}^{{commit}}"], cwd=ROOT, capture_output=True, check=False)
-        if done.returncode != 0:
-            problems.append(f"revision {key} ({full}) is not present in this repository")
+    def upstream_at(rev: str, recorded_path: str) -> bytes | None:
+        if replay is None:
+            return git_blob_at(REVISIONS[rev], recorded_path)
+        data = replayed_upstream.get(recorded_path)
+        if use_git:
+            original = git_blob_at(REVISIONS[rev], recorded_path)
+            if original != data:
+                problems.append(f"{recorded_path} at {rev}: Git object differs from the replayed bytes (or is absent)")
+        return data
+
+    if git_on:
+        for key, full in REVISIONS.items():
+            done = subprocess.run(["git", "cat-file", "-e", f"{full}^{{commit}}"], cwd=ROOT, capture_output=True, check=False)
+            if done.returncode != 0:
+                problems.append(f"revision {key} ({full}) is not present in this repository")
 
     contract = strict_json((ROOT / CONTRACT).read_bytes())
     authority = contract["candidate"]["qualified_q4_mechanics_authority"]
@@ -731,13 +795,20 @@ def build(lineage_dir: Path = LINEAGE_DIR) -> tuple[dict[str, Any], list[str]]:
         raw = read_live(problems, live_path)
         live_lf = lf(raw)
         reverse = reverse_spelling(live_lf)
+        if replay is not None:  # the upstream raw blob: reverse-spelled LF in the authenticated endings
+            rebuilt_upstream = apply_line_endings(problems, name, reverse, replay["upstream_line_endings"].get(name))
+            if git_blob_id(rebuilt_upstream) != UPSTREAM_BLOBS[name]:
+                problems.append(
+                    f"{name}: reconstructed upstream blob {git_blob_id(rebuilt_upstream)} != pinned {UPSTREAM_BLOBS[name]}"
+                )
+            replayed_upstream[recorded_path] = rebuilt_upstream
         raw_blob, lf_blob, lf_sha, reverse_blob = EXPECTED_LIVE[name]
         if name not in PORTABLE_AUTO_TEXT:  # portable files: canonical LF identity only
             expect(f"{name} live raw blob", git_blob_id(raw), raw_blob)
         expect(f"{name} live LF blob", git_blob_id(live_lf), lf_blob)
         expect(f"{name} live LF sha256", sha256_upper(live_lf).lower(), lf_sha)
         expect(f"{name} reverse-spelling blob", git_blob_id(reverse), reverse_blob)
-        upstream_raw = git_blob_at(REVISIONS["e0c5f32ab"], recorded_path)
+        upstream_raw = upstream_at("e0c5f32ab", recorded_path)
         entry: dict[str, Any] = {
             "live_path": live_path,
             "recorded_path": recorded_path,
@@ -749,7 +820,7 @@ def build(lineage_dir: Path = LINEAGE_DIR) -> tuple[dict[str, Any], list[str]]:
         else:
             expect(f"{name} upstream raw blob", git_blob_id(upstream_raw), UPSTREAM_BLOBS[name])
             for rev in ("5c34dc2e4", "a0781c0bc"):
-                other = git_blob_at(REVISIONS[rev], recorded_path)
+                other = upstream_at(rev, recorded_path)
                 expect(f"{name} blob at {rev}", None if other is None else git_blob_id(other), UPSTREAM_BLOBS[name])
             upstream_lf = lf(upstream_raw)
             entry["upstream_raw"] = identity(upstream_raw)
@@ -784,7 +855,7 @@ def build(lineage_dir: Path = LINEAGE_DIR) -> tuple[dict[str, Any], list[str]]:
     expect("closure of the actual live entry bytes",
            (len(actual["symbols"]), aggregate(actual)), (newest["symbol_count"], newest["aggregate_sha256"]))
     expect("symbols of the actual live entry closure", actual["symbols"], newest["symbols"])
-    upstream_source = git_blob_at(REVISIONS["e0c5f32ab"], RECORDED_PREFIX + ENTRY)
+    upstream_source = upstream_at("e0c5f32ab", RECORDED_PREFIX + ENTRY)
     upstream_agg = ""
     upstream_symbols: dict[str, str] = {}
     if upstream_source is not None:
@@ -814,7 +885,13 @@ def build(lineage_dir: Path = LINEAGE_DIR) -> tuple[dict[str, Any], list[str]]:
         alias: {"path": v["path"], "used_attributes": v["used_attributes"], "sha256": v["sha256"].upper()}
         for alias, v in oct19["external_arithmetic_dependencies"].items()
     }
-    lineage = lineage_section(expect, problems, oct19, current_record, lineage_dir)
+    if replay is None:
+        lineage = lineage_section(expect, problems, oct19, current_record, lineage_dir)
+    else:
+        lineage = replay_lineage(
+            expect, problems, oct19, current_record, replay["lineage"],
+            replay["lineage_json_sha256"], replay["readme_sha256"], check_git=use_git,
+        )
     gaps = historical_gaps(current_record, problems)
     expect("historical gap count", len(gaps), 5)
     for gap in gaps:
@@ -920,6 +997,126 @@ def build(lineage_dir: Path = LINEAGE_DIR) -> tuple[dict[str, Any], list[str]]:
     return record, problems
 
 
+# ------------------------------------------------------ repository-only replay
+# The original lineage directory, the six cited reports and (in shallow clones)
+# the historical commits are not available any more.  The successor manifest
+# below, generated from verified Git at 4515a7ca4, carries what is needed to
+# replay the record from repository files alone.  It manufactures no original
+# evidence: the original archive stays unavailable and is reported as such.
+SUCCESSOR_MANIFEST = ROOT / "docs" / "reference_cases" / "e4_pl_source_binding_20261111_successor.json"
+SUCCESSOR_MANIFEST_SHA256 = "F2C84DD6C1008EFFA5B4F821C92419AC0873F4F275D5E3B9768A21179D4B7111"
+SUCCESSOR_MANIFEST_BYTES = 3113
+SUCCESSOR_SCHEMA = "anyfesolver.q4-source-binding-replay-v1"
+SUCCESSOR_RECONSTRUCTED_FROM = "4515a7ca40929264ca73a56e111290edbd5dc0a8"
+OUTPUT_SHA256 = "2716B80F2792574F4720CC282C4368E3E936E5C1353FFF8B63439E72B30F42B1"
+LINEAGE_CHAIN_SHA256 = "C75FA5607256A911999174EE7475B07FDE691ECD5A935F725E2B9F93F06E3BA5"
+MANIFEST_KEYS = frozenset({
+    "binding_sha256", "chain_sha256", "ci_credit", "original_archive_status", "original_sha256",
+    "reconstructed_from", "schema", "scientific_acceptance", "upstream_line_endings",
+})
+STATUS_PORTABLE = "PORTABLE_REPLAY_VERIFIED (repository files only, no Git; original archive and Git objects NOT checked)"
+STATUS_GIT = "PORTABLE_REPLAY_AND_ORIGINAL_GIT_VERIFIED (original Git objects, revisions and node parents checked)"
+STATUS_ORIGINAL = "ORIGINAL_EVIDENCE_AND_GIT_STRICT"
+
+
+def load_successor_manifest(problems: list[str]) -> dict[str, Any] | None:
+    """The manifest, authenticated by its own pinned digest before it is parsed."""
+    if not SUCCESSOR_MANIFEST.is_file():
+        problems.append(f"successor manifest missing: {SUCCESSOR_MANIFEST}")
+        return None
+    raw = SUCCESSOR_MANIFEST.read_bytes()
+    if len(raw) != SUCCESSOR_MANIFEST_BYTES or sha256_upper(raw) != SUCCESSOR_MANIFEST_SHA256:
+        problems.append("successor manifest bytes differ from the pinned length/sha256")
+        return None
+    manifest = strict_json(raw)
+    if not isinstance(manifest, dict) or set(manifest) != MANIFEST_KEYS:
+        problems.append("successor manifest keys differ")
+        return None
+    expected_original = {**EVIDENCE_REPORTS, "lineage.json": LINEAGE_JSON_SHA256, "README.md": LINEAGE_README_SHA256}
+    for label, actual, expected in (
+        ("schema", manifest["schema"], SUCCESSOR_SCHEMA),
+        ("reconstructed_from", manifest["reconstructed_from"], SUCCESSOR_RECONSTRUCTED_FROM),
+        ("binding_sha256", manifest["binding_sha256"], OUTPUT_SHA256),
+        ("chain_sha256", manifest["chain_sha256"], LINEAGE_CHAIN_SHA256),
+        ("ci_credit", manifest["ci_credit"], False),
+        ("scientific_acceptance", manifest["scientific_acceptance"], False),
+        ("original_archive_status", manifest["original_archive_status"], "unavailable_at_reconstruction"),
+        ("original_sha256", manifest["original_sha256"], expected_original),
+        ("upstream_line_endings carriers", sorted(manifest["upstream_line_endings"]), sorted(CARRIERS)),
+    ):
+        if actual != expected:
+            problems.append(f"successor manifest {label} differs from the pinned value")
+    return None if problems else manifest
+
+
+def apply_line_endings(problems: list[str], name: str, data: bytes, spec: object) -> bytes:
+    """Physical form of LF *data*: ``"lf"``, ``"crlf"`` or ``{"lf_lines": [...]}``
+    (one-based positions of the newline-terminated lines that stay LF, all
+    others CRLF).  Anything else is a problem."""
+    if b"\r" in data:
+        problems.append(f"{name}: canonical bytes contain a carriage return")
+    if spec == "lf":
+        return data
+    if spec == "crlf":
+        return data.replace(b"\n", b"\r\n")
+    if not (isinstance(spec, dict) and set(spec) == {"lf_lines"} and isinstance(spec["lf_lines"], list)):
+        problems.append(f"{name}: unsupported line-ending specification")
+        return data
+    keep = spec["lf_lines"]
+    lines = _DELTA_LINE.findall(data)
+    terminated = {i for i, line in enumerate(lines, 1) if line.endswith(b"\n")}
+    if not (
+        all(type(n) is int for n in keep) and keep == sorted(set(keep)) and set(keep) <= terminated
+    ):
+        problems.append(f"{name}: lf_lines are not sorted unique newline-terminated line numbers")
+        return data
+    keep_set = set(keep)
+    return b"".join(
+        line if i in keep_set or not line.endswith(b"\n") else line[:-1] + b"\r\n"
+        for i, line in enumerate(lines, 1)
+    )
+
+
+def check_replay(use_git: bool) -> tuple[list[str], bytes | None]:
+    """Portable (``use_git`` False) or Git-additional replay.  Returns the
+    problems and the authenticated OUTPUT bytes; no file is ever written."""
+    problems: list[str] = []
+    manifest = load_successor_manifest(problems)
+    if manifest is None:
+        return problems, None
+    if not OUTPUT.is_file():
+        return [f"existing binding record missing: {OUTPUT}"], None
+    raw = OUTPUT.read_bytes()
+    if sha256_upper(raw) != OUTPUT_SHA256 or sha256_upper(raw) != manifest["binding_sha256"]:
+        return ["existing binding record is not authenticated by the pinned sha256; nodes not read"], None
+    record = strict_json(raw)
+    lineage = record["historical_record_lineage"]
+    nodes = lineage["nodes"]
+    if _digest(nodes) != LINEAGE_CHAIN_SHA256 or lineage["chain_sha256"] != manifest["chain_sha256"]:
+        return ["lineage chain_sha256 differs from the pin"], None
+    original = manifest["original_sha256"]
+    for key, name in (("lineage_json_sha256", "lineage.json"), ("readme_sha256", "README.md")):
+        if lineage[key].lower() != original[name]:
+            problems.append(f"record {key} differs from the manifest")
+    if problems:
+        return problems, None
+    replay = {
+        "upstream_line_endings": manifest["upstream_line_endings"],
+        "lineage_json_sha256": lineage["lineage_json_sha256"],
+        "readme_sha256": lineage["readme_sha256"],
+        # anchor facts are the module's pinned constants, as in the original check
+        "lineage": {
+            "anchor": lineage["anchor"], "anchor_blob": OCT19_RECORD_BLOB,
+            "original_reader_sha256": OCT19_AS_REVIEWED_SHA256, "nodes": nodes,
+        },
+    }
+    rebuilt, built = build(replay=replay, use_git=use_git)
+    problems += built
+    if canonical_bytes(rebuilt) != raw:
+        problems.append("replayed record differs from the authenticated existing binding record")
+    return problems, raw
+
+
 def verify_evidence_files() -> list[str]:
     out = []
     for path, expected in EVIDENCE_REPORTS.items():
@@ -931,27 +1128,82 @@ def verify_evidence_files() -> list[str]:
     return out
 
 
+def run_original(lineage_dir: Path, verify_files: bool) -> tuple[bytes | None, list[str]]:
+    """Strict original build.  Any failure, including a missing Git executable
+    or a missing original input, is a reported problem (never a fallback)."""
+    try:
+        record, problems = build(lineage_dir)
+        if verify_files:
+            problems = problems + verify_evidence_files()
+        return canonical_bytes(record), problems
+    except FileNotFoundError as error:
+        if shutil.which("git") is None or error.filename in (None, "git"):
+            return None, [f"original-evidence mode needs the git executable, which is not available: {error}"]
+        return None, [f"original-evidence mode input missing: {error}"]
+    except Exception as error:  # tampered or inaccessible original input
+        return None, [f"original-evidence build failed: {type(error).__name__}: {error}"]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--write", action="store_true", help="write the record when there are no problems")
-    parser.add_argument("--check", action="store_true", help="fail unless the on-disk record is fresh")
-    parser.add_argument("--verify-evidence-files", action="store_true")
-    parser.add_argument("--lineage-dir", type=Path, default=LINEAGE_DIR, help="directory with lineage.json and README.md")
+    parser.add_argument("--check", action="store_true",
+                        help="portable replay of the existing record from repository files only (no Git, no original "
+                             "evidence); with --lineage-dir or --verify-evidence-files: the strict original check")
+    parser.add_argument("--check-git", action="store_true",
+                        help="portable replay plus every original Git object, revision and node parent")
+    parser.add_argument("--check-original", action="store_true",
+                        help="strict original check (original lineage, Git, byte-identical OUTPUT) with default inputs; never writes")
+    parser.add_argument("--verify-evidence-files", action="store_true",
+                        help="original mode: all six cited reports must exist with their pinned digests")
+    parser.add_argument("--lineage-dir", type=Path, default=None,
+                        help=f"original mode: directory with lineage.json and README.md (default {LINEAGE_DIR})")
     args = parser.parse_args(argv)
-    record, problems = build(args.lineage_dir)
-    if args.verify_evidence_files:
-        problems += verify_evidence_files()
-    data = canonical_bytes(record)
-    print(f"record sha256 (would-be bytes): {sha256_upper(data)} ({len(data)} bytes)")
+    extras = args.verify_evidence_files or args.lineage_dir is not None
+    original_check = args.check_original or (args.check and extras)
+    replay_mode = (args.check or args.check_git) and not original_check
+    if args.check and args.check_git:
+        parser.error("--check and --check-git are mutually exclusive")
+    if args.check and args.check_original:
+        parser.error("--check and --check-original are mutually exclusive")
+    if args.check_git and args.check_original:
+        parser.error("--check-git and --check-original are mutually exclusive")
+    if args.write and (args.check or args.check_git or args.check_original):
+        parser.error("--write cannot be combined with any check mode")
+    if args.check_git and extras:
+        parser.error("--check-git replays repository files and Git only and cannot be combined with "
+                     "--verify-evidence-files or --lineage-dir (original-evidence options)")
+    if replay_mode:
+        try:
+            problems, raw = check_replay(use_git=args.check_git)
+        except Exception as error:  # tampered or inaccessible input: a meaningful nonzero exit
+            problems, raw = [f"replay failed: {type(error).__name__}: {error}"], None
+        for problem in problems:
+            print(f"PROBLEM: {problem}", file=sys.stderr)
+        if problems or raw is None:
+            print("status: REPLAY_FAILED", file=sys.stderr)
+            return 1
+        print(f"record sha256 (authenticated, replayed): {sha256_upper(raw)} ({len(raw)} bytes)")
+        print(f"status: {STATUS_GIT if args.check_git else STATUS_PORTABLE}")
+        return 0
+    data, problems = run_original(
+        args.lineage_dir if args.lineage_dir is not None else LINEAGE_DIR, args.verify_evidence_files
+    )
+    # Only a complete original build (no problems) is meaningful to compare or to report.
+    complete = data is not None and not problems
+    if original_check:  # full-byte freshness of the existing record against the strict rebuild
+        if not OUTPUT.is_file():
+            problems.append(f"existing binding record missing: {OUTPUT}")
+        elif complete and OUTPUT.read_bytes() != data:
+            problems.append("existing binding record is not byte-identical to the strict original rebuild (OUTPUT not fresh)")
+    if complete:
+        print(f"record sha256 (would-be bytes): {sha256_upper(data)} ({len(data)} bytes)")
+        print(f"status: {STATUS_ORIGINAL}")
     for problem in problems:
         print(f"PROBLEM: {problem}", file=sys.stderr)
-    if problems:
+    if problems or data is None:
         return 1
-    if args.check:
-        if not OUTPUT.is_file() or OUTPUT.read_bytes() != data:
-            print("record missing or stale", file=sys.stderr)
-            return 1
-    elif args.write:
+    if args.write:
         OUTPUT.write_bytes(data)
         print(f"wrote {OUTPUT.relative_to(ROOT).as_posix()}")
     return 0
