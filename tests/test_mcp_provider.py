@@ -63,3 +63,10 @@ def test_conforms():
     from anymcp.check import check_target
 
     assert check_target("solver", "anyfesolver.mcp_provider:provider") == []
+
+
+def test_status_reports_a_jit_disabled_in_numba(session, monkeypatch):
+    numba = pytest.importorskip("numba")
+    monkeypatch.setattr(numba.config, "DISABLE_JIT", 1)
+    jit = session.call("status", {})["jit"]
+    assert jit == {"enabled": False, "backend": "python", "disabled_reason": "numba_disable_jit"}

@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from importlib import import_module, metadata
 from importlib.util import find_spec
 import platform
+import sys
 
 __all__ = ["provider"]
 
@@ -159,6 +160,10 @@ class _Session:
         for label, module in _OPTIONAL:
             optional[label] = {"module": module, "installed": find_spec(module) is not None}
         jit = jit_diagnostics()
+        # Numba itself can be told to run every kernel as plain Python.
+        config = getattr(sys.modules.get("numba"), "config", None)
+        if jit["enabled"] and getattr(config, "DISABLE_JIT", False):
+            jit = {"enabled": False, "backend": "python", "disabled_reason": "numba_disable_jit"}
         return {
             "version": __version__,
             "python": platform.python_version(),
