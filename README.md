@@ -312,6 +312,18 @@ the executable on `PATH`, in `ANYSOLVER_CALCULIX_EXECUTABLE` or given by
 pass. [Quality control](docs/QUALITY_CONTROL.md) describes the checks for each
 development, integration and release step.
 
+## Use from an LLM (MCP)
+
+The package registers the `solver` domain for the `anymcp` host (entry point
+group `anymcp.providers`). It offers read-only `status`, `element_types` and
+`capabilities`.
+
+Limits: nothing is solved and no model is accepted. A solver model is a set of
+Python objects without a document format, so models are built and solved
+through the ANYfem domain `fem`. `capabilities` lists declared scope and
+limitations without running the verification gates, and the general-contact and
+stiffened-shell reports, which need a model or analysis object, are not offered.
+
 ## License
 
 Starting with version 0.4.0, this project is licensed under the Mozilla Public

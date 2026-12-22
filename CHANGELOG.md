@@ -56,6 +56,9 @@
 
 ### Other changes
 
+- Add the read-only `solver` domain for the `anymcp` MCP host
+  (`anyfesolver.mcp_provider`): runtimes, element formulations and declared
+  capabilities. Nothing is solved; no new dependency.
 - `CapacityWorkflowConfig` refuses `copy_model=False`, which changed the caller's
   model without warning ([#73](https://github.com/audunarn/ANYfeSolver/pull/73)).
 - The inertia-relief mechanism check finishes on large models. Its second
