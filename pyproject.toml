@@ -52,6 +52,9 @@ Homepage = "https://github.com/audunarn/ANYfeSolver"
 Repository = "https://github.com/audunarn/ANYfeSolver"
 Issues = "https://github.com/audunarn/ANYfeSolver/issues"
 
+[project.entry-points."anymcp.providers"]
+solver = "anyfesolver.mcp_provider:provider"
+
 [tool.setuptools]
 package-dir = { "" = "src" }
 

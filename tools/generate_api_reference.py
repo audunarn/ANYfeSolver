@@ -161,6 +161,7 @@ TOPIC_MODULE = {"Material": "materials"}
 ENTRY_MODULES = {
     "Application facades": {
         "runtime": "ARCHITECTURE.md",
+        "mcp_provider": None,
         "b3_ge": "B3_GE_PRODUCTION_OPT_IN.md",
         "ge_beam3_native": "GE_BEAM3_NATIVE_WORKFLOWS.md",
         "general_contact": "GENERAL_CONTACT_STATIC_CANDIDATE.md",

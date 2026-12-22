@@ -632,6 +632,7 @@ Import these as `anyfesolver.<module>`. Development routes state their limits in
 | Module | Purpose | Main names | Guide |
 |---|---|---|---|
 | `runtime` | Headless runtime meshing and analysis facade for ANYfeSolver | `LightweightFEMConfig`, `run_production_fem`, `resolve_runtime_analysis`, `LightweightFEMResult`; [all 17](#names-by-module) | [ARCHITECTURE](ARCHITECTURE.md) |
+| `mcp_provider` | MCP provider for ANYfeSolver (domain `solver`): read-only information | `provider` | Module docstring |
 | `b3_ge` | Workflow for the geometrically exact three-node beam; selected explicitly | `define_beam`, `create_analysis`, `create_coupled_analysis`, `create_stiffened_shell_analysis`; [all 32](#names-by-module) | [B3_GE_PRODUCTION_OPT_IN](B3_GE_PRODUCTION_OPT_IN.md) |
 | `ge_beam3_native` | Lower-level interface of the geometrically exact three-node beam; import it with `from anyfesolver import ge_beam3_native as beam` (the linked guide is frozen and still writes `anysolver`) | `define_beam`, `create_analysis`, `create_coupled_analysis`, `workflow_provenance`; [all 27](#names-by-module) | [GE_BEAM3_NATIVE_WORKFLOWS](GE_BEAM3_NATIVE_WORKFLOWS.md) |
 | `general_contact` | Opt-in contact definitions and coupled static contact profiles | `ContactDefinition`, `solve_static_contact_path`, `solve_transient_contact`, `validate_general_contact`, `report_general_contact_capability`; [all 70](#names-by-module) | [GENERAL_CONTACT_STATIC_CANDIDATE](GENERAL_CONTACT_STATIC_CANDIDATE.md) |
