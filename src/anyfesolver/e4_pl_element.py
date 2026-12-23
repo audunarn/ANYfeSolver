@@ -2142,7 +2142,7 @@ def _local_jacobian_scale(local: np.ndarray) -> float:
     return scale
 
 
-def _reads_plain_q4_stiffness_inputs(mesh: Any, material: Any, section: Any) -> bool:
+def _reads_plain_q4_stiffness_inputs(mesh: Any, material: Any, element: Any) -> bool:
     """True when reading the stiffness key inputs can run no foreign code.
 
     The authority recheck after an observation exists because the observation
@@ -2151,11 +2151,16 @@ def _reads_plain_q4_stiffness_inputs(mesh: Any, material: Any, section: Any) -> 
     code on plain data, as in ``_guarded_float`` and ``_guarded_array``: the
     check made just before these reads still holds after them.  Everything else
     (a derived class, an instance override, a foreign key or scalar, element
-    activity, a generalized section) returns False and keeps every recheck.
+    activity, a generalized or missing section) returns False and keeps every
+    recheck, in the original order.
     """
 
+    namespace = object.__getattribute__(element, "__dict__")
+    if type(namespace) is not dict or not _q4_all_exact_type(namespace, str):
+        return False
     if (
-        section is not None
+        "shell_section" not in namespace
+        or namespace["shell_section"] is not None
         or type(mesh) is not FEMesh
         or type(material) is not _IsotropicMaterial
     ):
@@ -5561,7 +5566,7 @@ class QualifiedE4PLShellElement(
         recheck()
         observe = (
             None
-            if _reads_plain_q4_stiffness_inputs(mesh, material, self.shell_section)
+            if _reads_plain_q4_stiffness_inputs(mesh, material, self)
             else recheck
         )
         revision_reader = _guarded_observe_attribute(
@@ -5651,7 +5656,7 @@ class QualifiedE4PLShellElement(
         )
         observe = (
             None
-            if _reads_plain_q4_stiffness_inputs(mesh, material, self.shell_section)
+            if _reads_plain_q4_stiffness_inputs(mesh, material, self)
             else recheck
         )
         guard = (

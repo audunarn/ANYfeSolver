@@ -162,3 +162,13 @@ def test_an_edited_plain_material_is_not_served_from_the_cache():
     _fields(_steel(fresh))["elastic_modulus"] = 2.0 * E
     np.testing.assert_array_equal(second.toarray(), _assembled(fresh).toarray())
     assert abs(second - first).max() > 0.0
+
+
+def test_a_missing_section_field_keeps_the_original_error_order():
+    # The material is read before the section: its error comes first.
+    model = _plate(1)
+    element, material = model.mesh.elements[1], _steel(model)
+    dict.pop(_fields(element), "shell_section")
+    dict.__setitem__(_fields(material), "poisson_ratio", -1.0)
+    with pytest.raises(ZeroDivisionError):
+        element._qualified_stiffness_cache_key(model.mesh, material)
