@@ -83,8 +83,40 @@ def _plain_material(material: Any) -> bool:
     )
 
 
+def _plain_counter(token: Any) -> bool:
+    """True for the package's own mutation counter holding one exact integer."""
+
+    from .fe_core import _QualifiedMutationEpoch
+
+    if type(token) is not _QualifiedMutationEpoch and type(token) is not list:
+        return False
+    return list.__len__(token) == 1 and type(list.__getitem__(token, 0)) is int
+
+
+def _plain_value(name: str, value: Any) -> bool:
+    if name == "node_ids":
+        return type(value) is tuple  # its members: ``_corner_coordinates``
+    if name == "_qualified_direct_state_token":
+        return _plain_counter(value)
+    if name == "_qualified_direct_state_tokens":
+        return type(value) is list and all(_plain_counter(token) for token in value)
+    kind = type(value)
+    return (
+        value is None
+        or kind is float
+        or kind is int
+        or kind is bool
+        or kind is str
+        or (kind is np.ndarray and value.dtype == np.float64)
+    )
+
+
 def _plain_element(element: Any) -> bool:
-    """True for an exact element holding only plain values the formation reads."""
+    """True for an exact element whose every stored value is plain.
+
+    All of them, not only those the formation reads: the shared route reads
+    some of them less often than the element's own.
+    """
 
     from .e4_pl_element import QualifiedE4PLShellElement
 
@@ -93,8 +125,8 @@ def _plain_element(element: Any) -> bool:
     owned = object.__getattribute__(element, "__dict__")
     if type(owned) is not dict:
         return False
-    for name in owned:
-        if type(name) is not str:
+    for name, value in owned.items():
+        if type(name) is not str or not _plain_value(name, value):
             return False
     for name in ("shell_section", "material_direction", "reference_normal"):
         if name not in owned or owned[name] is not None:
@@ -193,11 +225,13 @@ class _Shape:
                 self._made = self._form(element, material)
             except Exception:  # noqa: BLE001 - each facet then reports its own
                 self._made = False
-        made = self._made or None
+        return self._made or None
+
+    def passed(self) -> None:
+        """One distinct facet is done, formed here or not."""
         self._left -= 1
-        if self._left <= 0 and made is not None:
-            self._made = None  # the last one: do not hold the matrices
-        return made
+        if self._left <= 0:
+            self._made = False  # after the last one hold no matrices
 
     def _form(self, element: Any, material: Any) -> Any:
         from . import e4_pl_element as q4
@@ -235,11 +269,21 @@ class ShapeReuse:
     def components(self, element: Any, material: Any, cache_key: tuple) -> Optional[dict[str, Any]]:
         """The components of *element*, or ``None`` to compute them as usual."""
 
-        from . import e4_pl_element as q4
-
         entry = self._facets.get(id(element))
         if entry is None:
             return None
+        try:
+            return self._components(entry, element, material, cache_key)
+        finally:
+            # The caller asks once per cache key: it then holds the result,
+            # or computes it, or stops at its error.
+            entry[0].passed()
+
+    def _components(
+        self, entry: tuple, element: Any, material: Any, cache_key: tuple
+    ) -> Optional[dict[str, Any]]:
+        from . import e4_pl_element as q4
+
         shape, relative, corners, known, scalars = entry
         if material is not known or cache_key[_SHAPE] != relative or _key_scalars(cache_key) != scalars:
             return None
@@ -320,6 +364,7 @@ def prepare(model: Any, items: Sequence[tuple[Any, Any]], mesh: Any) -> Optional
         or not isinstance(materials, dict)
         or not _q4_all_exact_type(dict.keys(nodes), int)
         or not _q4_all_exact_type(dict.keys(materials), str)
+        or not _plain_counter(owned_mesh.get("_qualified_direct_state_token"))
     ):
         return None
 
@@ -340,7 +385,7 @@ def prepare(model: Any, items: Sequence[tuple[Any, Any]], mesh: Any) -> Optional
         warm = owned.get("_qualified_components") is not None
         cold += not warm
         name = owned.get("material_name")
-        if warm or type(name) is not str:
+        if warm or type(name) is not str or not name:
             plain.append(None)
             continue
         if name not in known:

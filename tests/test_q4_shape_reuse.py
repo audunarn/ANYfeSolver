@@ -513,6 +513,70 @@ def test_with_element_activity_every_observation_is_kept():
     assert outcome(count - 1, equal) == ("sequence read", count - 1)
 
 
+@pytest.mark.parametrize("victim", (1, 2, 5))
+def test_a_foreign_private_value_keeps_every_observation(victim):
+    def outcome(limit, shapes):
+        calls = []
+
+        class Revision(int):
+            def __int__(self):
+                calls.append(1)
+                if len(calls) == limit:
+                    raise ValueError("late read")
+                return 0
+
+        model = _loose(_filled(shapes))
+        model.mesh.elements[victim].__dict__["_qualified_plan_state_revision"] = Revision(0)
+        try:
+            A.assemble_stiffness_matrix(model)
+        except ValueError as error:
+            return str(error), len(calls)
+        return None, len(calls)
+
+    equal, different = _turned(2), _turned(2)
+    different[1] = different[1] * 1.01
+    count = outcome(None, different)[1]
+    assert count > 0 and outcome(None, equal) == (None, count)
+    assert outcome(count, equal) == ("late read", count)
+
+
+@pytest.mark.parametrize("name", (
+    "thickness", "drilling_stabilization", "material_angle_deg", "director_polarity", "element_id",
+    "reduced_integration", "_is_4node", "_nl_cache", "_internal_forces", "added",
+))
+def test_any_foreign_stored_value_leaves_the_element_out(name):
+    model = _loose(_turned(1))
+    element = model.mesh.elements[1]
+    assert R._plain_element(element)
+    kind = type(element.__dict__.get(name))
+    base = kind if kind in (int, float, str) else int
+    element.__dict__[name] = type("Foreign", (base,), {})(element.__dict__.get(name) or 0)
+    assert not R._plain_element(element)
+
+
+def test_a_facet_that_declines_does_not_hold_the_shared_matrices(monkeypatch):
+    prepared, prepare, form = [], R.prepare, R.ShapeReuse._components
+    monkeypatch.setattr(R, "prepare", lambda *a: prepared.append(prepare(*a)) or prepared[-1])
+    asked = []
+
+    def declining(self, entry, *arguments):
+        asked.append(entry[0])
+        return None if len(asked) == 2 else form(self, entry, *arguments)
+
+    monkeypatch.setattr(R.ShapeReuse, "_components", declining)
+    A.assemble_stiffness_matrix(_loose(_filled(_turned(2))))
+    assert len(asked) == 2 and asked[0] is asked[1]
+    assert asked[0]._left == 0 and not asked[0]._made and prepared[0].reused == 0
+
+
+def test_an_empty_material_name_is_left_to_the_model():
+    model = _loose(_filled(_turned(2)))
+    model.materials[""] = model.materials["steel"]
+    model.current_material = "default"
+    model.mesh.elements[2].material_name = ""
+    assert "reused_shape_count" not in A.assemble_stiffness_matrix(model)[1]["diagnostics"]["qualified_e4_pl_stiffness"]
+
+
 def test_an_overflowing_facet_does_not_hide_the_first_error():
     model = _loose(_filled([_rectangle(0.0), _rectangle(0.4)]))
     for node in range(8, 12):
