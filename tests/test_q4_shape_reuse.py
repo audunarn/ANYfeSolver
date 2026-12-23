@@ -554,6 +554,28 @@ def test_any_foreign_stored_value_leaves_the_element_out(name):
     assert not R._plain_element(element)
 
 
+def test_the_stored_names_are_those_of_a_new_element():
+    assert set(_loose(_turned(1)).mesh.elements[1].__dict__) == R._STORED
+
+
+@pytest.mark.parametrize("name", sorted(R._STORED))
+def test_a_missing_stored_value_gives_the_original_outcome(small_models, name):
+    def outcome(threshold):
+        R.MIN_ELEMENTS = threshold
+        model = _loose(_turned(3))
+        dict.pop(model.mesh.elements[2].__dict__, name)
+        try:
+            return A.assemble_stiffness_matrix(model)[0].toarray()
+        except Exception as error:  # noqa: BLE001 - any refusal, compared below
+            return type(error), str(error)
+
+    without, reused = outcome(10**9), outcome(1)
+    if isinstance(without, tuple):
+        assert reused == without
+    else:
+        np.testing.assert_allclose(reused, without, rtol=0, atol=1e-12 * np.abs(without).max())
+
+
 def test_a_facet_that_declines_does_not_hold_the_shared_matrices(monkeypatch):
     prepared, prepare, form = [], R.prepare, R.ShapeReuse._components
     monkeypatch.setattr(R, "prepare", lambda *a: prepared.append(prepare(*a)) or prepared[-1])

@@ -83,6 +83,47 @@ def _plain_material(material: Any) -> bool:
     )
 
 
+#: Everything a new element stores.  One that lacks any of it is left to the
+#: ordinary route and its error.
+_STORED = frozenset(
+    {
+        "_hourglass_stiffness_matrix",
+        "_internal_forces",
+        "_is_3node",
+        "_is_4node",
+        "_is_6node",
+        "_is_8node",
+        "_is_quadrilateral",
+        "_is_triangular",
+        "_mass_matrix",
+        "_nl_cache",
+        "_nl_cache_key",
+        "_qualified_cache_key",
+        "_qualified_component_guard",
+        "_qualified_components",
+        "_qualified_direct_state_token",
+        "_qualified_direct_state_tokens",
+        "_qualified_plan_state_revision",
+        "_stiffness_matrix",
+        "director_polarity",
+        "drilling_stabilization",
+        "element_id",
+        "hourglass_stabilization",
+        "material_angle_deg",
+        "material_direction",
+        "material_name",
+        "node_ids",
+        "pl_stabilization",
+        "planar_tolerance",
+        "reduced_integration",
+        "reference_normal",
+        "shell_section",
+        "thickness",
+        "warped_formulation",
+    }
+)
+
+
 def _plain_counter(token: Any) -> bool:
     """True for the package's own mutation counter holding one exact integer."""
 
@@ -128,6 +169,8 @@ def _plain_element(element: Any) -> bool:
     for name, value in owned.items():
         if type(name) is not str or not _plain_value(name, value):
             return False
+    if not _STORED <= owned.keys():
+        return False
     for name in ("shell_section", "material_direction", "reference_normal"):
         if name not in owned or owned[name] is not None:
             return False
