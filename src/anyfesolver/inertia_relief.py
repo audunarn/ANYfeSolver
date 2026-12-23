@@ -212,8 +212,13 @@ def _admit(model: Any, load_case: Any) -> None:
     if len(components) != 1:
         raise InertiaReliefError("Inertia relief requires one connected body; disconnected node groups found",
                                  code="disconnected_body", node_groups=components)
+    # Both beam/shell couplings are massless and carry only homogeneous MPCs. An
+    # interpolated coupling whose stored offset disagrees with the geometry strains
+    # the body under rigid motion; the rigid-mode gates of the solve refuse that.
+    from .mesh_gen import InterpolatedBeamShellMPCElement
     for eid, element in model.mesh.elements.items():
-        if not isinstance(element, (BeamElement, ShellElement, CoupledBeamShellElement)):
+        if not isinstance(element, (BeamElement, ShellElement, CoupledBeamShellElement,
+                                    InterpolatedBeamShellMPCElement)):
             raise InertiaReliefError(f"Element {eid} has no admitted linear beam/shell profile", code="unsupported_element")
     for node in model.mesh.nodes.values():
         if (len(node.dofs) != 6 or len(set(node.dofs)) != 6
@@ -921,6 +926,31 @@ class _Stage1BudgetExhausted(Exception):
 # 338-7,325; the refined bars need 25,474 (resolved) and 27,138 (refused);
 # folded or flat S355 plates of 294 DOFs and more did not finish within 40,000.
 _STAGE1_APPLICATION_BUDGET = 8000
+# From this many free DOFs the certificate runs first (see _mechanism_check).
+# Measured on the 385,992-DOF tripod: stage 1 used its whole budget in 512 s
+# without a verdict; the certificate then decided in 11 s.
+_CERTIFICATE_FIRST_DOFS = 20_000
+
+
+def _rigid_basis_and_zero_rows(K: sparse.csr_matrix, R: np.ndarray,
+                               scale: np.ndarray) -> tuple[np.ndarray, list[int]]:
+    """Orthonormal scaled rigid basis, and zero-stiffness DOFs that are not rigid motion."""
+    modes = R / scale[:, None]
+    modes /= np.linalg.norm(modes, axis=0)
+    U, _ = np.linalg.qr(modes, mode="reduced")
+    rows = np.asarray(abs(K).sum(axis=1)).ravel()
+    empty = np.flatnonzero(rows == 0.)
+    # An MPC can make a single independent coordinate an entire rigid
+    # translation. A zero row is an extra mechanism only outside span(U).
+    # More than six independent zero rows cannot fit a rank-six space.
+    extra = empty.tolist() if empty.size > 6 else []
+    if empty.size <= 6:
+        for index in empty:
+            residual = -U @ U[index, :]
+            residual[index] += 1.
+            if np.linalg.norm(residual) > _ERROR_LIMIT:
+                extra.append(int(index))
+    return U, extra
 
 
 def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
@@ -937,24 +967,9 @@ def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndar
     if n == 6:
         return {"status": "resolved", "elastic_dimension": 0, "minimum_eigenvalue": None,
                 "eigenpair_residual": 0., "iterations": 0}
-    modes = R / scale[:, None]
-    modes /= np.linalg.norm(modes, axis=0)
-    U, _ = np.linalg.qr(modes, mode="reduced")
-    rows = np.asarray(abs(K).sum(axis=1)).ravel()
-    empty = np.flatnonzero(rows == 0.)
-    if empty.size:
-        # An MPC can make a single independent coordinate an entire rigid
-        # translation. A zero row is an extra mechanism only outside span(U).
-        # More than six independent zero rows cannot fit a rank-six space.
-        extra = empty.tolist() if empty.size > 6 else []
-        if empty.size <= 6:
-            for index in empty:
-                residual = -U @ U[index, :]
-                residual[index] += 1.
-                if np.linalg.norm(residual) > _ERROR_LIMIT:
-                    extra.append(int(index))
-        if extra:
-            return {"status": "mechanism", "zero_stiffness_reduced_dofs": extra}
+    U, extra = _rigid_basis_and_zero_rows(K, R, scale)
+    if extra:
+        return {"status": "mechanism", "zero_stiffness_reduced_dofs": extra}
     A = sparse.diags(scale) @ K @ sparse.diags(scale)
     norm = float(np.max(np.asarray(abs(A).sum(axis=1)).ravel()))
     if not np.isfinite(norm) or norm <= 0:
@@ -1014,6 +1029,17 @@ def _stage2(K: Any, R: np.ndarray, scale: np.ndarray, token: Any) -> dict[str, A
     return _certified_mechanism_check(K, R, scale, token)
 
 
+def _guarded_stage2(K: Any, R: np.ndarray, scale: np.ndarray, token: Any) -> dict[str, Any]:
+    """Stage 2 where any exception but a cancellation is an unresolved outcome."""
+    try:
+        return _stage2(K, R, scale, token)
+    except Exception as exc:
+        from .control import SolveCancelled
+        if isinstance(exc, SolveCancelled):
+            raise
+        return {"status": "unresolved", "error": f"stage 2 raised {type(exc).__name__}: {exc}"}
+
+
 def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                      token: Any) -> dict[str, Any]:
     """Main's classifier, with a budget and a certificate for admitted input only.
@@ -1022,6 +1048,10 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
        canonical, finite, plain float64 CSR stiffness gets main's classifier
        without a budget, on the caller's K itself, exactly as main runs it.
        Admission writes nothing to K.
+       From ``_CERTIFICATE_FIRST_DOFS`` free DOFs the certificate runs before
+       stage 1, and only its ``resolved`` is used: a proof of the bound that
+       stage 1 estimates. Every other outcome continues below unchanged, with
+       that stage-2 outcome reused instead of computed again.
     1. Stage 1 (main's classifier) on the read-only twin of an admitted K,
        under the operator-application budget: a verdict within it is main's,
        with no import, environment write or warning added.
@@ -1038,16 +1068,19 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
         main = _lanczos_mechanism_check(K, R, scale, token, float("inf"))
         return {**main, "decided_by": "stage1_lanczos", "stage2_inadmissible": reason}
     budget = int(_STAGE1_APPLICATION_BUDGET)
+    second = None
+    # The count bounds only the elastic complement: with a rigid-mode stiffness
+    # error above the gate it could pass a loose DOF, so zero rows go to stage 1.
+    if twin.shape[0] >= _CERTIFICATE_FIRST_DOFS and not _rigid_basis_and_zero_rows(twin, R, scale)[1]:
+        second = _guarded_stage2(twin, R, scale, token)
+        if second["status"] == "resolved":
+            return {"decided_by": "stage2_certificate", **second, "stage1_application_budget": 0,
+                    "certificate_first": True}
     first = _lanczos_mechanism_check(twin, R, scale, token, budget)
     if first is not None:
         return {**first, "decided_by": "stage1_lanczos"}
-    try:
-        second = _stage2(twin, R, scale, token)
-    except Exception as exc:
-        from .control import SolveCancelled
-        if isinstance(exc, SolveCancelled):
-            raise
-        second = {"status": "unresolved", "error": f"stage 2 raised {type(exc).__name__}: {exc}"}
+    if second is None:
+        second = _guarded_stage2(twin, R, scale, token)
     if second["status"] == "resolved" or second.get("refusal") in _STAGE2_REFUSALS:
         return {"decided_by": "stage2_certificate", **second, "stage1_application_budget": budget}
     third = _lanczos_mechanism_check(twin, R, scale, token, float("inf"))
