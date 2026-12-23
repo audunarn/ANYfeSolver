@@ -8,6 +8,7 @@ preflight checks can lock the supported architecture.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -249,6 +250,47 @@ def _issue(
     )
 
 
+def _plain_q4_coordinates(element: Any, mesh: Any) -> Optional[np.ndarray]:
+    """Corner coordinates of an exact qualified Q4, or ``None`` when not plain.
+
+    Mesh-quality measurement only.  The element's own reader rechecks the whole
+    runtime authority at every coordinate, which mechanics needs and a shape
+    check does not.  Anything but plain finite data in this package's own node
+    and mesh classes returns ``None``: the element's reader then answers, and
+    reports its own error.
+    """
+
+    from .e4_pl_element import QualifiedE4PLShellElement
+    from .fe_core import FEMesh, Node, _QualifiedStateMapping
+
+    if type(element) is not QualifiedE4PLShellElement or type(mesh) is not FEMesh:
+        return None
+    namespace = object.__getattribute__(element, "__dict__")
+    mesh_namespace = object.__getattribute__(mesh, "__dict__")
+    node_ids = dict.get(namespace, "node_ids")
+    nodes = dict.get(mesh_namespace, "nodes")
+    if (
+        "get_node_coordinates" in namespace
+        or "get_node" in mesh_namespace
+        or type(node_ids) not in (list, tuple)
+        or len(node_ids) != 4
+        or type(nodes) not in (dict, _QualifiedStateMapping)
+    ):
+        return None
+    coordinates = np.empty((4, 3), dtype=np.float64)
+    for index, node_id in enumerate(node_ids):
+        node = dict.get(nodes, node_id) if type(node_id) is int else None
+        if type(node) is not Node:
+            return None
+        fields = object.__getattribute__(node, "__dict__")
+        for component, name in enumerate(("x", "y", "z")):
+            value = dict.get(fields, name)
+            if type(value) not in (float, np.float64) or not math.isfinite(value):
+                return None
+            coordinates[index, component] = value
+    return coordinates
+
+
 def _shell_corner_metrics(coords: np.ndarray) -> Dict[str, float]:
     coordinates = np.asarray(coords, dtype=float)
     if coordinates.ndim != 2 or coordinates.shape[1] != 3:
@@ -472,7 +514,9 @@ def validate_production_model(
             if getattr(element, "_is_8node", False) and bool(getattr(element, "reduced_integration", False)):
                 q8r_element_ids.append(int(element_id))
             try:
-                coords = element.get_node_coordinates(model.mesh)
+                coords = _plain_q4_coordinates(element, model.mesh)
+                if coords is None:
+                    coords = element.get_node_coordinates(model.mesh)
                 metrics = _shell_corner_metrics(coords)
                 min_edge_values.append(float(metrics["min_edge"]))
                 mesh_quality["max_aspect_ratio"] = max(float(mesh_quality["max_aspect_ratio"]), float(metrics["aspect_ratio"]))
