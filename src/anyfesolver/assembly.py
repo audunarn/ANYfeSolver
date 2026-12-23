@@ -63,6 +63,7 @@ from .linalg import (
     relative_forward_error_estimates,
 )
 from .matrix_assembly import (
+    _q4_planar_batch_candidates,
     assemble_load_matrix,
     assemble_mass_matrix as _canonical_assemble_mass_matrix,
     assemble_system as _canonical_assemble_system,
@@ -2160,6 +2161,9 @@ def _qualified_q4_recovery_prepass(
             if type(element) is not QualifiedE4PLShellElement:
                 continue
             exact.append((elem_id, element))
+        if len(exact) >= RECOVER_MIN_ROWS:
+            admissible = set(map(id, _q4_planar_batch_candidates(model, exact)))
+            exact = [item for item in exact if id(item[1]) in admissible]
         if len(exact) < RECOVER_MIN_ROWS:
             # Too few rows for a batch: no material or DOF lookups here; the
             # per-element loop runs unchanged (Codex L4 round 1 P3).

@@ -514,3 +514,99 @@ def test_failing_assembly_with_later_stale_cache_converges():
         assert candidate[1] is True
     assert reference[2][0] == "ok" and candidate[2] == reference[2]
     assert candidate[3] == reference[3]
+
+
+# --- 2026-12-23: elements the batch always refuses do not pay for it -----------
+
+
+def _yielding(model, stress=355.0e6):
+    for material in model.materials.values():
+        material.yield_stress = stress
+    return model
+
+
+def _batch_front_ends(call):
+    """Run *call*; count entries into either batch helper of the sealed element."""
+    entered = []
+
+    def profiler(frame, event, arg):
+        if event == "call" and frame.f_code.co_name in (
+            "_qualified_planar_batch_stiffness", "_qualified_planar_batch_stresses"
+        ):
+            entered.append(frame.f_code.co_name)
+
+    previous = sys.getprofile()
+    sys.setprofile(profiler)
+    try:
+        return call(), entered
+    finally:
+        sys.setprofile(previous)
+
+
+def _solve_and_recover(change):
+    from anyfesolver.assembly import compute_stresses
+
+    model, lc = q4bench.CASES["rplate"](N)
+    change(model)
+    K = MA.assemble_stiffness_matrix(model)[0]
+    u, _ = solve_linear(model, lc)
+    return canon(K.data), canon(u), canon(compute_stresses(model, u))
+
+
+def test_a_yielding_steel_skips_the_batch_front_end_with_identical_results():
+    if not WIRED:
+        pytest.skip("unwired base tree")
+    made, entered = _batch_front_ends(lambda: _solve_and_recover(_yielding))
+    assert entered == []
+    with B._forced_fallback():
+        assert made == _solve_and_recover(_yielding)
+
+
+def test_an_elastic_steel_still_uses_both_batches():
+    if not WIRED:
+        pytest.skip("unwired base tree")
+    _made, entered = _batch_front_ends(lambda: _solve_and_recover(lambda model: None))
+    assert set(entered) == {
+        "_qualified_planar_batch_stiffness", "_qualified_planar_batch_stresses"}
+
+
+def test_mixed_steels_keep_the_batch_for_the_elastic_elements():
+    if not WIRED:
+        pytest.skip("unwired base tree")
+
+    def mixed(model):
+        model.add_material("yielding", 2.1e11, 0.3, yield_stress=355.0e6)
+        for eid in sorted(model.mesh.elements)[:20]:
+            model.mesh.elements[eid].material_name = "yielding"
+
+    made, entered = _batch_front_ends(lambda: _solve_and_recover(mixed))
+    assert "_qualified_planar_batch_stiffness" in entered
+    with B._forced_fallback():
+        assert made == _solve_and_recover(mixed)
+
+
+@pytest.mark.parametrize("change", ("curve", "section", "reduced", "unknown", "foreign", "broken"))
+def test_batch_candidates_follow_the_batch_admission(change):
+    model, _lc = q4bench.CASES["rplate"](2)
+    items = list(model.mesh.elements.items())
+    first = items[0][1]
+    expected = [element for _id, element in items]
+    material = next(m for name, m in model.materials.items() if name == first.material_name)
+    if change == "curve":
+        material.hardening_curve = object()
+        expected = []
+    elif change in ("section", "reduced"):
+        name = {"section": "shell_section", "reduced": "reduced_integration"}[change]
+        object.__getattribute__(first, "__dict__")[name] = True
+        expected = expected[1:]
+    elif change == "unknown":
+        object.__getattribute__(first, "__dict__")["material_name"] = "absent"
+    elif change == "foreign":
+        class Foreign:
+            @property
+            def yield_stress(self):
+                raise AssertionError("a routing prediction runs no caller code")
+        dict.__setitem__(model.materials, first.material_name, Foreign())
+    else:
+        model = object()
+    assert MA._q4_planar_batch_candidates(model, items) == expected
