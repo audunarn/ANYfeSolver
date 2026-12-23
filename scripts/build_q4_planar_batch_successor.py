@@ -59,6 +59,7 @@ CHANGE_COMMITS = (
     "704536ab0 Wire the batched Q4 planar numerics into assembly and recovery (L4)",
     "84810a7dc Publish batch rows in assembly order and match the per-element backward error",
     "5d752f2a6 Q4 stiffness key: one authority check before plain mesh and material reads",
+    "d1ddad233 Q4 plain-input test: read the section from the instance, keep the error order",
 )
 # D3: the only mechanics-closure symbols this change adds or edits.  They decide
 # how often the authority is checked; no operator, coefficient or tolerance.
