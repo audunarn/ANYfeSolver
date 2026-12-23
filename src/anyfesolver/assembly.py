@@ -1730,6 +1730,13 @@ def _owned_line_element_candidate(model: "FEModel", displacements: np.ndarray) -
     nodes = mesh_state["nodes"]
     if not _mapping_reads_are_builtin(mesh_state.get("elements")):
         return None
+    # A method replaced on the instance (``mesh.get_node = ...``) is foreign.
+    for owner in (model, model.mesh, mesh_state["dof_manager"]):
+        state = object.__getattribute__(owner, "__dict__")
+        for base in type.__getattribute__(type(owner), "__mro__"):
+            namespace = type.__getattribute__(base, "__dict__")
+            if any(key in namespace and hasattr(type(namespace[key]), "__get__") for key in state):
+                return None
     materials = object.__getattribute__(model, "__dict__").get("materials")
     if type(materials) is not dict or not all(
         type(name) is str

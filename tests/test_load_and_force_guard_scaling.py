@@ -456,3 +456,16 @@ def test_internal_forces_admit_a_rigid_lid() -> None:
     expected = compute_internal_forces(model, u)
     model.add_element(500, RigidLidMPCElement(500, 1, [2, 3], "steel"))
     assert np.array_equal(compute_internal_forces(model, u), expected)
+
+
+@pytest.mark.parametrize("owner, name", [("mesh", "get_node"), ("mesh", "get_element"), ("manager", "get_dof_info"), ("model", "get_material")])
+def test_a_method_replaced_on_the_instance_ends_the_owned_span(owner: str, name: str) -> None:
+    from anyfesolver.assembly import _owned_line_element_candidate
+
+    model = _model(4)
+    u = _displacements(model)
+    assert _owned_line_element_candidate(model, u) is not None
+    target = {"mesh": model.mesh, "manager": model.mesh.dof_manager, "model": model}[owner]
+    original = getattr(target, name)
+    object.__getattribute__(target, "__dict__")[name] = lambda *a, **k: original(*a, **k)
+    assert _owned_line_element_candidate(model, u) is None
