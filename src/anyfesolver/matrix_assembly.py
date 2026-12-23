@@ -4108,14 +4108,19 @@ def _q4_planar_batch_candidates(model: Any, items: Any) -> list[Any]:
                 continue
             if name not in refused:
                 material = dict.get(materials, name)
+                if material is None:  # as ``FEModel.get_material``
+                    material = dict.get(materials, "default")
                 if type(material) is _Material:
                     fields = object.__getattribute__(material, "__dict__")
                     stress = dict.get(fields, "yield_stress")
-                    refused[name] = dict.get(fields, "hardening_curve") is not None or (
-                        type(stress) in (int, float) and stress != 0.0
+                    refused[name] = (
+                        stress is None
+                        or dict.get(fields, "hardening_curve") is not None
+                        or type(stress) in (int, float, np.float64, np.float32)
+                        and bool(stress != 0.0)
                     )
-                else:
-                    refused[name] = False
+                else:  # the batches admit the exact material class only
+                    refused[name] = material is not None
             if not refused[name]:
                 candidates.append(element)
         return candidates

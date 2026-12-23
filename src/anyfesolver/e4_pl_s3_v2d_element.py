@@ -2828,6 +2828,8 @@ __all__ = [
 def _capture_scope_census_snapshot() -> Dict[int, Tuple[type, Tuple[Any, ...]]]:
     # The coupling classes carry no shell stiffness.  Without them one coupling
     # sent every V2D evaluation through a walk over the whole element registry.
+    # GeometricallyExactBeam3D3NElement is left out (it is imported only on
+    # demand), so meshes that mix it with V2D triangles still take that walk.
     from .elements import BeamElement, CoupledBeamShellElement, QuadraticBeamElement
     from .mesh_gen import InterpolatedBeamShellMPCElement, RigidLidMPCElement
 

@@ -585,7 +585,8 @@ def test_mixed_steels_keep_the_batch_for_the_elastic_elements():
         assert made == _solve_and_recover(mixed)
 
 
-@pytest.mark.parametrize("change", ("curve", "section", "reduced", "unknown", "foreign", "broken"))
+@pytest.mark.parametrize("change", ("curve", "none", "float64", "float32", "subclass", "zero", "section",
+                                    "reduced", "unknown", "fallback", "foreign", "broken"))
 def test_batch_candidates_follow_the_batch_admission(change):
     model, _lc = q4bench.CASES["rplate"](2)
     items = list(model.mesh.elements.items())
@@ -595,18 +596,30 @@ def test_batch_candidates_follow_the_batch_admission(change):
     if change == "curve":
         material.hardening_curve = object()
         expected = []
+    elif change in ("none", "float64", "float32", "zero"):
+        material.yield_stress = {"none": None, "float64": np.float64(355e6), "float32": np.float32(355e6),
+                                 "zero": np.float64(0.0)}[change]
+        expected = expected if change == "zero" else []
+    elif change == "subclass":
+        material.__class__ = type("Derived", (type(material),), {})
+        expected = []
     elif change in ("section", "reduced"):
         name = {"section": "shell_section", "reduced": "reduced_integration"}[change]
         object.__getattribute__(first, "__dict__")[name] = True
         expected = expected[1:]
     elif change == "unknown":
         object.__getattribute__(first, "__dict__")["material_name"] = "absent"
+    elif change == "fallback":
+        object.__getattribute__(first, "__dict__")["material_name"] = "absent"
+        model.materials["default"].yield_stress = 355.0e6
+        expected = expected[1:]
     elif change == "foreign":
         class Foreign:
             @property
             def yield_stress(self):
                 raise AssertionError("a routing prediction runs no caller code")
         dict.__setitem__(model.materials, first.material_name, Foreign())
+        expected = []
     else:
         model = object()
     assert MA._q4_planar_batch_candidates(model, items) == expected
