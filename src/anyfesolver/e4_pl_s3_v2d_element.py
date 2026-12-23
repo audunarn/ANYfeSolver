@@ -2826,7 +2826,10 @@ __all__ = [
 
 
 def _capture_scope_census_snapshot() -> Dict[int, Tuple[type, Tuple[Any, ...]]]:
-    from .elements import BeamElement, QuadraticBeamElement
+    # The coupling classes carry no shell stiffness.  Without them one coupling
+    # sent every V2D evaluation through a walk over the whole element registry.
+    from .elements import BeamElement, CoupledBeamShellElement, QuadraticBeamElement
+    from .mesh_gen import InterpolatedBeamShellMPCElement, RigidLidMPCElement
 
     return {
         id(kind): (kind, _scope_class_machinery(kind))
@@ -2836,6 +2839,9 @@ def _capture_scope_census_snapshot() -> Dict[int, Tuple[type, Tuple[Any, ...]]]:
             QualifiedE4PLShellElement,
             BeamElement,
             QuadraticBeamElement,
+            CoupledBeamShellElement,
+            InterpolatedBeamShellMPCElement,
+            RigidLidMPCElement,
         )
     }
 
