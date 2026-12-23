@@ -29,7 +29,7 @@ RECORDED_BASE_COMMIT = "3b5f23d5dae37c5f12e4863064c8ae008f4e0ee1"
 # the ancestry checks still refuses a substituted change identity.
 RECORDED_BASE_TREE = "bead787079acb171dd8023abb7d314bae5ad8fcd"
 RECORDED_CHANGE_COMMIT = "704536ab0c590f09af99ed53a09d8b74eefda119"
-RECORDED_CHANGE_COMMIT_IDS = ("704536ab0", "84810a7dc")
+RECORDED_CHANGE_COMMIT_IDS = ("704536ab0", "84810a7dc", "5d752f2a6")
 SEALED_CARRIERS = ("e4_pl_element.py", "matrix_assembly.py")
 OTHER_CHANGED_SOURCES = ("_q4_planar_batch.py", "assembly.py")
 SHALLOW_BOUNDARY_SKIP = (
@@ -138,7 +138,7 @@ def test_record_chains_from_the_pinned_guard_cadence_successor() -> None:
     assert all(value is False for value in record["qualification_boundary"].values())
     assert len(record["qualification_boundary"]) == 8
     assert record["owner_decisions"]["approved"] == ["L4"]
-    assert set(record["owner_decisions"]["decisions"]) == {"D1", "D2"}
+    assert set(record["owner_decisions"]["decisions"]) == {"D1", "D2", "D3"}
     assert len(record["owner_decisions"]["contract_notes"]) == 5
     assert record["review"]["outcome"] in {"PENDING", "ACCEPT"}
 

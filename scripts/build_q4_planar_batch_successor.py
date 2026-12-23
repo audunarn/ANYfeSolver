@@ -58,6 +58,7 @@ CHANGE_COMMIT_TOUCHES = "src/anyfesolver/e4_pl_element.py"
 CHANGE_COMMITS = (
     "704536ab0 Wire the batched Q4 planar numerics into assembly and recovery (L4)",
     "84810a7dc Publish batch rows in assembly order and match the per-element backward error",
+    "5d752f2a6 Q4 stiffness key: one authority check before plain mesh and material reads",
 )
 QUALIFICATION_BOUNDARY = {
     "default_policy_changed": False,
@@ -369,6 +370,8 @@ def build(evidence: dict) -> dict:
                 "minimum batch sizes: 96 formation rows, 128 recovery rows; below them the per-element loops run "
                 "unchanged",
                 "batch-formed rows are bound only when the ordered per-element assembly loop reaches them",
+                "D3: the stiffness cache key and the component guard make one authority check before reading an "
+                "exact FEMesh and an exact isotropic material with plain values, instead of one after every read",
             ],
         },
         "owner_decisions": {
@@ -381,6 +384,10 @@ def build(evidence: dict) -> dict:
                 "D2": "accept: the batched formation observes the mesh revision_signature once per element "
                       "(the caller's cache key) and checks that the coordinates it reads reproduce the key's "
                       "relative-coordinate entry, instead of recomputing the key inside the formation",
+                "D3": "2026-12-23, accept: no authority recheck after a read that can run only this package's "
+                      "code on plain data (9 checks per assembled element, 22 before); derived classes, instance "
+                      "overrides, foreign keys or scalars, element activity and generalized sections keep every "
+                      "recheck; results are bit-identical",
             },
             "trust_boundary": (
                 "NumPy/Numba/SciPy/Python builtins, the compensated contraction modules and ANYfeSolver "
@@ -411,6 +418,7 @@ def build(evidence: dict) -> dict:
                 "tests/test_q4_batch_wiring.py",
                 "tests/test_q4_batch_paths.py",
                 "tests/test_q4_planar_batch_successor.py",
+                "tests/test_q4_plain_input_checks.py",
             ],
             "performance_note": {
                 "path": PERFORMANCE_NOTE,
