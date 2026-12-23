@@ -61,6 +61,7 @@ CHANGE_COMMITS = (
     "5d752f2a6 Q4 stiffness key: one authority check before plain mesh and material reads",
     "d1ddad233 Q4 plain-input test: read the section from the instance, keep the error order",
     "944f1ddce Q4 stiffness: form equal planar shapes once in local axes on large models",
+    "c07b95d7e Q4 shape reuse: plain reads only, guarded centring, release after last use",
 )
 # D3 and D4: the only mechanics-closure symbols this change adds or edits.  D3
 # decides how often the authority is checked; D4 moves the planar formation of
