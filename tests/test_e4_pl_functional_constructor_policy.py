@@ -163,6 +163,17 @@ def test_functional_lane_direct_shell_calls_are_non_q4_or_explicit_refusal() -> 
                 "tests/test_submodel_transfer.py",
                 "test_unadmitted_target_shell_and_invalid_controls_refuse",
             ): 1,
+            # Mixed-selection stress recovery (moved out of the performance
+            # lane): a legacy three-node shell and legacy Q4s only give the
+            # selection a second element type; nothing is assembled or solved.
+            (
+                "tests/test_recovery_mixed_selections.py",
+                "test_mixed_selection_never_enters_guarded_assembly",
+            ): 1,
+            (
+                "tests/test_recovery_mixed_selections.py",
+                "test_hybrid_s4_and_q4_selection_preserves_order_and_native_q4_rows",
+            ): 1,
             # D2-1 B2 axes-output probe: builds legacy shells (also Q4) only to
             # read compute_stresses outputs; no solve admission.
             ("tests/test_shell_axes_outputs.py", "build"): 1,
