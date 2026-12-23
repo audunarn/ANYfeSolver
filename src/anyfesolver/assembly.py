@@ -1683,6 +1683,18 @@ def _is_exact_qualified_shell(element: Any) -> bool:
     )
 
 
+def _is_exact_coupling(element: Any) -> bool:
+    """An exact package beam-to-shell coupling (it has no stresses)."""
+
+    from .elements import CoupledBeamShellElement
+    from .mesh_gen import InterpolatedBeamShellMPCElement
+
+    return (
+        type(element) is CoupledBeamShellElement
+        or type(element) is InterpolatedBeamShellMPCElement
+    )
+
+
 def _owned_line_element_candidate(model: "FEModel") -> Any:
     """Predicate for exact package beams/couplings that run no foreign code.
 
@@ -1694,12 +1706,21 @@ def _owned_line_element_candidate(model: "FEModel") -> Any:
 
     from .boundary import (
         _MASS_EXACT_KINDS,
+        _IsotropicMaterial,
         _load_model_access_is_builtin,
         _mass_classes_are_untouched,
         _plain_mass_input,
     )
 
     if not _load_model_access_is_builtin(model) or not _mass_classes_are_untouched():
+        return None
+    materials = object.__getattribute__(model, "__dict__").get("materials")
+    if type(materials) is not dict or not all(
+        type(name) is str
+        and type(material) is _IsotropicMaterial
+        and _plain_mass_input(object.__getattribute__(material, "__dict__"))
+        for name, material in materials.items()
+    ):
         return None
     names = {
         kind: {name for owner in type.__getattribute__(kind, "__mro__")
@@ -1711,13 +1732,14 @@ def _owned_line_element_candidate(model: "FEModel") -> Any:
     authority_fields = ("_qualified_direct_state_tokens", "_qualified_direct_state_token",
                         "_qualified_component_guard")
 
-    def candidate(element: Any, material: Any) -> bool:
+    def candidate(element: Any) -> bool:
         if not any(type(element) is kind for kind in _MASS_EXACT_KINDS):
             return False
         data = object.__getattribute__(element, "__dict__")
         class_names = names[type(element)]
         return (
             type(data) is dict
+            and type(data.get("material_name")) is str
             and all(
                 type(key) is str
                 # An instance's own ``connection_trace`` replaces the class
@@ -1726,7 +1748,6 @@ def _owned_line_element_candidate(model: "FEModel") -> Any:
                 and (key in authority_fields or _plain_mass_input(value))
                 for key, value in data.items()
             )
-            and _plain_mass_input(getattr(material, "__dict__", None))
         )
 
     return candidate
@@ -1765,7 +1786,7 @@ def _compute_internal_forces_under_lease(
 
     for elem_id, element in mesh.elements.items():
         material = model.get_material(element.material_name)
-        owned = owned_line_element is not None and owned_line_element(element, material)
+        owned = owned_line_element is not None and owned_line_element(element)
         if not owned:
             if not _is_exact_qualified_shell(element):
                 owned_line_element = None
@@ -2184,6 +2205,9 @@ def _compute_stresses_under_lease(
         else None
     )
     exact_beam_batch_open = False
+    # An exact package coupling recovers nothing and runs no foreign code, so
+    # the guards around it cover it (each complete guard walks every shell).
+    owned_line_element = _owned_line_element_candidate(model)
     captured_beam_dof_mapping = (
         dict.get(runtime_namespace, "_qualified_captured_beam_dof_mapping")
         if type(runtime_namespace) is dict
@@ -2314,17 +2338,34 @@ def _compute_stresses_under_lease(
                     stage="exact built-in beam recovery batch preflight"
                 )
                 exact_beam_batch_open = True
-            elif not trusted_segment_element and exact_beam_batch_open:
+            owned_coupling = (
+                owned_line_element is not None
+                and _is_exact_coupling(element)
+                and owned_line_element(element)
+            )
+            if not owned_coupling and not (
+                exact_beam or trusted_segment_element or _is_exact_qualified_shell(element)
+            ):
+                # Foreign code may run from here on: never trust the class
+                # snapshot behind ``owned_line_element`` again.
+                owned_line_element = None
+            if (
+                not exact_beam
+                and not trusted_segment_element
+                and not owned_coupling
+                and exact_beam_batch_open
+            ):
                 qualified_runtime_guard(
                     stage="exact built-in beam recovery batch output"
                 )
                 exact_beam_batch_open = False
             material = model.get_material(element.material_name)
-            observation_guard(
-                stage=f"stress material observation for element {elem_id}",
-                element=element,
-                material=material,
-            )
+            if not owned_coupling:
+                observation_guard(
+                    stage=f"stress material observation for element {elem_id}",
+                    element=element,
+                    material=material,
+                )
             if exact_beam and callable(captured_beam_dof_mapping):
                 raw_dof_mapping = captured_beam_dof_mapping(element, material)
             else:
@@ -2357,11 +2398,12 @@ def _compute_stresses_under_lease(
                         material,
                         return_global=return_global,
                     )
-                observation_guard(
-                    stage=f"stress element observation for element {elem_id}",
-                    element=element,
-                    material=material,
-                )
+                if not owned_coupling:
+                    observation_guard(
+                        stage=f"stress element observation for element {elem_id}",
+                        element=element,
+                        material=material,
+                    )
             except (IndexError, ValueError):
                 if bool(getattr(element, "recovery_errors_fail_closed", False)):
                     raise
@@ -2383,17 +2425,34 @@ def _compute_stresses_under_lease(
                     stage="exact built-in beam recovery batch preflight"
                 )
                 exact_beam_batch_open = True
-            elif not trusted_segment_element and exact_beam_batch_open:
+            owned_coupling = (
+                owned_line_element is not None
+                and _is_exact_coupling(element)
+                and owned_line_element(element)
+            )
+            if not owned_coupling and not (
+                exact_beam or trusted_segment_element or _is_exact_qualified_shell(element)
+            ):
+                # Foreign code may run from here on: never trust the class
+                # snapshot behind ``owned_line_element`` again.
+                owned_line_element = None
+            if (
+                not exact_beam
+                and not trusted_segment_element
+                and not owned_coupling
+                and exact_beam_batch_open
+            ):
                 qualified_runtime_guard(
                     stage="exact built-in beam recovery batch output"
                 )
                 exact_beam_batch_open = False
             material = model.get_material(element.material_name)
-            observation_guard(
-                stage=f"stress material observation for element {elem_id}",
-                element=element,
-                material=material,
-            )
+            if not owned_coupling:
+                observation_guard(
+                    stage=f"stress material observation for element {elem_id}",
+                    element=element,
+                    material=material,
+                )
             if exact_beam and callable(captured_beam_dof_mapping):
                 raw_dof_mapping = captured_beam_dof_mapping(element, material)
             else:
@@ -2439,11 +2498,12 @@ def _compute_stresses_under_lease(
                             material,
                             return_global=return_global,
                         )
-                observation_guard(
-                    stage=f"stress element observation for element {elem_id}",
-                    element=element,
-                    material=material,
-                )
+                if not owned_coupling:
+                    observation_guard(
+                        stage=f"stress element observation for element {elem_id}",
+                        element=element,
+                        material=material,
+                    )
             except (IndexError, ValueError):
                 if bool(getattr(element, "recovery_errors_fail_closed", False)):
                     raise

@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from anyfesolver import boundary
-from anyfesolver.assembly import compute_internal_forces, compute_reactions
+from anyfesolver.assembly import compute_internal_forces, compute_reactions, compute_stresses
 from anyfesolver.boundary import FixedSupport, LoadCase
 from anyfesolver.elements import BeamElement, CoupledBeamShellElement, create_shell_element
 from anyfesolver.fe_core import FEModel
@@ -115,6 +115,7 @@ _CALLS = {
     "direct_load": lambda m: _weight().get_load_vector(m.mesh, m.mesh.dof_manager, m.get_material),
     "reactions": lambda m: compute_reactions(m, _displacements(m), _weight()),
     "internal_forces": lambda m: compute_internal_forces(m, _displacements(m)),
+    "stresses": lambda m: compute_stresses(m, _displacements(m)),
 }
 
 
@@ -231,3 +232,45 @@ def test_foreign_element_keeps_a_guard_after_every_observation() -> None:
     assert _ForeignBeam.seen == 4
     # Two complete guards per element of the whole loop, as before.
     assert counts[_DIRECT] >= 2 * len(build(4).mesh.elements)
+
+
+def _with_foreign_coupling(model: FEModel) -> tuple[FEModel, int]:
+    class ForeignCoupling(CoupledBeamShellElement):
+        def compute_stresses(self, *args, **kwargs):
+            return {}
+
+    first = min(k for k, e in model.mesh.elements.items() if type(e) is CoupledBeamShellElement)
+    old = model.mesh.elements[first]
+    del model.mesh.elements[first]
+    # Rebuild the order so that the foreign element precedes the exact couplings.
+    rest = [(k, e) for k, e in model.mesh.elements.items() if k > first]
+    for k, _e in rest:
+        del model.mesh.elements[k]
+    model.add_element(first, ForeignCoupling(
+        first, old.beam_node_id, old.shell_node_id, "steel", eccentricity=np.asarray(old.eccentricity)))
+    for k, e in rest:
+        model.add_element(k, e)
+    return model, 1 + len(rest)
+
+
+@pytest.mark.parametrize("name", ["stresses", "internal_forces"])
+def test_couplings_after_foreign_code_keep_their_complete_guards(name: str) -> None:
+    plain = _count(lambda: _CALLS[name](_model(5)))[_RECOVERY]
+    model, following = _with_foreign_coupling(_model(5))
+    # Two complete guards for the foreign element and for every later coupling.
+    assert _count(lambda: _CALLS[name](model))[_RECOVERY] >= plain + 2 * following
+
+
+def test_stresses_equal_each_element_on_its_own() -> None:
+    model = _model(4)
+    u = _displacements(model)
+    recovered = compute_stresses(model, u)
+    assert list(recovered) == list(model.mesh.elements)
+    for element_id, element in model.mesh.elements.items():
+        single = element.compute_stresses(
+            model.mesh, u[np.asarray(element.get_dof_mapping(model.mesh))],
+            model.get_material(element.material_name))
+        assert set(recovered[element_id]) == set(single)
+        for key, value in single.items():
+            if isinstance(value, np.ndarray) and value.dtype.kind == "f":
+                assert np.array_equal(recovered[element_id][key], value), (element_id, key)
