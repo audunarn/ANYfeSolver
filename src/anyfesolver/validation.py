@@ -254,16 +254,24 @@ def _plain_q4_coordinates(element: Any, mesh: Any) -> Optional[np.ndarray]:
     """Corner coordinates of an exact qualified Q4, or ``None`` when not plain.
 
     Mesh-quality measurement only.  The element's own reader rechecks the whole
-    runtime authority at every coordinate, which mechanics needs and a shape
-    check does not.  Anything but plain finite data in this package's own node
-    and mesh classes returns ``None``: the element's reader then answers, and
-    reports its own error.
+    element and runtime authority at every coordinate, because reading may run
+    caller code in between.  Here one complete check comes first and the plain
+    reads after it run no caller code.  An altered element, or anything but
+    plain finite data in this package's own node and mesh classes, returns
+    ``None``: the element's reader then answers, and reports its own error.
     """
 
-    from .e4_pl_element import QualifiedE4PLShellElement
+    from .e4_pl_element import (
+        QualifiedE4PLShellElement,
+        _require_exact_q4_runtime_authority,
+    )
     from .fe_core import FEMesh, Node, _QualifiedStateMapping
 
     if type(element) is not QualifiedE4PLShellElement or type(mesh) is not FEMesh:
+        return None
+    try:
+        _require_exact_q4_runtime_authority(element, context="mesh-quality measurement")
+    except Exception:  # noqa: BLE001 - the element's reader reports it
         return None
     namespace = object.__getattribute__(element, "__dict__")
     mesh_namespace = object.__getattribute__(mesh, "__dict__")
@@ -283,6 +291,8 @@ def _plain_q4_coordinates(element: Any, mesh: Any) -> Optional[np.ndarray]:
         if type(node) is not Node:
             return None
         fields = object.__getattribute__(node, "__dict__")
+        if type(fields) is not dict or not all(type(name) is str for name in fields):
+            return None
         for component, name in enumerate(("x", "y", "z")):
             value = dict.get(fields, name)
             if type(value) not in (float, np.float64) or not math.isfinite(value):

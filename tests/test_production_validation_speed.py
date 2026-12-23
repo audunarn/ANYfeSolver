@@ -46,9 +46,9 @@ def _validated(model):
     return calls, repr(report)
 
 
-def test_a_plain_mesh_is_measured_without_a_guard_per_coordinate():
+def test_a_plain_mesh_is_measured_with_one_guard_per_element():
     calls, report = _validated(_plate())
-    assert calls == 0
+    assert calls == len(_plate().mesh.elements)  # one complete check per element
     assert "MESH002" in report  # the stretched row is still reported
 
 
@@ -84,21 +84,58 @@ def _collapsed(model):
         node.x = node.y = node.z = 0.
 
 
+def _element_entry(name, value):
+    def change(model):
+        object.__getattribute__(model.mesh.elements[1], "__dict__")[name] = value
+    return change
+
+
+def _node_ids(*ids):
+    def change(model):
+        model.mesh.elements[1].node_ids = list(ids)
+    return change
+
+
+def _foreign_node_key(model):
+    model.mesh.nodes[1].__dict__[7] = 1
+
+
+def _mapping(kind):
+    def change(model):
+        model.mesh.__dict__["nodes"] = kind(model.mesh.nodes)
+    return change
+
+
 CHANGES = {"plain": lambda model: None, "collapsed": _collapsed, "missing node": _drop_node,
            "foreign node": _foreign_node, "node subclass": _node_subclass, "get_node override": _provider_override,
            "nan": _node_field("x", float("nan")), "inf": _node_field("z", float("inf")),
            "text": _node_field("y", "1.0"), "integer": _node_field("x", 0), "bool": _node_field("x", True),
            "float64": _node_field("x", np.float64(.25)), "float32": _node_field("x", np.float32(.25)),
-           "huge integer": _node_field("x", 10**400)}
+           "huge integer": _node_field("x", 10**400),
+           # altered elements: the element's own refusal must stay in the report
+           "repeated node": _node_ids(1, 2, 2, 5), "repeated last node": _node_ids(1, 2, 6, 6),
+           "node id list": _element_entry("node_ids", [1, 2, 6, 5]),
+           "bool node id": _element_entry("node_ids", (True, 2, 6, 5)),
+           "numpy material name": _element_entry("material_name", np.str_("steel")),
+           "float element id": _element_entry("element_id", 1.), "callable entry": _element_entry("helper", print),
+           "stiffness override": _element_entry("compute_stiffness_matrix", lambda *a, **k: np.zeros((24, 24))),
+           "reader override": _element_entry("get_node_coordinates", lambda mesh: np.eye(4, 3)),
+           "foreign element key": _element_entry(7, 1), "class shadow": _element_entry("GAUSS_POINTS_2x2", 1),
+           "topology flag": _element_entry("_is_8node", True), "reduced": _element_entry("reduced_integration", True),
+           "writeable normal": _element_entry("reference_normal", np.array([0., 0., 1.])),
+           "foreign node key": _foreign_node_key, "plain node mapping": _mapping(dict),
+           "derived node mapping": _mapping(type("Derived", (dict,), {}))}
 
 
+@pytest.mark.parametrize("free", (False, True))
 @pytest.mark.parametrize("change", CHANGES)
-def test_the_report_equals_the_guarded_read(change, monkeypatch):
+def test_the_report_equals_the_guarded_read(change, free, monkeypatch):
     def report():
         model = _plate()
         CHANGES[change](model)
         try:
-            return repr(validate_production_model(model, analysis_type="linear_static"))
+            return repr(validate_production_model(
+                model, analysis_type="linear_static", allow_free_mechanisms=free))
         except Exception as exc:  # the same refusal on both routes
             return type(exc).__name__, str(exc)
 
