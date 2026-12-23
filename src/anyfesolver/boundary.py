@@ -1639,6 +1639,25 @@ def _exact_load_case_instance_namespace(load_case: Any) -> Optional[dict]:
     return state
 
 
+def _is_plain_node(node: Any) -> bool:
+    """An exact node whose coordinates and DOFs are read without foreign code."""
+
+    if type(node) is not _Node:
+        return False
+    state = object.__getattribute__(node, "__dict__")
+    if type(state) is not dict or not all(type(key) is str for key in state):
+        return False
+    dofs = state.get("dofs")
+    return (
+        "coords" not in state
+        and type(dofs) is list
+        and all(type(dof) is int for dof in dofs)
+        # Exact NumPy doubles are builtin scalars, like the element data
+        # ``_plain_mass_input`` admits; a subclass is still refused.
+        and all(_type_is_one_of(type(state.get(axis)), (float, int, np.float64)) for axis in ("x", "y", "z"))
+    )
+
+
 def _mapping_reads_are_builtin(mapping: Any) -> bool:
     """True for a plain dict or the package's state mapping with ``dict.get``."""
 
@@ -1804,20 +1823,7 @@ def _run_foreign_code_free_load_vector(
         node = dict.get(nodes, node_id)
         if node is None:
             continue
-        if type(node) is not _Node:
-            return None
-        node_state = object.__getattribute__(node, "__dict__")
-        if type(node_state) is not dict or not all(type(key) is str for key in node_state):
-            return None
-        dofs = node_state.get("dofs")
-        if (
-            "coords" in node_state
-            or type(dofs) is not list
-            or not all(type(dof) is int for dof in dofs)
-            # Exact NumPy doubles are builtin scalars, like the element data
-            # ``_plain_mass_input`` admits; a subclass is still refused.
-            or not all(_type_is_one_of(type(node_state.get(axis)), (float, int, np.float64)) for axis in ("x", "y", "z"))
-        ):
+        if not _is_plain_node(node):
             return None
     # Everything admitted above runs only this package's code, so nothing can
     # change the model between two elements.  One guard before the span and one

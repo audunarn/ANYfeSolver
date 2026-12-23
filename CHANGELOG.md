@@ -53,8 +53,11 @@
   ([#100](https://github.com/audunarn/ANYfeSolver/pull/100)).
 - SuperLU and the general PARDISO retry read upper-only symmetric storage as the
   symmetric matrix, not as a triangular one ([#102](https://github.com/audunarn/ANYfeSolver/pull/102)).
-- `compute_internal_forces` returned zero for every built-in beam and failed on
-  models with interpolated beam-to-shell couplings. Beams now give `K u`.
+- `compute_internal_forces` returned zero for built-in beams, penalty couplings
+  and the legacy shell, ignored element activity, and failed on models with
+  interpolated beam-to-shell couplings. It now equals the assembled `K u`. The
+  deprecated `solve_nonlinear` uses it, so its results change (and are now
+  right) for models with those elements.
 
 ### Other changes
 

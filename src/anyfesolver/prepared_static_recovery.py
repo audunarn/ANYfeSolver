@@ -443,6 +443,17 @@ def _capture_span_factory(owned_element, owned_material, probe_case, pressure_pr
     return (factory, before) if admitted else (None, None)
 
 
+def _v2d_lease_subscriptions(element):
+    """The lease-subscription key of an exact S3 V2D element, if it holds one."""
+    from .e4_pl_s3_v2d_element import _V2D_LEASE_EPOCHS_KEY, NativeParityE4PLS3V2DShellElement
+    from .shell_axes_outputs import _admit_v2d_lease_epochs
+
+    if type(element) is not NativeParityE4PLS3V2DShellElement:
+        return frozenset()
+    value = dict.get(object.__getattribute__(element, "__dict__"), _V2D_LEASE_EPOCHS_KEY)
+    return frozenset((_V2D_LEASE_EPOCHS_KEY,)) if _admit_v2d_lease_epochs(value) else frozenset()
+
+
 def _capture_owned_local_recovery(model, element, *, warm_stress=True, pressure_probe=None, _span_authority=None):
     from .fe_core import FEMesh, Node, _ELEMENT_LOCAL_CACHE_NAMES
     from .e4_pl_element import QualifiedE4PLShellElement
@@ -451,6 +462,11 @@ def _capture_owned_local_recovery(model, element, *, warm_stress=True, pressure_
     import dataclasses
     import sys
     ignored = set(_ELEMENT_LOCAL_CACHE_NAMES) | {"_qualified_direct_state_token", "_qualified_direct_state_tokens", "_qualified_component_guard"}
+    # A trusted capture (any owned load assembly) leaves its list of weak
+    # references on S3 V2D elements: bookkeeping, not an input, and never
+    # carried over to the owned copy.  Any other value there is still refused.
+    subscriptions = _v2d_lease_subscriptions(element)
+    ignored |= subscriptions
     inputs = {key: value for key, value in vars(element).items() if key not in ignored}
     if not all(_plain_numeric_state(value) for value in inputs.values()):
         raise PreparedStaticCapabilityError("local canonical recipe contains nonplain element inputs")
@@ -504,7 +520,7 @@ def _capture_owned_local_recovery(model, element, *, warm_stress=True, pressure_
         return value
     owned_element = object.__new__(type(element))
     for key, value in vars(element).items():
-        if key in {"_qualified_direct_state_token", "_qualified_direct_state_tokens"}:
+        if key in {"_qualified_direct_state_token", "_qualified_direct_state_tokens"} or key in subscriptions:
             continue
         object.__setattr__(owned_element, key, None if key in ignored else clone_plain(value))
     owned_material = object.__new__(type(material))

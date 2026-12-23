@@ -469,3 +469,33 @@ def test_owned_refinement_refuses_post_preparation_class_patch(monkeypatch):
         monkeypatch.setattr(type(element), 'compute_stresses', lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('foreign code executed')))
         with pytest.raises(PreparedStaticCapabilityError, match='authority changed'):
             _recover_owned_local(recipe, np.zeros(6 * len(element.node_ids)))
+
+
+@pytest.mark.parametrize('before', ['nothing', 'load', 'solve_twice'])
+def test_s3_v2d_lease_subscriptions_are_not_element_inputs(before):
+    from anyfesolver.e4_pl_s3_v2d_element import NativeParityE4PLS3V2DShellElement
+    model = _shell_model()
+    for eid, old in tuple(model.mesh.elements.items()):
+        model.mesh.elements[eid] = NativeParityE4PLS3V2DShellElement(eid, old.node_ids, 'steel', thickness=.01, reference_normal=(0., 0., 1.))
+    case = _shell_case(1, pressure=2.5, gravity=True, added=4)
+    if before == 'load':
+        assemble_load_vector(model, case.load_case)
+    if before == 'solve_twice':
+        solve_linear(model, case.load_case)
+        solve_linear(model, case.load_case)
+    recovery = RecoveryConfig(include_stresses=True, include_reactions=True)
+    with prepare_static_evaluator(model, recovery_config=recovery) as owner:
+        displacements = next(owner.iter_batches([case])).displacements[:, 0]
+    np.testing.assert_allclose(displacements, solve_linear(model, case.load_case)[0], rtol=1e-10, atol=1e-13)
+
+
+def test_foreign_value_under_the_lease_subscription_name_is_refused():
+    from anyfesolver.e4_pl_s3_v2d_element import NativeParityE4PLS3V2DShellElement
+    from anyfesolver.prepared_static_recovery import _v2d_lease_subscriptions
+    element = NativeParityE4PLS3V2DShellElement(1, [1, 2, 3], 'steel', thickness=.01, reference_normal=(0., 0., 1.))
+    assert _v2d_lease_subscriptions(element) == frozenset()
+    for value in (object(), (), [object()], {}):
+        element.__dict__['_qualified_v2d_lease_epochs'] = value
+        assert _v2d_lease_subscriptions(element) == frozenset()
+    element.__dict__['_qualified_v2d_lease_epochs'] = []
+    assert _v2d_lease_subscriptions(element) == {'_qualified_v2d_lease_epochs'}

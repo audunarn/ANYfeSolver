@@ -1695,24 +1695,40 @@ def _is_exact_coupling(element: Any) -> bool:
     )
 
 
-def _owned_line_element_candidate(model: "FEModel") -> Any:
+def _owned_line_element_candidate(model: "FEModel", displacements: np.ndarray) -> Any:
     """Predicate for exact package beams/couplings that run no foreign code.
 
     Such an element cannot change the model while it is evaluated, so the
-    guards before and after the whole loop cover it.  The class snapshots are
-    taken once here; the caller drops the predicate as soon as any other
-    element may have run foreign code.
+    guards before and after the whole loop cover it.  That needs everything the
+    evaluation reads to be plain: the displacement array, the element, its
+    nodes and materials, the mappings that hold them, and NumPy's error
+    handling.  The class snapshots are taken once here, after any foreign code
+    in the caller's input has run; the caller drops the predicate as soon as
+    another element may have run foreign code.
     """
 
     from .boundary import (
         _MASS_EXACT_KINDS,
         _IsotropicMaterial,
+        _is_plain_node,
         _load_model_access_is_builtin,
+        _mapping_reads_are_builtin,
         _mass_classes_are_untouched,
+        _numpy_error_routes_are_builtin,
         _plain_mass_input,
+        _plain_numeric_array,
     )
 
-    if not _load_model_access_is_builtin(model) or not _mass_classes_are_untouched():
+    if (
+        not _plain_numeric_array(displacements)
+        or not _load_model_access_is_builtin(model)
+        or not _mass_classes_are_untouched()
+        or not _numpy_error_routes_are_builtin()
+    ):
+        return None
+    mesh_state = object.__getattribute__(model.mesh, "__dict__")
+    nodes = mesh_state["nodes"]
+    if not _mapping_reads_are_builtin(mesh_state.get("elements")):
         return None
     materials = object.__getattribute__(model, "__dict__").get("materials")
     if type(materials) is not dict or not all(
@@ -1737,8 +1753,13 @@ def _owned_line_element_candidate(model: "FEModel") -> Any:
             return False
         data = object.__getattribute__(element, "__dict__")
         class_names = names[type(element)]
+        node_ids = data.get("node_ids") if type(data) is dict else None
         return (
-            type(data) is dict
+            type(node_ids) in (list, tuple)
+            and all(
+                type(node_id) is int and _is_plain_node(dict.get(nodes, node_id))
+                for node_id in node_ids
+            )
             and type(data.get("material_name")) is str
             and all(
                 type(key) is str
@@ -1759,7 +1780,8 @@ def _element_internal_force(
     """Linear internal force of one element.
 
     ``Element.compute_internal_forces`` is only a zero placeholder.  A class
-    that does not replace it (every built-in beam) has internal force ``K u``.
+    that does not replace it (built-in beams, penalty couplings, the legacy
+    shell) has the linear internal force ``K u``.
     """
 
     if getattr(type(element), "compute_internal_forces", None) is _Element.compute_internal_forces:
@@ -1774,38 +1796,53 @@ def _compute_internal_forces_under_lease(
     *,
     qualified_runtime_guard: Any,
 ) -> np.ndarray:
-    """Compute internal forces for all elements."""
+    """Compute internal forces for all elements (``K u`` with the assembled K)."""
+    from .matrix_assembly import _activity_scales
+
     qualified_runtime_guard(stage="internal-force preflight")
     mesh = model.mesh
     total_dofs = mesh.dof_manager.total_dofs
     F_int = np.zeros(total_dofs, dtype=float)
-    # Constant-time checks for exact qualified shells, the complete guard for
-    # anything that may run foreign code (as in stress recovery).
-    observation_guard = _qualified_recovery_observation_guard(qualified_runtime_guard)
-    owned_line_element = _owned_line_element_candidate(model)
+    # An array subclass or array-like is read once, here, and never again
+    # inside the loop, where its hooks could change the model between guards.
+    converted = np.asarray(displacements)
+    if converted is not displacements:
+        qualified_runtime_guard(stage="internal-force displacement observation")
+    displacements = converted
+    _activity, activity_scales, _activity_info = _activity_scales(model, "stiffness")
+    owned_line_element = _owned_line_element_candidate(model, displacements)
+    # With plain input: constant-time checks for exact qualified shells, as in
+    # stress recovery.  Every other element that is not owned, and every
+    # element of an operation that is not plain, keeps the complete guard.
+    shell_guard = (
+        qualified_runtime_guard
+        if owned_line_element is None
+        else _qualified_recovery_observation_guard(qualified_runtime_guard)
+    )
 
     for elem_id, element in mesh.elements.items():
         material = model.get_material(element.material_name)
         owned = owned_line_element is not None and owned_line_element(element)
+
+        def observe(stage: str) -> None:
+            if shell_guard is not qualified_runtime_guard and _is_exact_qualified_shell(element):
+                shell_guard(stage=stage, element=element, material=material)
+            else:
+                qualified_runtime_guard(stage=stage)
+
         if not owned:
             if not _is_exact_qualified_shell(element):
                 owned_line_element = None
-            observation_guard(
-                stage=f"internal-force material observation for element {elem_id}",
-                element=element,
-                material=material,
-            )
+            observe(f"internal-force material observation for element {elem_id}")
         dof_mapping = np.asarray(element.get_dof_mapping(mesh), dtype=np.intp)
         if dof_mapping.size == 0:
             continue
         u_elem = displacements[dof_mapping]
         F_elem = _element_internal_force(element, mesh, u_elem, material)
         if not owned:
-            observation_guard(
-                stage=f"internal-force element observation for element {elem_id}",
-                element=element,
-                material=material,
-            )
+            observe(f"internal-force element observation for element {elem_id}")
+        if activity_scales:
+            F_elem = activity_scales[int(elem_id)] * F_elem
         np.add.at(F_int, dof_mapping, F_elem)
     qualified_runtime_guard(stage="internal-force output")
     return F_int
@@ -2205,9 +2242,6 @@ def _compute_stresses_under_lease(
         else None
     )
     exact_beam_batch_open = False
-    # An exact package coupling recovers nothing and runs no foreign code, so
-    # the guards around it cover it (each complete guard walks every shell).
-    owned_line_element = _owned_line_element_candidate(model)
     captured_beam_dof_mapping = (
         dict.get(runtime_namespace, "_qualified_captured_beam_dof_mapping")
         if type(runtime_namespace) is dict
@@ -2261,6 +2295,10 @@ def _compute_stresses_under_lease(
     displacements = np.asarray(displacements, dtype=float)
     if not inputs_are_plain:
         qualified_runtime_guard(stage="stress-recovery input observation")
+    # An exact package coupling recovers nothing and runs no foreign code, so
+    # the guards around it cover it (each complete guard walks every shell).
+    # Decided only now: converting the input above may have run foreign code.
+    owned_line_element = _owned_line_element_candidate(model, displacements)
     # All-exact-beam recovery (owner decisions D1/D2, 2026-11-24): one
     # complete guard before the batch reads anything and one after its last
     # output replace the two per-element observation guards below.  Changing
