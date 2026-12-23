@@ -563,6 +563,20 @@ def planar_batch_prior(problems: list[str], relative: str) -> bytes:
     return module.planar_batch_prior(problems, relative, raw)
 
 
+def planar_batch_mechanics(problems: list[str], predecessor: Any) -> Any:
+    """The live mechanics closure: *predecessor* (the 2026-11-25 delta's), or
+    the successor closure the Q4 planar batch record binds to it."""
+
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "_q4_source_binding_planar_batch_mechanics", PLANAR_BATCH_SUCCESSOR_BUILDER
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.planar_batch_mechanics(problems, predecessor)
+
+
 def read_bound(problems: list[str], relative: str, level: str = "20261111") -> bytes:
     """Bytes of *relative* that the chain record named by *level* binds as live.
 
@@ -848,10 +862,11 @@ def build(
     expect("candidate closure", (len(candidate["symbols"]), candidate_agg), EXPECTED_CLOSURE["candidate"])
     # The mechanics closure of the actual live entry bytes (not only of the
     # bytes rebuilt through the later chain links) must be the closure the
-    # newest delta of the chain (2026-11-25) binds.
+    # newest delta of the chain (2026-11-25) binds, or its successor closure
+    # in the Q4 planar batch record (decision D3).
     actual_entry = lf((ROOT / LIVE_PREFIX / ENTRY).read_bytes()).decode("utf-8")
     actual = closure_payload(actual_entry, roots, required, schema, logical_entry)
-    newest = delta_records(problems)[1]["mechanics"]
+    newest = planar_batch_mechanics(problems, delta_records(problems)[1]["mechanics"])
     expect("closure of the actual live entry bytes",
            (len(actual["symbols"]), aggregate(actual)), (newest["symbol_count"], newest["aggregate_sha256"]))
     expect("symbols of the actual live entry closure", actual["symbols"], newest["symbols"])

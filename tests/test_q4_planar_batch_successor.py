@@ -135,7 +135,19 @@ def test_record_chains_from_the_pinned_guard_cadence_successor() -> None:
     assert record["base"]["commit"] == RECORDED_BASE_COMMIT
     assert record["base"]["tree"] == RECORDED_BASE_TREE  # Codex L4 round 2 P3
     _assert_change_identity(record)
-    assert all(value is False for value in record["qualification_boundary"].values())
+    # D3 edits two mechanics-closure methods (check cadence, no numerics).
+    assert {k for k, v in record["qualification_boundary"].items() if v is not False} == {
+        "mechanics_symbols_changed"
+    }
+    assert record["mechanics"]["delta_from_predecessor"] == {
+        "added": ["_q4_all_exact_type", "_reads_plain_q4_stiffness_inputs"],
+        "changed": [
+            "QualifiedE4PLShellElement._bind_qualified_component_guard",
+            "QualifiedE4PLShellElement._qualified_stiffness_cache_key",
+        ],
+        "removed": [],
+    }
+    assert record["mechanics"]["numerics_changed"] is False
     assert len(record["qualification_boundary"]) == 8
     assert record["owner_decisions"]["approved"] == ["L4"]
     assert set(record["owner_decisions"]["decisions"]) == {"D1", "D2", "D3"}
@@ -219,7 +231,7 @@ def _set(record: dict, path: tuple, value) -> dict:
 @pytest.mark.parametrize("path,value", [
     (("predecessor", "sha256"), "0" * 64),
     (("schema",), "anysolver.qualified-q4-planar-batch-successor-v0"),
-    (("qualification_boundary", "mechanics_symbols_changed"), True),
+    (("qualification_boundary", "mechanics_symbols_changed"), False),
     (("change", "sealed_carriers", "e4_pl_element.py", "current_raw", "sha256"), "0"),
     (("change", "sealed_carriers", "e4_pl_element.py", "prior_raw", "sha256"), "0"),
     (("change", "sealed_carriers", "e4_pl_element.py", "portable_text"), True),
@@ -288,3 +300,27 @@ def test_performance_note_is_bound_by_its_lf_text() -> None:
     data = (ROOT / note["path"]).read_bytes().replace(b"\r\n", b"\n")
     assert note["text_identity"] == "lf"
     assert {k: note[k] for k in ("bytes", "git_blob", "sha256")} == _identity(data)
+
+
+@pytest.mark.parametrize("change", ("symbol", "extra", "predecessor", "missing"))
+def test_a_changed_mechanics_closure_is_a_problem(change, tmp_path, monkeypatch) -> None:
+    builder = _load_builder()
+    predecessor = builder._source_binding_builder().delta_records([])[1]["mechanics"]
+    problems: list = []
+    assert builder.planar_batch_mechanics(problems, predecessor) == _record()["mechanics"]
+    assert problems == []
+    record = _record()
+    mechanics = record["mechanics"]
+    if change == "symbol":
+        mechanics["symbols"]["equation7_frame"] = "0" * 64
+    elif change == "extra":
+        mechanics["symbols"]["_foreign"] = "0" * 64
+    elif change == "predecessor":
+        mechanics["predecessor"]["aggregate_sha256"] = "0" * 64
+    else:
+        del record["mechanics"]
+    output = tmp_path / "record.json"
+    output.write_bytes(_canonical(record))
+    monkeypatch.setattr(builder, "OUTPUT", output)
+    assert builder.planar_batch_mechanics(problems, predecessor) is predecessor
+    assert len(problems) == 1

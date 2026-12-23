@@ -60,12 +60,23 @@ CHANGE_COMMITS = (
     "84810a7dc Publish batch rows in assembly order and match the per-element backward error",
     "5d752f2a6 Q4 stiffness key: one authority check before plain mesh and material reads",
 )
+# D3: the only mechanics-closure symbols this change adds or edits.  They decide
+# how often the authority is checked; no operator, coefficient or tolerance.
+MECHANICS_DELTA = {
+    "added": ["_q4_all_exact_type", "_reads_plain_q4_stiffness_inputs"],
+    "changed": [
+        "QualifiedE4PLShellElement._bind_qualified_component_guard",
+        "QualifiedE4PLShellElement._qualified_stiffness_cache_key",
+    ],
+    "removed": [],
+}
 QUALIFICATION_BOUNDARY = {
     "default_policy_changed": False,
     "formulation_ids_changed": False,
     "mass_policy_changed": False,
     "mechanics_coefficients_or_operators_changed": False,
-    "mechanics_symbols_changed": False,
+    # D3: the cache key and component guard methods; see "mechanics".
+    "mechanics_symbols_changed": True,
     "numerical_tolerances_changed": False,
     "prior_evidence_modified": False,
     "qualified_recovery_changed": False,
@@ -198,6 +209,66 @@ def read_prior(relative: str) -> bytes:
     if problems:
         raise SystemExit("; ".join(problems))
     return data
+
+
+def _source_binding_builder():
+    spec = importlib.util.spec_from_file_location(
+        "_planar_batch_source_binding_builder", ROOT / "scripts" / "build_q4_source_binding_20261111.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def mechanics_closure() -> dict:
+    """The live entry's mechanics closure and its exact symbol delta from the
+    closure the 2026-11-25 delta record binds."""
+
+    builder = _source_binding_builder()
+    problems: list[str] = []
+    prior = builder.delta_records(problems)[1]["mechanics"]
+    if problems:
+        raise SystemExit("; ".join(problems))
+    source = lf((ROOT / CHANGE_COMMIT_TOUCHES).read_bytes()).decode("utf-8")
+    roots = set(prior["roots"])
+    live = builder.closure_payload(source, roots, roots, prior["schema"], prior["logical_path"])
+    old, new = prior["symbols"], live["symbols"]
+    delta = {
+        "added": sorted(set(new) - set(old)),
+        "changed": sorted(name for name in old if name in new and old[name] != new[name]),
+        "removed": sorted(set(old) - set(new)),
+    }
+    if delta != MECHANICS_DELTA:
+        raise SystemExit(f"mechanics closure delta {delta} is not exactly {MECHANICS_DELTA}")
+    return {
+        "aggregate_sha256": builder.aggregate(live),
+        "delta_from_predecessor": delta,
+        "numerics_changed": False,
+        "predecessor": {"path": builder.SOURCE_BINDING_DELTA2, "aggregate_sha256": prior["aggregate_sha256"]},
+        "symbol_count": len(new),
+        "symbols": new,
+    }
+
+
+def planar_batch_mechanics(problems: list[str], predecessor: dict) -> dict:
+    """The closure this record binds as successor of *predecessor*; without
+    the record, *predecessor*.  Any mismatch is a problem."""
+
+    if not OUTPUT.is_file():
+        return predecessor
+    row = strict_json(OUTPUT.read_bytes()).get("mechanics")
+    if type(row) is not dict or row["predecessor"]["aggregate_sha256"] != predecessor["aggregate_sha256"]:
+        problems.append("Q4 planar batch successor: mechanics closure does not chain from the 2026-11-25 delta")
+        return predecessor
+    old, new = predecessor["symbols"], row["symbols"]
+    if row["delta_from_predecessor"] != MECHANICS_DELTA or MECHANICS_DELTA != {
+        "added": sorted(set(new) - set(old)),
+        "changed": sorted(name for name in old if name in new and old[name] != new[name]),
+        "removed": sorted(set(old) - set(new)),
+    }:
+        problems.append("Q4 planar batch successor: mechanics closure delta is not the approved one")
+        return predecessor
+    return row
 
 
 def is_ancestor(commit: str) -> bool:
@@ -409,6 +480,7 @@ def build(evidence: dict) -> dict:
                 "further members of this class are documented, not repaired",
             ],
         },
+        "mechanics": mechanics_closure(),
         "qualification_boundary": dict(QUALIFICATION_BOUNDARY),
         "validation": {
             "status": "PENDING",
