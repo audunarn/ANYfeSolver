@@ -483,6 +483,63 @@ def test_foreign_values_are_observed_in_the_original_order():
         A.assemble_stiffness_matrix(model)
 
 
+def test_with_element_activity_every_observation_is_kept():
+    def outcome(limit, shapes):
+        calls = []
+
+        class Activity:
+            def scales(self, quantity, ids):
+                return np.ones(len(ids))
+
+            @property
+            def sequence(self):
+                calls.append(1)
+                if len(calls) == limit:
+                    raise ValueError("sequence read")
+                return 0
+
+        model = _loose(_filled(shapes))
+        model.mesh.element_activity = Activity()
+        try:
+            A.assemble_stiffness_matrix(model)
+        except ValueError as error:
+            return str(error), len(calls)
+        return None, len(calls)
+
+    equal, different = _turned(2), _turned(2)
+    different[1] = different[1] * 1.01
+    count = outcome(None, different)[1]
+    assert outcome(None, equal) == (None, count)
+    assert outcome(count - 1, equal) == ("sequence read", count - 1)
+
+
+def test_an_overflowing_facet_does_not_hide_the_first_error():
+    model = _loose(_filled([_rectangle(0.0), _rectangle(0.4)]))
+    for node in range(8, 12):
+        model.mesh.nodes[node].x = 1.0e308
+    with np.errstate(over="raise"), pytest.raises(ValueError, match="diagonals cannot establish"):
+        A.assemble_stiffness_matrix(model)
+
+
+def test_shared_matrices_are_released_after_their_last_use(small_models, monkeypatch):
+    made = []
+    form = R._Shape._form
+
+    def forming(shape, *arguments):
+        result = form(shape, *arguments)
+        made.append(weakref.ref(result[0]))
+        return result
+
+    prepared = []
+    prepare = R.prepare
+    monkeypatch.setattr(R._Shape, "_form", forming)
+    monkeypatch.setattr(R, "prepare", lambda *a: prepared.append(prepare(*a)) or prepared[-1])
+    shapes = _turned(4) + _turned(4, seed=8, shape=1.5 * SHAPE)
+    assert _totals(_loose(shapes + shapes))[0] == 6  # two shapes, eight facets, each twice
+    assert len(made) == 2 and prepared[0] is not None
+    assert all(reference() is None for reference in made)
+
+
 def test_no_foreign_comparison_is_added():
     calls = []
 

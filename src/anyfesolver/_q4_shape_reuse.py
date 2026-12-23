@@ -20,8 +20,12 @@ its errors.  It is an allow-list: exact ``float`` values inside the numeric
 range below (sampled with its corners by ``tests/test_q4_shape_reuse.py``), a
 material that can yield (yield-free material has its own batched route), no
 section, direction, reference normal or visible warpage.  Everything else is
-computed as before.  Which facets are grouped follows from the whole set of
-elements, not from element order, numbering or absolute position.
+computed as before.  A read that the shared route leaves out would have been one
+of plain data only: the test is the one of the stiffness cache key itself.
+
+Which facets are grouped follows from the whole set of elements, not from
+element order or numbering.  Absolute position enters only through the rounding
+of the centred coordinates: a facet far from the origin can miss a reuse.
 """
 
 from __future__ import annotations
@@ -177,10 +181,11 @@ def _local_shapes(corners: np.ndarray) -> tuple[np.ndarray, ...]:
 class _Shape:
     """One group of equal facets and its local stiffness, formed on first use."""
 
-    def __init__(self, relative: bytes) -> None:
+    def __init__(self, relative: bytes, facets: int) -> None:
         self._relative = relative
         self._made: Any = None
-        self.used = 0
+        self._left = facets  # distinct facets still to come
+        self.formed = 0
 
     def local_stiffness(self, element: Any, material: Any) -> Optional[tuple]:
         if self._made is None:
@@ -188,7 +193,11 @@ class _Shape:
                 self._made = self._form(element, material)
             except Exception:  # noqa: BLE001 - each facet then reports its own
                 self._made = False
-        return self._made or None
+        made = self._made or None
+        self._left -= 1
+        if self._left <= 0 and made is not None:
+            self._made = None  # the last one: do not hold the matrices
+        return made
 
     def _form(self, element: Any, material: Any) -> Any:
         from . import e4_pl_element as q4
@@ -220,13 +229,8 @@ class ShapeReuse:
 
     def __init__(self, facets: dict[int, tuple]) -> None:
         self._facets = facets
-        self._shapes: set = set()
-        self._formed = 0
-
-    @property
-    def reused(self) -> int:
-        """Facets formed here less the local formations they needed."""
-        return self._formed - len(self._shapes)
+        #: Facets formed here less the local formations they needed.
+        self.reused = 0
 
     def components(self, element: Any, material: Any, cache_key: tuple) -> Optional[dict[str, Any]]:
         """The components of *element*, or ``None`` to compute them as usual."""
@@ -251,8 +255,8 @@ class ShapeReuse:
         if shared is None:
             return None
         core, pl, hourglass, numerical, total = q4._planar_global_stiffness(frame, *shared[:3], False)
-        self._shapes.add(id(shape))
-        self._formed += 1
+        self.reused += shape.formed > 0
+        shape.formed += 1
         return {
             "core": core,
             "physical": core,
@@ -296,7 +300,11 @@ def prepare(model: Any, items: Sequence[tuple[Any, Any]], mesh: Any) -> Optional
     to read is not a plain stored value.
     """
 
-    from .e4_pl_element import QualifiedE4PLShellElement, _q4_all_exact_type
+    from .e4_pl_element import (
+        QualifiedE4PLShellElement,
+        _q4_all_exact_type,
+        _reads_plain_q4_stiffness_inputs,
+    )
     from .fe_core import FEMesh
 
     if len(items) < MIN_ELEMENTS or type(mesh) is not FEMesh:
@@ -339,13 +347,19 @@ def prepare(model: Any, items: Sequence[tuple[Any, Any]], mesh: Any) -> Optional
             material = dict.get(materials, name)
             if material is None:  # as ``FEModel.get_material``
                 material = dict.get(materials, "default")
-            known[name] = material if _plain_material(material) else None
+            known[name] = (
+                material
+                if _plain_material(material)
+                and _reads_plain_q4_stiffness_inputs(mesh, material, element)
+                else None
+            )
         plain.append(known[name])
     if cold < MIN_ELEMENTS:
         return None
 
     points = np.array(corners, dtype=float)
-    relative = points - np.mean(points, axis=1, keepdims=True)
+    with np.errstate(all="ignore"):
+        relative = points - np.mean(points, axis=1, keepdims=True)
     raw = [row.tobytes() for row in relative]
     # Elements of bitwise equal relative coordinates may share one cache key.
     # If one of them is left out all are, so that the first does not decide.
@@ -400,7 +414,7 @@ def prepare(model: Any, items: Sequence[tuple[Any, Any]], mesh: Any) -> Optional
             <= _RELATIVE_LIMIT * min(float(width[index]), float(width[source]))
         ]
         if len(equal) > 1:
-            shape = _Shape(keys[source][2])
+            shape = _Shape(keys[source][2], len(equal))
             for index in equal:
                 chosen[keys[index]] = shape
     if not chosen:
