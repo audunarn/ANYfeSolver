@@ -65,6 +65,10 @@ because it shares a shell-family name. The current public S3 factory selects the
 linear V2D profile; supply its authoritative `reference_normal`. Manufactured
 shell acceptance covers that S3 profile and E4-PL Q4 elements. Dormant native
 total-Lagrangian prototypes retain their exclusion.
+Beam-to-shell couplings are admitted in both forms, to one shell node
+(`CoupledBeamShellElement`) and interpolated over several
+(`InterpolatedBeamShellMPCElement`). A coupling whose offset does not match the node
+positions resists a rigid rotation and is refused like any other restraint.
 Both declared and directly assigned point masses must be finite, nonnegative and
 reference existing nodes. Total mass must be positive and all six rigid-inertia
 directions numerically resolved. Semidefinite full mass matrices are permitted;
@@ -126,6 +130,17 @@ stage 2 runs until its budget is exhausted: no import of `pypardiso`, no environ
 write, no MKL call. Every case stage 1 decides within the budget is main's result
 exactly (same verdict and fields plus `decided_by`, no added import, environment
 change or warning).
+
+Large bodies: certificate first (2026-12-23). For an admitted `K` of 20,000 free DOFs
+or more (`_CERTIFICATE_FIRST_DOFS`) without a zero-stiffness row outside the rigid
+span, the certificate runs before stage 1. Only `resolved` is used from that run
+(`decided_by` `stage2_certificate`, `certificate_first` true,
+`stage1_application_budget` 0). Any other outcome, a refusal included, is set aside:
+stage 1 then runs under its budget as described above, and if it exhausts the budget
+the same stage-2 outcome is reused rather than computed twice. So no large body is
+refused that was not refused before, and a body stage 1 would have refused within its
+budget passes only when the certificate proves it. The accepted side effects of
+stage 2 (below) then occur without a handover. Smaller bodies are unchanged.
 
 After the handover (`_stage2`), in this order:
 
@@ -333,7 +348,8 @@ Measured on the 385,992-DOF floating tripod (saved inputs, 4 threads, PyPardiso
 process peak working set 2.26 GB (0.36 GB before the call), PARDISO solve backward
 error bound 1.4e-17, factor allowance used 1.4e-14, certified lower bound 1.98e-12
 (the pre-design-B stage 2 refused this model).
-Stage 1 still spends its budget first.
+At this size the certificate now runs first, so stage 1 (512 s on this model, without
+a verdict) is not run.
 
 Stage 1 observes a pending cancellation before its budget hands over.
 

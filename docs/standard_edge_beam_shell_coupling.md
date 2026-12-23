@@ -95,7 +95,11 @@ convention `K u - F` on the unreduced system:
   `sum_i [m_i + (x_i - o) x f_i] = -(M + (x_b - o) x F)` when the beam
   node sits at the physically matched position `x_b = sum_i N_i x_i + r`;
 - `support_reactions` contains only fixed-DOF residuals and does not
-  double-count the MPC transfer.
+  double-count the MPC transfer;
+- `total_support_reactions` adds the coupling forces that end on fixed DOFs.
+  It is the force the support carries, and it balances the applied load. It
+  differs from `support_reactions` only where a supported node also carries a
+  coupling, for example a stiffener that ends on a clamped plate edge.
 
 Transferred internal forces are not additional external loads. The
 manufactured virtual-work oracle in the test module checks
