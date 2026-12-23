@@ -80,6 +80,9 @@
 - Self-weight loads, reactions, internal forces and stress recovery take time in
   proportion to model size. Whole-model checks ran at every element or coupling
   in several of these paths; the values are bit-identical.
+- Models with both triangles and beam-to-shell couplings no longer walk the whole
+  mesh at every triangle, and shells of a steel with a yield stress skip a batch
+  attempt that always refused them. Results are bit-identical.
 - Add shell results in chosen axes, `anyfesolver.shell_axes_outputs`, and an
   opt-in light import for ANYfem's child processes ([#94](https://github.com/audunarn/ANYfeSolver/pull/94), [#98](https://github.com/audunarn/ANYfeSolver/pull/98), [#101](https://github.com/audunarn/ANYfeSolver/pull/101)).
 - Add the opt-in, linear-only V2D-OPT triangle. No default changes ([#96](https://github.com/audunarn/ANYfeSolver/pull/96)).
