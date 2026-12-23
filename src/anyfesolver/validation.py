@@ -255,8 +255,8 @@ def _plain_q4_coordinates(element: Any, mesh: Any) -> Optional[np.ndarray]:
 
     Mesh-quality measurement only.  The element's own reader rechecks the whole
     element and runtime authority at every coordinate, because reading may run
-    caller code in between.  Here one complete check comes first and the plain
-    reads after it run no caller code.  An altered element, or anything but
+    caller code in between.  Here one complete check comes first and the reads
+    after it call no element, node or mesh method.  An altered element, or anything but
     plain finite data in this package's own node and mesh classes, returns
     ``None``: the element's reader then answers, and reports its own error.
     """
