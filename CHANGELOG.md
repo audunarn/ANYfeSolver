@@ -53,6 +53,11 @@
   ([#100](https://github.com/audunarn/ANYfeSolver/pull/100)).
 - SuperLU and the general PARDISO retry read upper-only symmetric storage as the
   symmetric matrix, not as a triangular one ([#102](https://github.com/audunarn/ANYfeSolver/pull/102)).
+- `compute_internal_forces` returned zero for built-in beams, penalty couplings
+  and the legacy shell, ignored element activity, and failed on models with
+  interpolated beam-to-shell couplings. It now equals the assembled `K u`. The
+  deprecated `solve_nonlinear` uses it, so its results change (and are now
+  right) for models with those elements.
 
 ### Other changes
 
@@ -65,6 +70,21 @@
   stage, used when the first runs out of budget, may refuse a model whose
   smallest scaled elastic eigenvalue lies between 1e-12 and about 2e-12
   ([#104](https://github.com/audunarn/ANYfeSolver/pull/104); see `docs/INERTIA_RELIEF.md`).
+- Inertia relief accepts interpolated beam-to-shell couplings, and proves large
+  bodies (20,000 free DOFs or more) sound with the certificate before the slower
+  Lanczos check. No body is refused that was not refused before.
+- Constraint-force diagnostics add `total_support_reactions`, which includes the
+  coupling forces that end on supported nodes and balances the applied load.
+  `support_reactions` and `compute_reactions` are unchanged and do not balance
+  when a supported node also carries a coupling.
+- Self-weight loads, reactions, internal forces and stress recovery take time in
+  proportion to model size. Whole-model checks ran at every element or coupling
+  in several of these paths; the values are bit-identical.
+- Models with both triangles and beam-to-shell couplings no longer walk the whole
+  mesh at every triangle, and shells of a steel with a yield stress skip a batch
+  attempt that always refused them. Results are bit-identical.
+- `validate_production_model` measures plain four-node shells with one full
+  runtime check per element, not one per coordinate. Its report is unchanged.
 - Add shell results in chosen axes, `anyfesolver.shell_axes_outputs`, and an
   opt-in light import for ANYfem's child processes ([#94](https://github.com/audunarn/ANYfeSolver/pull/94), [#98](https://github.com/audunarn/ANYfeSolver/pull/98), [#101](https://github.com/audunarn/ANYfeSolver/pull/101)).
 - Add the opt-in, linear-only V2D-OPT triangle. No default changes ([#96](https://github.com/audunarn/ANYfeSolver/pull/96)).

@@ -230,7 +230,8 @@ def test_ineligible_v2d_instance_keeps_the_public_route(monkeypatch) -> None:
         vector, _info = assemble_load_vector(model, case)
     except Exception:
         return
-    assert taken == [None]
+    # Tried by the solver route and again by the direct route; refused by both.
+    assert taken and all(result is None for result in taken)
     assert np.array_equal(vector, expected)
 
 

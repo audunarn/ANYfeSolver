@@ -728,3 +728,113 @@ def test_node_mapping_check_rejects_non_str_instance_keys():
         for key in [k for k in namespace if type(k) is _CollidingKey]:
             del namespace[key]
     assert node_mapping_reads_are_builtin(nodes)
+
+
+# --- follow-up 2026-12-23: this package's coupling classes keep the shortcut ---
+
+
+def _coupling(kind, model, element_id, beam_node):
+    from anyfesolver.elements import CoupledBeamShellElement
+    from anyfesolver.mesh_gen import InterpolatedBeamShellMPCElement, RigidLidMPCElement
+
+    if kind == "coupled":
+        element = CoupledBeamShellElement(element_id, beam_node, 1, "steel")
+    elif kind == "interpolated":
+        element = InterpolatedBeamShellMPCElement(
+            element_id,
+            beam_node_id=beam_node,
+            shell_node_ids=[1, 2],
+            shape_weights=np.array([1.0, 0.0]),
+            eccentricity=np.array([0.0, 0.0, 0.1]),
+        )
+    else:
+        element = RigidLidMPCElement(element_id, beam_node, [1, 2])
+    model.add_element(element_id, element)
+    return element
+
+
+def _plate_with_coupling(kind, n):
+    model, element_ids = _triangle_plate(n)
+    model.add_material("steel", 210.0e9, 0.3, density=7850.0)
+    first = model.mesh.get_node(1)
+    model.add_node(9001, first.x, first.y, first.z + 0.1)
+    return model, element_ids, _coupling(kind, model, 9001, 9001)
+
+
+_COUPLINGS = ("coupled", "interpolated", "lid")
+
+
+@pytest.mark.parametrize("kind", _COUPLINGS)
+def test_scope_shortcut_answers_for_meshes_with_a_coupling(kind):
+    from anyfesolver.e4_pl_s3_v2d_element import _owned_scope_census
+
+    model, _ids, coupling = _plate_with_coupling(kind, 1)
+    census = _owned_scope_census(model.mesh.elements)
+    assert census is not None and any(member is type(coupling) for member in census)
+
+
+@pytest.mark.parametrize("kind", _COUPLINGS)
+def test_assembly_with_a_coupling_does_not_walk_the_mesh_at_every_triangle(kind):
+    from anyfesolver.matrix_assembly import assemble_mass_matrix, assemble_stiffness_matrix
+
+    steps = []
+    for n in (2, 4):
+        model, element_ids, _coupling_element = _plate_with_coupling(kind, n)
+
+        def assemble():
+            return assemble_stiffness_matrix(model), assemble_mass_matrix(model)
+
+        _scans, generator_steps, _result = _profile(assemble)
+        steps.append((len(element_ids), generator_steps))
+    (small_n, small), (large_n, large) = steps
+    assert large <= 1.5 * (large_n / small_n) * small, steps
+
+
+@pytest.mark.parametrize("kind", _COUPLINGS)
+def test_matrices_with_a_coupling_equal_the_reference_scan_bit_for_bit(kind, monkeypatch):
+    import anyfesolver.e4_pl_s3_v2d_element as v2d_element
+    from anyfesolver.matrix_assembly import assemble_mass_matrix, assemble_stiffness_matrix
+
+    def matrices():
+        model, _ids, _element = _plate_with_coupling(kind, 2)
+        return [assemble(model)[0] for assemble in (assemble_stiffness_matrix, assemble_mass_matrix)]
+
+    fast = matrices()
+    monkeypatch.setattr(v2d_element, "_SCOPE_CENSUS_SNAPSHOT", None)  # reference test only
+    for made, reference in zip(fast, matrices()):
+        for part in ("data", "indices", "indptr"):
+            assert getattr(made, part).tobytes() == getattr(reference, part).tobytes()
+
+
+@pytest.mark.parametrize("kind", _COUPLINGS)
+def test_a_foreign_shell_beside_a_coupling_is_still_refused(kind, monkeypatch):
+    from anyfesolver.e4_pl_s3_v2d_element import _require_v2d_mixed_shell_scope
+
+    model, _ids, coupling = _plate_with_coupling(kind, 1)
+    elements = model.mesh.elements
+    _require_v2d_mixed_shell_scope(elements)
+    elements[9100] = _LegacyShell.__new__(_LegacyShell)
+    with pytest.raises(NativeParityCapabilityError, match="mixed shell scope"):
+        _require_v2d_mixed_shell_scope(elements)
+    del elements[9100]
+    _require_v2d_mixed_shell_scope(elements)
+
+    class _FakedCoupling(type(coupling)):
+        def __getattribute__(self, name):
+            if name == "__class__":
+                return _LegacyShell
+            return object.__getattribute__(self, name)
+
+    dict.__setitem__(elements, 9101, _FakedCoupling.__new__(_FakedCoupling))
+    with pytest.raises(NativeParityCapabilityError, match="mixed shell scope"):
+        _require_v2d_mixed_shell_scope(elements)
+    dict.__delitem__(elements, 9101)
+
+    def faking(self, name):
+        if name == "__class__":
+            return _LegacyShell
+        return object.__getattribute__(self, name)
+
+    monkeypatch.setattr(type(coupling), "__getattribute__", faking, raising=False)
+    with pytest.raises(NativeParityCapabilityError, match="mixed shell scope"):
+        _require_v2d_mixed_shell_scope(elements)

@@ -4081,6 +4081,53 @@ def _exact_beam_matrix_kernels_admitted(
     )
 
 
+def _q4_planar_batch_candidates(model: Any, items: Any) -> list[Any]:
+    """Elements of the ``(id, element)`` *items* the planar batches could admit.
+
+    Routing only, from raw instance namespaces: the formation and recovery
+    batches refuse every element with a shell section, reduced integration or
+    a material that can yield, so those must not make a caller expect a batch,
+    pay its per-element front end and then compute each element anyway.  An unreadable input stays a
+    candidate; both routes give the same matrices either way.
+    """
+
+    try:
+        materials = dict.get(object.__getattribute__(model, "__dict__"), "materials")
+        refused: dict[Any, bool] = {}
+        candidates = []
+        for _element_id, element in items:
+            namespace = object.__getattribute__(element, "__dict__")
+            if (
+                dict.get(namespace, "shell_section") is not None
+                or dict.get(namespace, "reduced_integration") is True
+            ):
+                continue
+            name = dict.get(namespace, "material_name")
+            if type(name) is not str:
+                candidates.append(element)
+                continue
+            if name not in refused:
+                material = dict.get(materials, name)
+                if material is None:  # as ``FEModel.get_material``
+                    material = dict.get(materials, "default")
+                if type(material) is _Material:
+                    fields = object.__getattribute__(material, "__dict__")
+                    stress = dict.get(fields, "yield_stress")
+                    refused[name] = (
+                        stress is None
+                        or dict.get(fields, "hardening_curve") is not None
+                        or type(stress) in (int, float, np.float64, np.float32)
+                        and bool(stress != 0.0)
+                    )
+                else:  # the batches admit the exact material class only
+                    refused[name] = material is not None
+            if not refused[name]:
+                candidates.append(element)
+        return candidates
+    except Exception:  # noqa: BLE001 - a prediction never decides an error
+        return [element for _element_id, element in items]
+
+
 def _assemble_element_matrix_under_lease_impl(
     model: "FEModel",
     matrix_type: str,
@@ -5068,7 +5115,7 @@ def _assemble_element_matrix_under_lease_impl(
         if qualified_stiffness_items:
             shared_components = {}
             if not _QualifiedE4PLShellElement._qualified_planar_batch_formation_expected(
-                [element for _element_id, element in qualified_stiffness_items],
+                _q4_planar_batch_candidates(model, qualified_stiffness_items),
                 mesh,
             ):
                 # No formation batch expected: the unchanged per-element loop.

@@ -20,7 +20,7 @@ import anyfesolver.inertia_relief as ir
 from anyfesolver import CancellationToken, SolveCancelled, linalg, solve_inertia_relief
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_inertia_relief import bar, folded_thin_plate, _dense_elastic_spectrum  # noqa: E402
+from test_inertia_relief import bar, folded_thin_plate, _dense_elastic_spectrum, _scaled_inputs  # noqa: E402
 
 certify = ir._certified_mechanism_check
 # Stage 2 counts only with PARDISO (no other backend, no retry).
@@ -1380,3 +1380,85 @@ def test_lim_admitted_csr_array_resolves_via_stage2(monkeypatch):
     K = sparse.csr_array(sparse.diags([0.]*6+[3e-12, 1.], format="csr"))
     mechanism = ir._mechanism_check(K, np.eye(8, 6), np.ones(8), None)
     assert (mechanism["decided_by"], mechanism["status"]) == ("stage2_certificate", "resolved"), mechanism
+
+
+# Certificate first on large bodies (2026-12-23, tripod: 386k DOF spent 512 s in stage 1, then 11 s in stage 2).
+
+def _count_stages(monkeypatch, second=None):
+    calls = []
+    lanczos, stage2 = ir._lanczos_mechanism_check, ir._stage2
+
+    def first(K, R, scale, token, budget):
+        calls.append("lanczos")
+        return lanczos(K, R, scale, token, budget)
+
+    def certificate(K, R, scale, token):
+        calls.append("certificate")
+        return stage2(K, R, scale, token) if second is None else second
+    monkeypatch.setattr(ir, "_lanczos_mechanism_check", first)
+    monkeypatch.setattr(ir, "_stage2", certificate)
+    return calls
+
+
+def test_cf_large_body_is_decided_by_the_certificate_alone(monkeypatch):
+    if not linalg._HAS_PYPARDISO:
+        pytest.skip("the certificate needs PyPardiso")
+    K, R, scale = _scaled_inputs(folded_thin_plate(4))
+    monkeypatch.setattr(ir, "_CERTIFICATE_FIRST_DOFS", K.shape[0])
+    calls = _count_stages(monkeypatch)
+    made = ir._mechanism_check(K, R, scale, None)
+    assert (made["status"], made["decided_by"], calls) == ("resolved", "stage2_certificate", ["certificate"])
+    assert made["certified_lower_bound"] > ir._ELASTIC_MARGIN and made["certificate_first"] is True
+
+
+def test_cf_body_below_the_size_limit_keeps_the_staged_order(monkeypatch):
+    K, R, scale = _scaled_inputs(folded_thin_plate(4))
+    monkeypatch.setattr(ir, "_CERTIFICATE_FIRST_DOFS", K.shape[0]+1)
+    calls = _count_stages(monkeypatch)
+    made = ir._mechanism_check(K, R, scale, None)
+    assert made["decided_by"] == "stage1_lanczos" and calls == ["lanczos"] and "certificate_first" not in made
+
+
+@pytest.mark.parametrize("budget", [8000, 0])
+@pytest.mark.parametrize("second", [
+    {"status": "unresolved", "error": "pypardiso is not installed"},
+    {"status": "unresolved", "refusal": "D1_refused_band", "error": "band"},
+    {"status": "unresolved", "refusal": "D2_magnitude_range", "error": "range"}])
+def test_cf_unresolved_certificate_gives_todays_verdict_and_runs_once(monkeypatch, second, budget):
+    K, R, scale = _scaled_inputs(folded_thin_plate(4))
+    monkeypatch.setattr(ir, "_STAGE1_APPLICATION_BUDGET", budget)
+    with monkeypatch.context() as patch:
+        _count_stages(patch, second)
+        staged = ir._mechanism_check(K, R, scale, None)
+    monkeypatch.setattr(ir, "_CERTIFICATE_FIRST_DOFS", 1)
+    calls = _count_stages(monkeypatch, second)
+    made = ir._mechanism_check(K, R, scale, None)
+    # Lanczos itself varies in the last digits from run to run; everything it decides must agree.
+    varying = {"operator_applications", "eigenpair_residual", "eigenvalue_lower_margin", "minimum_eigenvalue"}
+    assert made.keys() == staged.keys()
+    assert {k: v for k, v in made.items() if k not in varying} == {k: v for k, v in staged.items() if k not in varying}
+    if "minimum_eigenvalue" in staged:
+        assert made["minimum_eigenvalue"] == pytest.approx(staged["minimum_eigenvalue"], rel=1e-6)
+    assert calls.count("certificate") == 1
+
+
+def test_cf_extra_mechanism_is_never_certified(monkeypatch):
+    K, R, scale = _scaled_inputs(folded_thin_plate(4))
+    loose = K.tolil(); loose[7, :] = 0.; loose[:, 7] = 0.
+    loose = sparse.csr_matrix(loose); loose.eliminate_zeros(); loose.sort_indices()
+    loose = sparse.csr_matrix((np.array(loose.data), np.array(loose.indices), np.array(loose.indptr)), shape=K.shape)
+    monkeypatch.setattr(ir, "_CERTIFICATE_FIRST_DOFS", 1)
+    made = ir._mechanism_check(loose, R, scale, None)
+    assert made["status"] == "mechanism" and 7 in made["zero_stiffness_reduced_dofs"]
+
+
+def test_cf_cancellation_inside_the_first_certificate_is_not_swallowed(monkeypatch):
+    from anyfesolver.control import SolveCancelled
+    K, R, scale = _scaled_inputs(folded_thin_plate(4))
+    monkeypatch.setattr(ir, "_CERTIFICATE_FIRST_DOFS", 1)
+
+    def cancelled(*_):
+        raise SolveCancelled("stop")
+    monkeypatch.setattr(ir, "_stage2", cancelled)
+    with pytest.raises(SolveCancelled):
+        ir._mechanism_check(K, R, scale, None)

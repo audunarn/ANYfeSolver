@@ -43,6 +43,9 @@ from .cases import make_result_case
 from .constraint_audit import constraint_residual_summary, require_valid_constraints
 from .control import CancellationToken, ProgressCallback, cancellation_safe_point, emit_progress
 from .element_capabilities import require_model_element_capabilities
+from .e4_pl_element import QualifiedE4PLShellElement as _QualifiedE4PLShellElement
+from .e4_pl_s3_element import QualifiedE4PLS3ShellElement as _QualifiedE4PLS3ShellElement
+from .elements import Element as _Element
 from .exact_beam_batch import (
     exact_beam_recovery_batch as _exact_beam_recovery_batch,
     exact_beam_recovery_candidate as _exact_beam_recovery_candidate,
@@ -60,6 +63,7 @@ from .linalg import (
     relative_forward_error_estimates,
 )
 from .matrix_assembly import (
+    _q4_planar_batch_candidates,
     assemble_load_matrix,
     assemble_mass_matrix as _canonical_assemble_mass_matrix,
     assemble_system as _canonical_assemble_system,
@@ -1668,32 +1672,187 @@ def solve_nonlinear(
     return u, solver_info
 
 
+def _is_exact_qualified_shell(element: Any) -> bool:
+    """An exact package shell whose class authority the lease guards itself."""
+
+    from .e4_pl_s3_v2d_element import NativeParityE4PLS3V2DShellElement
+
+    return (
+        type(element) is _QualifiedE4PLShellElement
+        or type(element) is _QualifiedE4PLS3ShellElement
+        or type(element) is NativeParityE4PLS3V2DShellElement
+    )
+
+
+def _is_exact_coupling(element: Any) -> bool:
+    """An exact package beam-to-shell coupling (it has no stresses)."""
+
+    from .elements import CoupledBeamShellElement
+    from .mesh_gen import InterpolatedBeamShellMPCElement
+
+    return (
+        type(element) is CoupledBeamShellElement
+        or type(element) is InterpolatedBeamShellMPCElement
+    )
+
+
+def _owned_line_element_candidate(model: "FEModel", displacements: np.ndarray) -> Any:
+    """Predicate for exact package beams/couplings that run no foreign code.
+
+    Such an element cannot change the model while it is evaluated, so the
+    guards before and after the whole loop cover it.  That needs everything the
+    evaluation reads to be plain: the displacement array, the element, its
+    nodes and materials, the mappings that hold them, and NumPy's error
+    handling.  The class snapshots are taken once here, after any foreign code
+    in the caller's input has run; the caller drops the predicate as soon as
+    another element may have run foreign code.
+    """
+
+    from .boundary import (
+        _MASS_EXACT_KINDS,
+        _IsotropicMaterial,
+        _is_plain_node,
+        _load_model_access_is_builtin,
+        _mapping_reads_are_builtin,
+        _mass_classes_are_untouched,
+        _numpy_error_routes_are_builtin,
+        _plain_mass_input,
+        _plain_numeric_array,
+    )
+
+    if (
+        not _plain_numeric_array(displacements)
+        or not _load_model_access_is_builtin(model)
+        or not _mass_classes_are_untouched()
+        or not _numpy_error_routes_are_builtin()
+    ):
+        return None
+    mesh_state = object.__getattribute__(model.mesh, "__dict__")
+    nodes = mesh_state["nodes"]
+    if not _mapping_reads_are_builtin(mesh_state.get("elements")):
+        return None
+    # A method replaced on the instance (``mesh.get_node = ...``) is foreign.
+    for owner in (model, model.mesh, mesh_state["dof_manager"]):
+        state = object.__getattribute__(owner, "__dict__")
+        for base in type.__getattribute__(type(owner), "__mro__"):
+            namespace = type.__getattribute__(base, "__dict__")
+            if any(key in namespace and hasattr(type(namespace[key]), "__get__") for key in state):
+                return None
+    materials = object.__getattribute__(model, "__dict__").get("materials")
+    if type(materials) is not dict or not all(
+        type(name) is str
+        and type(material) is _IsotropicMaterial
+        and _plain_mass_input(object.__getattribute__(material, "__dict__"))
+        for name, material in materials.items()
+    ):
+        return None
+    names = {
+        kind: {name for owner in type.__getattribute__(kind, "__mro__")
+               for name in type.__getattribute__(owner, "__dict__")}
+        for kind in _MASS_EXACT_KINDS
+    }
+
+    # Package-owned state tokens; never numerical inputs.
+    authority_fields = ("_qualified_direct_state_tokens", "_qualified_direct_state_token",
+                        "_qualified_component_guard")
+
+    def candidate(element: Any) -> bool:
+        if not any(type(element) is kind for kind in _MASS_EXACT_KINDS):
+            return False
+        data = object.__getattribute__(element, "__dict__")
+        class_names = names[type(element)]
+        node_ids = data.get("node_ids") if type(data) is dict else None
+        return (
+            type(node_ids) in (list, tuple)
+            and all(
+                type(node_id) is int and _is_plain_node(dict.get(nodes, node_id))
+                for node_id in node_ids
+            )
+            and type(data.get("material_name")) is str
+            and all(
+                type(key) is str
+                # An instance's own ``connection_trace`` replaces the class
+                # default by design; any other shadowed member is refused.
+                and (key not in class_names or key == "connection_trace")
+                and (key in authority_fields or _plain_mass_input(value))
+                for key, value in data.items()
+            )
+        )
+
+    return candidate
+
+
+def _element_internal_force(
+    element: Any, mesh: "FEMesh", u_elem: np.ndarray, material: Any
+) -> np.ndarray:
+    """Linear internal force of one element.
+
+    ``Element.compute_internal_forces`` is only a zero placeholder.  A class
+    that does not replace it (built-in beams, penalty couplings, the legacy
+    shell) has the linear internal force ``K u``.
+    """
+
+    if getattr(type(element), "compute_internal_forces", None) is _Element.compute_internal_forces:
+        stiffness = np.asarray(element.compute_stiffness_matrix(mesh, material), dtype=float)
+        return stiffness @ u_elem
+    return np.asarray(element.compute_internal_forces(mesh, u_elem, material), dtype=float)
+
+
 def _compute_internal_forces_under_lease(
     model: "FEModel",
     displacements: np.ndarray,
     *,
     qualified_runtime_guard: Any,
 ) -> np.ndarray:
-    """Compute internal forces for all elements."""
+    """Compute internal forces for all elements (``K u`` with the assembled K)."""
+    from .matrix_assembly import _activity_scales
+
     qualified_runtime_guard(stage="internal-force preflight")
     mesh = model.mesh
     total_dofs = mesh.dof_manager.total_dofs
     F_int = np.zeros(total_dofs, dtype=float)
+    # An array subclass or array-like is read once, here, and never again
+    # inside the loop, where its hooks could change the model between guards.
+    converted = np.asarray(displacements)
+    if converted is not displacements:
+        qualified_runtime_guard(stage="internal-force displacement observation")
+    displacements = converted
+    _activity, activity_scales, _activity_info = _activity_scales(model, "stiffness")
+    owned_line_element = _owned_line_element_candidate(model, displacements)
+    # With plain input: constant-time checks for exact qualified shells, as in
+    # stress recovery.  Every other element that is not owned, and every
+    # element of an operation that is not plain, keeps the complete guard.
+    shell_guard = (
+        qualified_runtime_guard
+        if owned_line_element is None
+        else _qualified_recovery_observation_guard(qualified_runtime_guard)
+    )
 
     for elem_id, element in mesh.elements.items():
         material = model.get_material(element.material_name)
-        qualified_runtime_guard(
-            stage=f"internal-force material observation for element {elem_id}"
-        )
+        owned = owned_line_element is not None and owned_line_element(element)
+
+        def observe(stage: str) -> None:
+            if shell_guard is not qualified_runtime_guard and _is_exact_qualified_shell(element):
+                shell_guard(stage=stage, element=element, material=material)
+            else:
+                qualified_runtime_guard(stage=stage)
+
+        if not owned:
+            if not _is_exact_qualified_shell(element):
+                owned_line_element = None
+            observe(f"internal-force material observation for element {elem_id}")
         dof_mapping = np.asarray(element.get_dof_mapping(mesh), dtype=np.intp)
         if dof_mapping.size == 0:
             continue
         u_elem = displacements[dof_mapping]
-        F_elem = np.asarray(element.compute_internal_forces(mesh, u_elem, material), dtype=float)
-        qualified_runtime_guard(
-            stage=f"internal-force element observation for element {elem_id}"
-        )
+        F_elem = _element_internal_force(element, mesh, u_elem, material)
+        if not owned:
+            observe(f"internal-force element observation for element {elem_id}")
+        if activity_scales:
+            F_elem = activity_scales[int(elem_id)] * F_elem
         np.add.at(F_int, dof_mapping, F_elem)
+    qualified_runtime_guard(stage="internal-force output")
     return F_int
 
 
@@ -1729,6 +1888,40 @@ def _compact_force_map(force_map: Dict[int, np.ndarray], tolerance: float = 0.0)
     return compact
 
 
+def _total_support_reactions(
+    model: "FEModel",
+    residual: np.ndarray,
+    fixed_dofs: Sequence[int],
+    mpc_constraints: Sequence[Dict[str, Any]],
+) -> Dict[int, np.ndarray]:
+    """Fixed-DOF residuals plus the coupling forces that end on fixed DOFs."""
+
+    fixed = set(fixed_dofs)
+    totals = {dof: float(residual[dof]) for dof in fixed_dofs}
+    masters = {int(c["slave"]): c.get("masters", {}) for c in mpc_constraints}
+    pending = [(slave, float(residual[slave])) for slave in masters if slave not in fixed]
+    # A master may itself be a slave; admitted constraint sets have no cycle,
+    # so every chain is at most as long as the number of constraints.
+    for _ in range(len(masters) + 1):
+        if not pending:
+            break
+        passed: Dict[int, float] = {}
+        for slave, force in pending:
+            for master, coefficient in masters[slave].items():
+                dof, value = int(master), float(coefficient) * force
+                if dof in fixed:
+                    totals[dof] += value
+                elif dof in masters:
+                    passed[dof] = passed.get(dof, 0.0) + value
+        pending = list(passed.items())
+    else:
+        raise ValueError("cyclic multipoint constraints have no support reaction")
+    reactions: Dict[int, np.ndarray] = {}
+    for dof in fixed_dofs:
+        _add_dof_force(reactions, model, dof, totals[dof])
+    return reactions
+
+
 def _compute_constraint_force_diagnostics_under_lease(
     model: "FEModel",
     displacements: np.ndarray,
@@ -1741,7 +1934,11 @@ def _compute_constraint_force_diagnostics_under_lease(
     """Return separated support, MPC and nullspace force diagnostics.
 
     The raw residual convention is ``K u - F`` on the unreduced global system.
-    ``support_reactions`` contains only fixed-DOF residuals. ``mpc_slave_forces``
+    ``support_reactions`` contains only fixed-DOF residuals.
+    ``total_support_reactions`` adds the slave residuals that couplings pass on
+    to fixed DOFs, so it is the force the support really carries and balances
+    the applied load; the two differ where a supported node also carries a
+    coupling. ``mpc_slave_forces``
     contains residuals on slave DOFs, while ``mpc_master_equivalent_forces``
     pushes those slave residuals through the linear MPC coefficients to show
     the equivalent force/moment components seen by master DOFs.
@@ -1825,6 +2022,10 @@ def _compute_constraint_force_diagnostics_under_lease(
             }
         )
 
+    total_support_reactions = _total_support_reactions(
+        model, residual, fixed_dofs, mpc_constraints
+    )
+
     if prepared_system is None:
         K_red, _, T, _, independent_dofs, constraint_info = build_constraint_transformation(K, F_ext, model)
         Q, nullspace_info = build_reduced_rigid_body_modes(
@@ -1847,6 +2048,7 @@ def _compute_constraint_force_diagnostics_under_lease(
         "fixed_dofs": fixed_dofs,
         "mpc_slave_dofs": sorted(int(constraint["slave"]) for constraint in mpc_constraints),
         "support_reactions": _compact_force_map(support_reactions, force_tolerance),
+        "total_support_reactions": _compact_force_map(total_support_reactions, force_tolerance),
         "mpc_slave_forces": _compact_force_map(mpc_slave_forces, force_tolerance),
         "mpc_master_equivalent_forces": _compact_force_map(mpc_master_equivalent_forces, force_tolerance),
         "mpc_constraint_forces": mpc_constraint_forces,
@@ -1959,6 +2161,9 @@ def _qualified_q4_recovery_prepass(
             if type(element) is not QualifiedE4PLShellElement:
                 continue
             exact.append((elem_id, element))
+        if len(exact) >= RECOVER_MIN_ROWS:
+            admissible = set(map(id, _q4_planar_batch_candidates(model, exact)))
+            exact = [item for item in exact if id(item[1]) in admissible]
         if len(exact) < RECOVER_MIN_ROWS:
             # Too few rows for a batch: no material or DOF lookups here; the
             # per-element loop runs unchanged (Codex L4 round 1 P3).
@@ -2101,6 +2306,10 @@ def _compute_stresses_under_lease(
     displacements = np.asarray(displacements, dtype=float)
     if not inputs_are_plain:
         qualified_runtime_guard(stage="stress-recovery input observation")
+    # An exact package coupling recovers nothing and runs no foreign code, so
+    # the guards around it cover it (each complete guard walks every shell).
+    # Decided only now: converting the input above may have run foreign code.
+    owned_line_element = _owned_line_element_candidate(model, displacements)
     # All-exact-beam recovery (owner decisions D1/D2, 2026-11-24): one
     # complete guard before the batch reads anything and one after its last
     # output replace the two per-element observation guards below.  Changing
@@ -2178,17 +2387,34 @@ def _compute_stresses_under_lease(
                     stage="exact built-in beam recovery batch preflight"
                 )
                 exact_beam_batch_open = True
-            elif not trusted_segment_element and exact_beam_batch_open:
+            owned_coupling = (
+                owned_line_element is not None
+                and _is_exact_coupling(element)
+                and owned_line_element(element)
+            )
+            if not owned_coupling and not (
+                exact_beam or trusted_segment_element or _is_exact_qualified_shell(element)
+            ):
+                # Foreign code may run from here on: never trust the class
+                # snapshot behind ``owned_line_element`` again.
+                owned_line_element = None
+            if (
+                not exact_beam
+                and not trusted_segment_element
+                and not owned_coupling
+                and exact_beam_batch_open
+            ):
                 qualified_runtime_guard(
                     stage="exact built-in beam recovery batch output"
                 )
                 exact_beam_batch_open = False
             material = model.get_material(element.material_name)
-            observation_guard(
-                stage=f"stress material observation for element {elem_id}",
-                element=element,
-                material=material,
-            )
+            if not owned_coupling:
+                observation_guard(
+                    stage=f"stress material observation for element {elem_id}",
+                    element=element,
+                    material=material,
+                )
             if exact_beam and callable(captured_beam_dof_mapping):
                 raw_dof_mapping = captured_beam_dof_mapping(element, material)
             else:
@@ -2221,11 +2447,12 @@ def _compute_stresses_under_lease(
                         material,
                         return_global=return_global,
                     )
-                observation_guard(
-                    stage=f"stress element observation for element {elem_id}",
-                    element=element,
-                    material=material,
-                )
+                if not owned_coupling:
+                    observation_guard(
+                        stage=f"stress element observation for element {elem_id}",
+                        element=element,
+                        material=material,
+                    )
             except (IndexError, ValueError):
                 if bool(getattr(element, "recovery_errors_fail_closed", False)):
                     raise
@@ -2247,17 +2474,34 @@ def _compute_stresses_under_lease(
                     stage="exact built-in beam recovery batch preflight"
                 )
                 exact_beam_batch_open = True
-            elif not trusted_segment_element and exact_beam_batch_open:
+            owned_coupling = (
+                owned_line_element is not None
+                and _is_exact_coupling(element)
+                and owned_line_element(element)
+            )
+            if not owned_coupling and not (
+                exact_beam or trusted_segment_element or _is_exact_qualified_shell(element)
+            ):
+                # Foreign code may run from here on: never trust the class
+                # snapshot behind ``owned_line_element`` again.
+                owned_line_element = None
+            if (
+                not exact_beam
+                and not trusted_segment_element
+                and not owned_coupling
+                and exact_beam_batch_open
+            ):
                 qualified_runtime_guard(
                     stage="exact built-in beam recovery batch output"
                 )
                 exact_beam_batch_open = False
             material = model.get_material(element.material_name)
-            observation_guard(
-                stage=f"stress material observation for element {elem_id}",
-                element=element,
-                material=material,
-            )
+            if not owned_coupling:
+                observation_guard(
+                    stage=f"stress material observation for element {elem_id}",
+                    element=element,
+                    material=material,
+                )
             if exact_beam and callable(captured_beam_dof_mapping):
                 raw_dof_mapping = captured_beam_dof_mapping(element, material)
             else:
@@ -2303,11 +2547,12 @@ def _compute_stresses_under_lease(
                             material,
                             return_global=return_global,
                         )
-                observation_guard(
-                    stage=f"stress element observation for element {elem_id}",
-                    element=element,
-                    material=material,
-                )
+                if not owned_coupling:
+                    observation_guard(
+                        stage=f"stress element observation for element {elem_id}",
+                        element=element,
+                        material=material,
+                    )
             except (IndexError, ValueError):
                 if bool(getattr(element, "recovery_errors_fail_closed", False)):
                     raise
