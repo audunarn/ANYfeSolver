@@ -29,9 +29,9 @@ RECORDED_BASE_COMMIT = "3b5f23d5dae37c5f12e4863064c8ae008f4e0ee1"
 # the ancestry checks still refuses a substituted change identity.
 RECORDED_BASE_TREE = "bead787079acb171dd8023abb7d314bae5ad8fcd"
 RECORDED_CHANGE_COMMIT = "704536ab0c590f09af99ed53a09d8b74eefda119"
-RECORDED_CHANGE_COMMIT_IDS = ("704536ab0", "84810a7dc", "5d752f2a6", "d1ddad233")
+RECORDED_CHANGE_COMMIT_IDS = ("704536ab0", "84810a7dc", "5d752f2a6", "d1ddad233", "944f1ddce")
 SEALED_CARRIERS = ("e4_pl_element.py", "matrix_assembly.py")
-OTHER_CHANGED_SOURCES = ("_q4_planar_batch.py", "assembly.py")
+OTHER_CHANGED_SOURCES = ("_q4_planar_batch.py", "_q4_shape_reuse.py", "assembly.py")
 SHALLOW_BOUNDARY_SKIP = (
     "commit history is absent at the explicit GitHub shallow boundary; every byte binding was "
     "checked, ancestry is checked in full clones and by the builder's --check"
@@ -135,22 +135,28 @@ def test_record_chains_from_the_pinned_guard_cadence_successor() -> None:
     assert record["base"]["commit"] == RECORDED_BASE_COMMIT
     assert record["base"]["tree"] == RECORDED_BASE_TREE  # Codex L4 round 2 P3
     _assert_change_identity(record)
-    # D3 edits two mechanics-closure methods (check cadence, no numerics).
+    # D3 edits check cadence; D4 moves the planar formation. No numerics.
     assert {k for k, v in record["qualification_boundary"].items() if v is not False} == {
         "mechanics_symbols_changed"
     }
     assert record["mechanics"]["delta_from_predecessor"] == {
-        "added": ["_q4_all_exact_type", "_reads_plain_q4_stiffness_inputs"],
+        "added": [
+            "_planar_global_stiffness",
+            "_planar_local_stiffness",
+            "_q4_all_exact_type",
+            "_reads_plain_q4_stiffness_inputs",
+        ],
         "changed": [
             "QualifiedE4PLShellElement._bind_qualified_component_guard",
             "QualifiedE4PLShellElement._qualified_stiffness_cache_key",
+            "QualifiedE4PLShellElement.compute_stiffness_components",
         ],
         "removed": [],
     }
     assert record["mechanics"]["numerics_changed"] is False
     assert len(record["qualification_boundary"]) == 8
     assert record["owner_decisions"]["approved"] == ["L4"]
-    assert set(record["owner_decisions"]["decisions"]) == {"D1", "D2", "D3"}
+    assert set(record["owner_decisions"]["decisions"]) == {"D1", "D2", "D3", "D4"}
     assert len(record["owner_decisions"]["contract_notes"]) == 5
     assert record["review"]["outcome"] in {"PENDING", "ACCEPT"}
 

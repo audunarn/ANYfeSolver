@@ -50,7 +50,7 @@ PERFORMANCE_NOTE = "docs/Q4_PLANAR_BATCH_SPEEDUP.md"
 # Files identified by an earlier link and changed here: (file, portable auto-text?).
 BOUND = (("e4_pl_element.py", False), ("matrix_assembly.py", True))
 # Changed or new sources no earlier link identifies (identity only).
-OTHER = ("_q4_planar_batch.py", "assembly.py")
+OTHER = ("_q4_planar_batch.py", "_q4_shape_reuse.py", "assembly.py")
 # The commit that introduced the L4 wiring to the bound entry carrier.
 CHANGE_COMMIT = "704536ab0c590f09af99ed53a09d8b74eefda119"
 CHANGE_COMMIT_TOUCHES = "src/anyfesolver/e4_pl_element.py"
@@ -60,14 +60,22 @@ CHANGE_COMMITS = (
     "84810a7dc Publish batch rows in assembly order and match the per-element backward error",
     "5d752f2a6 Q4 stiffness key: one authority check before plain mesh and material reads",
     "d1ddad233 Q4 plain-input test: read the section from the instance, keep the error order",
+    "944f1ddce Q4 stiffness: form equal planar shapes once in local axes on large models",
 )
-# D3: the only mechanics-closure symbols this change adds or edits.  They decide
-# how often the authority is checked; no operator, coefficient or tolerance.
+# D3 and D4: the only mechanics-closure symbols this change adds or edits.  D3
+# decides how often the authority is checked; D4 moves the planar formation of
+# ``compute_stiffness_components`` into two functions with bit-identical results.
 MECHANICS_DELTA = {
-    "added": ["_q4_all_exact_type", "_reads_plain_q4_stiffness_inputs"],
+    "added": [
+        "_planar_global_stiffness",
+        "_planar_local_stiffness",
+        "_q4_all_exact_type",
+        "_reads_plain_q4_stiffness_inputs",
+    ],
     "changed": [
         "QualifiedE4PLShellElement._bind_qualified_component_guard",
         "QualifiedE4PLShellElement._qualified_stiffness_cache_key",
+        "QualifiedE4PLShellElement.compute_stiffness_components",
     ],
     "removed": [],
 }
@@ -76,7 +84,7 @@ QUALIFICATION_BOUNDARY = {
     "formulation_ids_changed": False,
     "mass_policy_changed": False,
     "mechanics_coefficients_or_operators_changed": False,
-    # D3: the cache key and component guard methods; see "mechanics".
+    # D3 and D4; see "mechanics".
     "mechanics_symbols_changed": True,
     "numerical_tolerances_changed": False,
     "prior_evidence_modified": False,
@@ -444,6 +452,11 @@ def build(evidence: dict) -> dict:
                 "batch-formed rows are bound only when the ordered per-element assembly loop reaches them",
                 "D3: the stiffness cache key and the component guard make one authority check before reading an "
                 "exact FEMesh and an exact isotropic material with plain values, instead of one after every read",
+                "D4: in the per-element loop, from 2,000 qualified Q4 elements still to be computed, planar "
+                "isotropic facets of equal shape (every local corner coordinate within 2**-42 of the narrowest "
+                "width, plain values inside a stated range) take one local stiffness and turn it with their own "
+                "frame (src/anyfesolver/_q4_shape_reuse.py, also an audited light-import module); their "
+                "stationary solve is certified on the shared coordinates",
             ],
         },
         "owner_decisions": {
@@ -460,6 +473,10 @@ def build(evidence: dict) -> dict:
                       "code on plain data (9 checks per assembled element, 22 before); derived classes, instance "
                       "overrides, foreign keys or scalars, element activity and generalized sections keep every "
                       "recheck; results are bit-identical",
+                "D4": "2026-12-23, accept: stiffness entries of models with 2,000 or more qualified Q4 elements to "
+                      "compute change by rounding (2e-14 of the largest entry measured on a quarter of two tripod "
+                      "models); element order and numbering do not decide what is reused; other models are "
+                      "bit-identical",
             },
             "trust_boundary": (
                 "NumPy/Numba/SciPy/Python builtins, the compensated contraction modules and ANYfeSolver "
@@ -492,6 +509,7 @@ def build(evidence: dict) -> dict:
                 "tests/test_q4_batch_paths.py",
                 "tests/test_q4_planar_batch_successor.py",
                 "tests/test_q4_plain_input_checks.py",
+                "tests/test_q4_shape_reuse.py",
             ],
             "performance_note": {
                 "path": PERFORMANCE_NOTE,
