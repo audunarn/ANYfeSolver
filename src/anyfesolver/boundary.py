@@ -27,6 +27,8 @@ from numpy._core import _ufunc_config as _NUMPY_ERROR_MODULE
 
 from .matrix_assembly import (
     _CAPTURE_QUALIFIED_ASSEMBLY_RUNTIME_LEASE as _CAPTURE_QUALIFIED_LOAD_RUNTIME_LEASE,
+    _capture_v2d_load_guard,
+    _v2d_scope_census_memo,
 )
 from .e4_pl_element import (
     QualifiedE4PLShellElement as _QualifiedE4PLShellElement,
@@ -154,6 +156,7 @@ def _run_with_qualified_load_runtime_lease(
         with ExitStack() as stack:
             stack.enter_context(_Q4_TRUSTED_OPERATION_SCOPE(q4_elements))
             stack.enter_context(_S3_TRUSTED_OPERATION_SCOPE(s3_elements))
+            stack.enter_context(_v2d_scope_census_memo())
             result = operation(require)
     except BaseException:
         require(stage="exceptional output")
@@ -723,6 +726,14 @@ class LoadCase:
                 self, mesh, dof_manager, guard=qualified_runtime_guard,
                 activity=element_activity,
             )
+        # A span that provably runs only this package's code needs one complete
+        # guard on each side, not two per element (each walks the whole mesh).
+        owned = _direct_owned_load_vector(
+            self, mesh, dof_manager, material_getter, displacements,
+            element_activity, qualified_runtime_guard=qualified_runtime_guard,
+        )
+        if owned is not None:
+            return owned
         return self._get_load_vector_core(
             mesh,
             dof_manager,
@@ -1803,18 +1814,79 @@ def _run_foreign_code_free_load_vector(
             "coords" in node_state
             or type(dofs) is not list
             or not all(type(dof) is int for dof in dofs)
-            or not all(_type_is_one_of(type(node_state.get(axis)), (float, int)) for axis in ("x", "y", "z"))
+            # Exact NumPy doubles are builtin scalars, like the element data
+            # ``_plain_mass_input`` admits; a subclass is still refused.
+            or not all(_type_is_one_of(type(node_state.get(axis)), (float, int, np.float64)) for axis in ("x", "y", "z"))
         ):
             return None
+    # Everything admitted above runs only this package's code, so nothing can
+    # change the model between two elements.  One guard before the span and one
+    # after it bracket the whole evaluation; the vector is returned only if the
+    # closing guard passes.
     stage_guard(stage="load-vector preflight")
-    return _EXACT_LOAD_CASE_GET_VECTOR_CORE(
+    load_vector = _EXACT_LOAD_CASE_GET_VECTOR_CORE(
         load_case,
         mesh,
         dof_manager,
         material_getter,
         displacements,
         element_activity,
-        qualified_runtime_guard=stage_guard,
+        qualified_runtime_guard=_owned_span_interior_observation,
+    )
+    stage_guard(stage="load-vector output")
+    return load_vector
+
+
+def _owned_span_interior_observation(*, stage: str) -> None:
+    """No guard inside an owned span: its two ends are guarded instead."""
+
+
+def _direct_owned_load_vector(
+    load_case: Any,
+    mesh: Any,
+    dof_manager: Any,
+    material_getter: Optional[Callable[[str], "Material"]],
+    displacements: Optional[np.ndarray],
+    element_activity: Optional[object],
+    *,
+    qualified_runtime_guard: Callable[..., None],
+) -> Optional[np.ndarray]:
+    """The owned kernel for a direct ``get_load_vector`` call, or ``None``.
+
+    The same admission as the solver's load assembly, bracketed by this lease's
+    complete guard and, with exact S3 V2D elements, by their own authority
+    check.  Nothing here runs foreign code before admission is settled.
+    """
+
+    state = _exact_load_case_instance_namespace(load_case)
+    if (
+        state is None
+        or element_activity is not None
+        or type(mesh) is not _FEMesh
+        or not _load_routing_classes_are_untouched()
+    ):
+        return None
+    mesh_state = object.__getattribute__(mesh, "__dict__")
+    if type(mesh_state) is not dict or not all(type(key) is str for key in mesh_state):
+        return None
+    if not _mapping_reads_are_builtin(mesh_state.get("elements")):
+        return None
+    v2d_guard = _capture_v2d_load_guard(_MeshLeaseModel(mesh), state)
+
+    def stage_guard(*, stage: str) -> None:
+        qualified_runtime_guard(stage=stage)
+        if v2d_guard is not None:
+            v2d_guard(context=f"direct load-vector assembly {stage}")
+
+    return _run_foreign_code_free_load_vector(
+        load_case,
+        mesh,
+        dof_manager,
+        material_getter,
+        displacements,
+        element_activity,
+        stage_guard=stage_guard,
+        v2d_authority=v2d_guard is not None,
     )
 
 

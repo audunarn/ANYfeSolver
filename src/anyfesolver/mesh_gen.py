@@ -228,6 +228,12 @@ class InterpolatedBeamShellMPCElement:
     def compute_geometric_stiffness_matrix(self, mesh: "FEMesh", material: "Material", state: Any = None) -> np.ndarray:
         return np.zeros((self.total_dofs, self.total_dofs), dtype=float)
 
+    def compute_internal_forces(
+        self, mesh: "FEMesh", displacements: np.ndarray, material: "Material"
+    ) -> np.ndarray:
+        # The constraint is enforced by the transformation; no element force.
+        return np.zeros(self.total_dofs, dtype=float)
+
     def compute_nonlinear_response(
         self,
         mesh: "FEMesh",

@@ -43,6 +43,9 @@ from .cases import make_result_case
 from .constraint_audit import constraint_residual_summary, require_valid_constraints
 from .control import CancellationToken, ProgressCallback, cancellation_safe_point, emit_progress
 from .element_capabilities import require_model_element_capabilities
+from .e4_pl_element import QualifiedE4PLShellElement as _QualifiedE4PLShellElement
+from .e4_pl_s3_element import QualifiedE4PLS3ShellElement as _QualifiedE4PLS3ShellElement
+from .elements import Element as _Element
 from .exact_beam_batch import (
     exact_beam_recovery_batch as _exact_beam_recovery_batch,
     exact_beam_recovery_candidate as _exact_beam_recovery_candidate,
@@ -1668,6 +1671,82 @@ def solve_nonlinear(
     return u, solver_info
 
 
+def _is_exact_qualified_shell(element: Any) -> bool:
+    """An exact package shell whose class authority the lease guards itself."""
+
+    from .e4_pl_s3_v2d_element import NativeParityE4PLS3V2DShellElement
+
+    return (
+        type(element) is _QualifiedE4PLShellElement
+        or type(element) is _QualifiedE4PLS3ShellElement
+        or type(element) is NativeParityE4PLS3V2DShellElement
+    )
+
+
+def _owned_line_element_candidate(model: "FEModel") -> Any:
+    """Predicate for exact package beams/couplings that run no foreign code.
+
+    Such an element cannot change the model while it is evaluated, so the
+    guards before and after the whole loop cover it.  The class snapshots are
+    taken once here; the caller drops the predicate as soon as any other
+    element may have run foreign code.
+    """
+
+    from .boundary import (
+        _MASS_EXACT_KINDS,
+        _load_model_access_is_builtin,
+        _mass_classes_are_untouched,
+        _plain_mass_input,
+    )
+
+    if not _load_model_access_is_builtin(model) or not _mass_classes_are_untouched():
+        return None
+    names = {
+        kind: {name for owner in type.__getattribute__(kind, "__mro__")
+               for name in type.__getattribute__(owner, "__dict__")}
+        for kind in _MASS_EXACT_KINDS
+    }
+
+    # Package-owned state tokens; never numerical inputs.
+    authority_fields = ("_qualified_direct_state_tokens", "_qualified_direct_state_token",
+                        "_qualified_component_guard")
+
+    def candidate(element: Any, material: Any) -> bool:
+        if not any(type(element) is kind for kind in _MASS_EXACT_KINDS):
+            return False
+        data = object.__getattribute__(element, "__dict__")
+        class_names = names[type(element)]
+        return (
+            type(data) is dict
+            and all(
+                type(key) is str
+                # An instance's own ``connection_trace`` replaces the class
+                # default by design; any other shadowed member is refused.
+                and (key not in class_names or key == "connection_trace")
+                and (key in authority_fields or _plain_mass_input(value))
+                for key, value in data.items()
+            )
+            and _plain_mass_input(getattr(material, "__dict__", None))
+        )
+
+    return candidate
+
+
+def _element_internal_force(
+    element: Any, mesh: "FEMesh", u_elem: np.ndarray, material: Any
+) -> np.ndarray:
+    """Linear internal force of one element.
+
+    ``Element.compute_internal_forces`` is only a zero placeholder.  A class
+    that does not replace it (every built-in beam) has internal force ``K u``.
+    """
+
+    if getattr(type(element), "compute_internal_forces", None) is _Element.compute_internal_forces:
+        stiffness = np.asarray(element.compute_stiffness_matrix(mesh, material), dtype=float)
+        return stiffness @ u_elem
+    return np.asarray(element.compute_internal_forces(mesh, u_elem, material), dtype=float)
+
+
 def _compute_internal_forces_under_lease(
     model: "FEModel",
     displacements: np.ndarray,
@@ -1679,21 +1758,35 @@ def _compute_internal_forces_under_lease(
     mesh = model.mesh
     total_dofs = mesh.dof_manager.total_dofs
     F_int = np.zeros(total_dofs, dtype=float)
+    # Constant-time checks for exact qualified shells, the complete guard for
+    # anything that may run foreign code (as in stress recovery).
+    observation_guard = _qualified_recovery_observation_guard(qualified_runtime_guard)
+    owned_line_element = _owned_line_element_candidate(model)
 
     for elem_id, element in mesh.elements.items():
         material = model.get_material(element.material_name)
-        qualified_runtime_guard(
-            stage=f"internal-force material observation for element {elem_id}"
-        )
+        owned = owned_line_element is not None and owned_line_element(element, material)
+        if not owned:
+            if not _is_exact_qualified_shell(element):
+                owned_line_element = None
+            observation_guard(
+                stage=f"internal-force material observation for element {elem_id}",
+                element=element,
+                material=material,
+            )
         dof_mapping = np.asarray(element.get_dof_mapping(mesh), dtype=np.intp)
         if dof_mapping.size == 0:
             continue
         u_elem = displacements[dof_mapping]
-        F_elem = np.asarray(element.compute_internal_forces(mesh, u_elem, material), dtype=float)
-        qualified_runtime_guard(
-            stage=f"internal-force element observation for element {elem_id}"
-        )
+        F_elem = _element_internal_force(element, mesh, u_elem, material)
+        if not owned:
+            observation_guard(
+                stage=f"internal-force element observation for element {elem_id}",
+                element=element,
+                material=material,
+            )
         np.add.at(F_int, dof_mapping, F_elem)
+    qualified_runtime_guard(stage="internal-force output")
     return F_int
 
 
@@ -1729,6 +1822,40 @@ def _compact_force_map(force_map: Dict[int, np.ndarray], tolerance: float = 0.0)
     return compact
 
 
+def _total_support_reactions(
+    model: "FEModel",
+    residual: np.ndarray,
+    fixed_dofs: Sequence[int],
+    mpc_constraints: Sequence[Dict[str, Any]],
+) -> Dict[int, np.ndarray]:
+    """Fixed-DOF residuals plus the coupling forces that end on fixed DOFs."""
+
+    fixed = set(fixed_dofs)
+    totals = {dof: float(residual[dof]) for dof in fixed_dofs}
+    masters = {int(c["slave"]): c.get("masters", {}) for c in mpc_constraints}
+    pending = [(slave, float(residual[slave])) for slave in masters if slave not in fixed]
+    # A master may itself be a slave; admitted constraint sets have no cycle,
+    # so every chain is at most as long as the number of constraints.
+    for _ in range(len(masters) + 1):
+        if not pending:
+            break
+        passed: Dict[int, float] = {}
+        for slave, force in pending:
+            for master, coefficient in masters[slave].items():
+                dof, value = int(master), float(coefficient) * force
+                if dof in fixed:
+                    totals[dof] += value
+                elif dof in masters:
+                    passed[dof] = passed.get(dof, 0.0) + value
+        pending = list(passed.items())
+    else:
+        raise ValueError("cyclic multipoint constraints have no support reaction")
+    reactions: Dict[int, np.ndarray] = {}
+    for dof in fixed_dofs:
+        _add_dof_force(reactions, model, dof, totals[dof])
+    return reactions
+
+
 def _compute_constraint_force_diagnostics_under_lease(
     model: "FEModel",
     displacements: np.ndarray,
@@ -1741,7 +1868,11 @@ def _compute_constraint_force_diagnostics_under_lease(
     """Return separated support, MPC and nullspace force diagnostics.
 
     The raw residual convention is ``K u - F`` on the unreduced global system.
-    ``support_reactions`` contains only fixed-DOF residuals. ``mpc_slave_forces``
+    ``support_reactions`` contains only fixed-DOF residuals.
+    ``total_support_reactions`` adds the slave residuals that couplings pass on
+    to fixed DOFs, so it is the force the support really carries and balances
+    the applied load; the two differ where a supported node also carries a
+    coupling. ``mpc_slave_forces``
     contains residuals on slave DOFs, while ``mpc_master_equivalent_forces``
     pushes those slave residuals through the linear MPC coefficients to show
     the equivalent force/moment components seen by master DOFs.
@@ -1825,6 +1956,10 @@ def _compute_constraint_force_diagnostics_under_lease(
             }
         )
 
+    total_support_reactions = _total_support_reactions(
+        model, residual, fixed_dofs, mpc_constraints
+    )
+
     if prepared_system is None:
         K_red, _, T, _, independent_dofs, constraint_info = build_constraint_transformation(K, F_ext, model)
         Q, nullspace_info = build_reduced_rigid_body_modes(
@@ -1847,6 +1982,7 @@ def _compute_constraint_force_diagnostics_under_lease(
         "fixed_dofs": fixed_dofs,
         "mpc_slave_dofs": sorted(int(constraint["slave"]) for constraint in mpc_constraints),
         "support_reactions": _compact_force_map(support_reactions, force_tolerance),
+        "total_support_reactions": _compact_force_map(total_support_reactions, force_tolerance),
         "mpc_slave_forces": _compact_force_map(mpc_slave_forces, force_tolerance),
         "mpc_master_equivalent_forces": _compact_force_map(mpc_master_equivalent_forces, force_tolerance),
         "mpc_constraint_forces": mpc_constraint_forces,
