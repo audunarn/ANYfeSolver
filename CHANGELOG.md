@@ -88,6 +88,13 @@
 - Stiffness assembly checks a four-node shell 9 times instead of 22 when its mesh
   and isotropic material are plain. Unusual inputs keep every check, and results
   are bit-identical.
+- Models with 2,000 or more four-node shells still to be computed form the
+  stiffness of equal flat isotropic shapes once in local axes; every element turns
+  it into global axes itself. Results change by rounding only (2e-14 of the
+  largest stiffness entry on two tripod models). Element order and numbering do
+  not decide what is reused. Smaller models, materials without a yield stress,
+  elements narrower than 1/64 of their length and values outside the tested range
+  are computed as before.
 - Add shell results in chosen axes, `anyfesolver.shell_axes_outputs`, and an
   opt-in light import for ANYfem's child processes ([#94](https://github.com/audunarn/ANYfeSolver/pull/94), [#98](https://github.com/audunarn/ANYfeSolver/pull/98), [#101](https://github.com/audunarn/ANYfeSolver/pull/101)).
 - Add the opt-in, linear-only V2D-OPT triangle. No default changes ([#96](https://github.com/audunarn/ANYfeSolver/pull/96)).

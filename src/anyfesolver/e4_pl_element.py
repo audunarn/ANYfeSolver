@@ -2618,6 +2618,72 @@ def _solve_stationary_system(
 
 
 
+def _planar_local_stiffness(
+    local: np.ndarray,
+    c: Mapping[str, float],
+    constitutive: np.ndarray,
+    drill_stiffness: float,
+    pl_stabilization: float,
+    hourglass_stabilization: float,
+    compensated: bool,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, Mapping[str, Any]]:
+    """Core, PL and hourglass stiffness of a planar facet in its own frame."""
+
+    stationary, coupling, gram = _stationary_blocks(
+        local, c, constitutive, compensated=compensated)
+    solution, stationary_solve_diagnostics = _solve_stationary_system(
+        stationary,
+        coupling,
+    )
+    core_local = (-_local_contractions.product(coupling, solution)
+                  if compensated else -coupling @ solution)
+    core_local = 0.5 * (core_local + core_local.T)
+    centre = _centre_taylor(c)
+    pl_core = (_local_contractions.product(_local_contractions.product(centre.T, gram), centre)
+               if compensated else centre.T @ gram @ centre)
+    pl_local = pl_stabilization * drill_stiffness * pl_core
+    gamma = _residual_mode(local, c)
+    gamma_24 = np.zeros(24, dtype=float)
+    gamma_24[5::6] = gamma
+    area = 4.0 * c["jc"]
+    hourglass_local = (
+        2.0
+        * float(hourglass_stabilization)
+        * drill_stiffness
+        * area
+        * np.outer(gamma_24, gamma_24)
+    )
+    return core_local, pl_local, hourglass_local, stationary_solve_diagnostics
+
+
+def _planar_global_stiffness(
+    frame: np.ndarray,
+    core_local: np.ndarray,
+    pl_local: np.ndarray,
+    hourglass_local: np.ndarray,
+    compensated: bool,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Core, PL, hourglass, numerical and total stiffness in global axes."""
+
+    transform = _global_transform(frame)
+    if compensated:
+        product = _local_contractions.product
+        core = product(product(transform, core_local), transform.T)
+        pl = product(product(transform, pl_local), transform.T)
+        hourglass = product(product(transform, hourglass_local), transform.T)
+    else:
+        core = transform @ core_local @ transform.T
+        pl = transform @ pl_local @ transform.T
+        hourglass = transform @ hourglass_local @ transform.T
+    for matrix in (core, pl, hourglass):
+        matrix[:] = 0.5 * (matrix + matrix.T)
+    numerical = (_local_contractions.sum_arrays((pl, hourglass))
+                 if compensated else pl + hourglass)
+    total = (_local_contractions.sum_arrays((core, numerical))
+             if compensated else core + numerical)
+    return core, pl, hourglass, numerical, total
+
+
 def _initial_offsets_or_none(element, state, cache, layers, material):
     offsets = _q4_assumed_strain.layer_offsets(
         state, len(cache["gp"]), int(layers), float(element.thickness),
@@ -5928,46 +5994,19 @@ class QualifiedE4PLShellElement(
             post_observation=_qualified_runtime_post_observation,
         )
         compensated = self._elastic_increment_admitted(mesh, material, None)
-        stationary, coupling, gram = _stationary_blocks(
-            local, c, constitutive, compensated=compensated)
-        solution, stationary_solve_diagnostics = _solve_stationary_system(
-            stationary,
-            coupling,
+        core_local, pl_local, hourglass_local, stationary_solve_diagnostics = (
+            _planar_local_stiffness(
+                local,
+                c,
+                constitutive,
+                drill_stiffness,
+                self.pl_stabilization,
+                self.hourglass_stabilization,
+                compensated,
+            )
         )
-        core_local = (-_local_contractions.product(coupling, solution)
-                      if compensated else -coupling @ solution)
-        core_local = 0.5 * (core_local + core_local.T)
-        centre = _centre_taylor(c)
-        pl_core = (_local_contractions.product(_local_contractions.product(centre.T, gram), centre)
-                   if compensated else centre.T @ gram @ centre)
-        pl_local = self.pl_stabilization * drill_stiffness * pl_core
-        gamma = _residual_mode(local, c)
-        gamma_24 = np.zeros(24, dtype=float)
-        gamma_24[5::6] = gamma
-        area = 4.0 * c["jc"]
-        hourglass_local = (
-            2.0
-            * float(self.hourglass_stabilization)
-            * drill_stiffness
-            * area
-            * np.outer(gamma_24, gamma_24)
-        )
-        transform = _global_transform(frame)
-        if compensated:
-            product = _local_contractions.product
-            core = product(product(transform, core_local), transform.T)
-            pl = product(product(transform, pl_local), transform.T)
-            hourglass = product(product(transform, hourglass_local), transform.T)
-        else:
-            core = transform @ core_local @ transform.T
-            pl = transform @ pl_local @ transform.T
-            hourglass = transform @ hourglass_local @ transform.T
-        for matrix in (core, pl, hourglass):
-            matrix[:] = 0.5 * (matrix + matrix.T)
-        numerical = (_local_contractions.sum_arrays((pl, hourglass))
-                     if compensated else pl + hourglass)
-        total = (_local_contractions.sum_arrays((core, numerical))
-                 if compensated else core + numerical)
+        core, pl, hourglass, numerical, total = _planar_global_stiffness(
+            frame, core_local, pl_local, hourglass_local, compensated)
         result = {
             "core": core,
             "physical": core,

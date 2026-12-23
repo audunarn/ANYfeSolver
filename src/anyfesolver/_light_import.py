@@ -51,6 +51,7 @@ LIGHT_MODULES = frozenset(
         "anyfesolver._light_names",
         "anyfesolver._native_rotation_state",
         "anyfesolver._q4_assumed_strain_plasticity",
+        "anyfesolver._q4_shape_reuse",
         "anyfesolver._qualified_authority_epoch",
         "anyfesolver.activity",
         "anyfesolver.beam_sections",
