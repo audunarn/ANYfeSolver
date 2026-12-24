@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_release_identity_and_g7_boundary_are_exact() -> None:
     assert gate.VERSION == "0.4.7"
-    assert __version__ == "0.5.0"
+    assert __version__ == "0.5.1"
     records = gate._validate_g7()
     assert set(records) == {"confirmation", "contract", "review", "status"}
     evidence = gate._validate_performance_evidence()
@@ -45,7 +45,7 @@ def test_release_archive_contains_only_current_user_documents() -> None:
         if line.startswith("include docs/")
     }
     assert included_docs == gate.RELEASE_DOCS | {
-        "docs/NATIVE_SOURCE_AUTHORITY.md", "docs/releases/ANYfeSolver_0.5.0.md"
+        "docs/NATIVE_SOURCE_AUTHORITY.md", "docs/releases/ANYfeSolver_0.5.1.md"
     }
     assert {
         "prune docs",

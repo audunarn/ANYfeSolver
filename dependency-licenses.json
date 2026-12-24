@@ -136,6 +136,6 @@
   ],
   "project": "ANYfeSolver",
   "project_licence": "MPL-2.0",
-  "release": "0.5.0",
+  "release": "0.5.1",
   "schema": "anyfesolver.dependency-licences-v1"
 }

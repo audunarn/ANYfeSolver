@@ -12,7 +12,7 @@ a separate distribution, which the solver installs as a dependency.
 | `import anysolver_results` | `import anyfesolver_results` (`ANYfeSolver-results`) |
 | `python -m anysolver.sesam_fem` | `python -m anyfesolver.sesam_fem` |
 
-Version 0.5.0 is not published yet; PyPI has the pre-releases
+Version 0.5.1 is not published yet; PyPI has the pre-releases
 `ANYfeSolver==0.5.0a1` and `ANYfeSolver-results==2.2.0a1`. Install from source
 for the version in this repository: see [Install](README.md#install).
 

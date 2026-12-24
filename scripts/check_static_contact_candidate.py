@@ -36,7 +36,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Packaging-only 0.5.0 successor; the frozen predecessor
+# Packaging-only 0.5.1 successor; the frozen predecessor
 # scripts/contact_candidate_slice2.json is retained unchanged.
 CONFIG_PATH = ROOT / "scripts" / "contact_candidate_050.json"
 # Runner CPUs vary and OpenBLAS picks its kernel from the CPU, which changes the last digits of

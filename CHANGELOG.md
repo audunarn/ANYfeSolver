@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 - release candidate
 
 ### Documentation and API structure
 

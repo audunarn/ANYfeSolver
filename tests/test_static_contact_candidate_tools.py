@@ -239,8 +239,8 @@ def test_tools_load_the_050_successor_config() -> None:
 
 
 def test_config_recipe_is_complete_and_matches_the_checkout() -> None:
-    assert CONFIG["candidate_version"] == "0.5.0+contact.candidate.20261111.s7"
-    assert CONFIG["repo_version"] == "0.5.0"
+    assert CONFIG["candidate_version"] == "0.5.1+contact.candidate.20261224.s7"
+    assert CONFIG["repo_version"] == "0.5.1"
     assert CONFIG["private_versions"]["anyfesolver-results"] == "2.2.0"
     assert CONFIG["wheel_files"]["anyfesolver-results"] == (
         "anyfesolver_results-2.2.0-py3-none-any.whl")

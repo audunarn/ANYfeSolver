@@ -7,7 +7,7 @@ adds a capability, changes a result or closes an open item.
 
 | | |
 |---|---|
-| This repository | `ANYfeSolver` 0.5.0 and `ANYfeSolver-results` 2.2.0. Neither is published or tagged. |
+| This repository | `ANYfeSolver` 0.5.1 and `ANYfeSolver-results` 2.2.0. Neither is published or tagged. |
 | PyPI and GitHub | Pre-releases `0.5.0a1` and `2.2.0a1`. The last stable release is `ANYsolver` 0.4.7, under the old name. |
 | Python | 3.14 only, since 2026-12-08 ([#105](https://github.com/audunarn/ANYfeSolver/pull/105)) |
 
@@ -39,7 +39,7 @@ qualification beyond them.
 | Rename to ANYfeSolver and separate results runtime | [#70](https://github.com/audunarn/ANYfeSolver/pull/70)–[#72](https://github.com/audunarn/ANYfeSolver/pull/72) |
 | Capacity workflow refuses `copy_model=False` instead of changing the caller's model | [#73](https://github.com/audunarn/ANYfeSolver/pull/73) |
 | Private two-way shell-solid coupling with a certificate | [#76](https://github.com/audunarn/ANYfeSolver/pull/76) |
-| **Results change:** warped facets of the default E4-PL Q4 element (warpage above `planar_tolerance`) use a drilling coefficient of at least 0.1; check of default beam axes | [#79](https://github.com/audunarn/ANYfeSolver/pull/79), [changelog](../CHANGELOG.md#unreleased) |
+| **Results change:** warped facets of the default E4-PL Q4 element (warpage above `planar_tolerance`) use a drilling coefficient of at least 0.1; check of default beam axes | [#79](https://github.com/audunarn/ANYfeSolver/pull/79), [changelog](../CHANGELOG.md#051---release-candidate) |
 | **Correctness:** stale factors after in-place matrix edits, true residual of iterative solves, one step length within each time step, also a shortened last one, certified near-singular solves, perturbed pivots refused, symmetric storage read alike by every backend | [#81](https://github.com/audunarn/ANYfeSolver/pull/81), [#87](https://github.com/audunarn/ANYfeSolver/pull/87)–[#89](https://github.com/audunarn/ANYfeSolver/pull/89), [#91](https://github.com/audunarn/ANYfeSolver/pull/91), [#100](https://github.com/audunarn/ANYfeSolver/pull/100), [#102](https://github.com/audunarn/ANYfeSolver/pull/102) |
 | Speed of beams, shells, guards and nonlinear assembly | [#82](https://github.com/audunarn/ANYfeSolver/pull/82)–[#85](https://github.com/audunarn/ANYfeSolver/pull/85), [#90](https://github.com/audunarn/ANYfeSolver/pull/90), [#92](https://github.com/audunarn/ANYfeSolver/pull/92), [#93](https://github.com/audunarn/ANYfeSolver/pull/93), [#95](https://github.com/audunarn/ANYfeSolver/pull/95) |
 | Shell results in chosen axes, and the light import for ANYfem's child processes | [#94](https://github.com/audunarn/ANYfeSolver/pull/94), [#98](https://github.com/audunarn/ANYfeSolver/pull/98), [#101](https://github.com/audunarn/ANYfeSolver/pull/101) |

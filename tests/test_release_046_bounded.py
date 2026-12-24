@@ -35,7 +35,7 @@ def test_release_archive_contains_only_current_user_documents() -> None:
         if line.startswith("include docs/")
     }
     assert included_docs == gate.RELEASE_DOCS | {
-        "docs/releases/ANYsolver_0.4.7.md", "docs/releases/ANYfeSolver_0.5.0.md",
+        "docs/releases/ANYsolver_0.4.7.md", "docs/releases/ANYfeSolver_0.5.1.md",
         "docs/NATIVE_SOURCE_AUTHORITY.md"
     }
     assert {
