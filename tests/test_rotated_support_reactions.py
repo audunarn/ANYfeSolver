@@ -3,7 +3,8 @@ import numpy as np
 import pytest
 
 from anyfesolver import (BeamElement, BoundaryCondition, FEModel, FixedSupport, LoadCase, RecoveryConfig, StaticCase,
-                         create_shell_element, iter_linear_batches, prepare_static_evaluator, solve_linear)
+                         create_shell_element, iter_linear_batches, prepare_static_evaluator, solve_inertia_relief,
+                         solve_linear)
 from anyfesolver.assembly import (_total_support_reactions, assemble_system, compute_constraint_force_diagnostics,
                                   compute_reactions)
 from anyfesolver.elements import CoupledBeamShellElement
@@ -173,11 +174,8 @@ def test_support_totals_are_given_only_without_equations(name, nodes):
     SUPPORTS[name](model)
     displacements, made = _solve(model, load)
     recovery = RecoveryConfig(node_ids=nodes, include_stresses=False, include_reactions=True)
-    if any(equation.rhs for equation in model.constraint_equations):
-        batch = made
-    else:
-        batch = next(iter_linear_batches(model, [StaticCase("a", load)], recovery_config=recovery)).case_results[0]
-        batch = batch["constraint_forces"]
+    batch = next(iter_linear_batches(model, [StaticCase("a", load)], recovery_config=recovery)).case_results[0]
+    batch = batch["constraint_forces"]
     for forces in (made, batch):
         if name == "global":
             assert "total_support_reactions_unavailable" not in forces
@@ -218,6 +216,19 @@ def test_prepared_recovery_does_not_report_support_totals(name):
         forces = next(owner.iter_batches([StaticCase("a", load)])).case_results[0]["constraint_forces"]
     assert forces["support_reactions"] or forces["mpc_slave_forces"]
     assert "total_support_reactions" not in forces
+
+
+def test_inertia_relief_of_a_tied_model_says_that_totals_are_unavailable():
+    model, load = _cantilever()
+    for local in range(6):  # node 4 lies on node 2
+        if not local:
+            model.add_node(4, 1., 0., 0.)
+        _equation(model, (4, local, 1.), (2, local, -1.))
+    made = solve_inertia_relief(model, load)
+    assert made.converged
+    forces = compute_constraint_force_diagnostics(model, made.displacements, load)
+    for item in (forces, made.constraint_forces):
+        assert item["total_support_reactions"] == {} and "affine" in item["total_support_reactions_unavailable"]
 
 
 def test_a_cycle_of_couplings_gives_a_reason_and_no_error():
