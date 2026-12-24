@@ -31,6 +31,7 @@ from scipy.sparse._sparsetools import (
 
 from ._qualified_authority_epoch import make_authority_epoch_manager
 
+from . import _q4_shape_reuse
 from .e4_pl_element import (
     QualifiedE4PLShellElement as _QualifiedE4PLShellElement,
     _invalidate_q4_guarded_call_caches as _INVALIDATE_Q4_GUARDED_CACHES,
@@ -5114,11 +5115,13 @@ def _assemble_element_matrix_under_lease_impl(
 
         if qualified_stiffness_items:
             shared_components = {}
+            shape_reuse = None
             if not _QualifiedE4PLShellElement._qualified_planar_batch_formation_expected(
                 _q4_planar_batch_candidates(model, qualified_stiffness_items),
                 mesh,
             ):
-                # No formation batch expected: the unchanged per-element loop.
+                # No formation batch expected: the per-element loop.
+                shape_reuse_prepared = False
                 for element_id, element in qualified_stiffness_items:
                     material = (
                         raw_material_provider(element)
@@ -5168,6 +5171,26 @@ def _assemble_element_matrix_under_lease_impl(
                         continue
                     components = shared_components.get(cache_key)
                     if components is None:
+                        if not shape_reuse_prepared:
+                            # Before the first computation: raw reads only.
+                            shape_reuse_prepared = True
+                            shape_reuse = _q4_shape_reuse.prepare(
+                                model, qualified_stiffness_items, mesh
+                            )
+                        made = (
+                            None
+                            if shape_reuse is None
+                            else shape_reuse.components(element, material, cache_key)
+                        )
+                        if made is not None:
+                            precomputed[element_id] = element._adopt_qualified_components(
+                                cache_key,
+                                made,
+                                mesh,
+                                material,
+                            )
+                            shared_components[cache_key] = element._qualified_components
+                            continue
                         precomputed[element_id] = element.compute_stiffness_matrix(
                             mesh, material
                         )
@@ -5328,6 +5351,10 @@ def _assemble_element_matrix_under_lease_impl(
                 "element_count": int(len(qualified_stiffness_items)),
                 "unique_geometry_count": int(len(shared_components)),
             }
+            if shape_reuse is not None:
+                info["diagnostics"]["qualified_e4_pl_stiffness"][
+                    "reused_shape_count"
+                ] = shape_reuse.reused
 
         if not raw_exact_cached_only:
             qualified_runtime_guard(
