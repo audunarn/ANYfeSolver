@@ -68,7 +68,7 @@
 
 ### Other changes
 
-- Add the read-only `solver` domain for the `anymcp` MCP host
+- Add the read-only `solver` domain for the `anyxmcp` MCP host
   (`anyfesolver.mcp_provider`): runtimes, element formulations and declared
   capabilities. Nothing is solved; no new dependency.
 - `CapacityWorkflowConfig` refuses `copy_model=False`, which changed the caller's
