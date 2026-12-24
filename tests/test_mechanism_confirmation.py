@@ -156,16 +156,28 @@ def test_a_mode_nearly_orthogonal_to_the_first_start_vector_is_refused(n, low, l
     assert made["status"] == "unresolved", made
 
 
-def test_a_body_at_the_gate_is_refused_with_the_true_reason(monkeypatch):
+@pytest.mark.parametrize("n, low, value", [(25, 1.e-3, 1.0003e-12), (40, 1.e-2, 1.00055e-12)])
+def test_a_sound_body_at_the_gate_is_not_said_to_have_a_missed_mode(n, low, value):
+    """Found in review: rounding can put the second estimate of the same mode at the gate."""
+    made = _check(*_body(n, (value,), low=low))
+    if made["status"] == "unresolved":  # either verdict is right this close to the gate
+        assert "missed" not in made.get("error", "")
+        if "first_search_eigenvalue" in made:
+            assert made["first_search_eigenvalue"] == pytest.approx(value, abs=2.e-15)
+
+
+@pytest.mark.parametrize("second", [(1.0005e-12, 7.e-16), (9.999512e-13, 3.729052e-16)])
+def test_a_body_at_the_gate_is_refused_with_the_true_reason(monkeypatch, second):
     """The first search passes by 1e-16; the second, by the same limits, does not."""
     real = relief._lanczos_mechanism_check
 
     def search(K, R, scale, token, budget, lift=0.):
-        value, residual = (1.0005e-12, 7.e-16) if lift else (1.0012e-12, 1.1e-15)
+        value, residual = second if lift else (1.0012e-12, 1.1e-15)
         return {**real(K, R, scale, token, budget, lift), "minimum_eigenvalue": value, "eigenpair_residual": residual,
                 "eigenvalue_lower_margin": value-residual, "status": "unresolved" if lift else "resolved"}
 
     monkeypatch.setattr(relief, "_lanczos_mechanism_check", search)
     made = _check(*_body(40))
     assert made["status"] == "unresolved" and "not above the gate by more than its residual" in made["error"]
+    assert "missed" not in made["error"]
     assert made["first_search_eigenvalue"] == 1.0012e-12 and made["first_search_applications"] > 0

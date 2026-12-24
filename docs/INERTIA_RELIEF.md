@@ -107,8 +107,9 @@ that settles nothing (no convergence, or a residual above its limit) hands over 
 stage 2 like an exhausted budget, and without a budget the body is refused. The
 budget applies to each search on its own, so a pass may use up to twice 8,000
 applications. No limit changed, but a sound body can now be refused where it passed
-before if its smallest eigenvalue exceeds the gate by no more than the residual of
-the second search (about `1e-15`), or if the second search does not settle. Two
+before if the eigenvalue computed by the second search exceeds the gate by no more
+than its residual, which happens for a true eigenvalue within about `1e-15` of the
+gate, or if the second search does not settle. Two
 agreeing searches are strong evidence, not a proof; only stage 2 proves a bound.
 Measured on main: every inertia-relief test model except the two 3,078-DOF
 refined bars needs at most 898 applications, 150-DOF thin shell panels need

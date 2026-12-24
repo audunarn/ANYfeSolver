@@ -1078,10 +1078,8 @@ def _confirmed_stage1(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray, to
         return {**second, "status": "unresolved", "error": second.get("error", "The second search did not converge"),
                 **_first_search(first)}
     if second["status"] != "resolved":
-        found = second["minimum_eigenvalue"] <= _ELASTIC_MARGIN
-        return {**second, "error": "A second search found an elastic mode at or below the gate that the first one missed"
-                if found else "The eigenvalue of the second search is not above the gate by more than its residual",
-                **_first_search(first)}
+        return {**second, "error": "The smallest elastic eigenvalue found by the second search is not above the gate "
+                "by more than its residual", **_first_search(first)}
     return {**first, "second_search_eigenvalue": second["minimum_eigenvalue"],
             "second_search_applications": second["operator_applications"]}
 
