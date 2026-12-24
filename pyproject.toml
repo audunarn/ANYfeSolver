@@ -52,7 +52,7 @@ Homepage = "https://github.com/audunarn/ANYfeSolver"
 Repository = "https://github.com/audunarn/ANYfeSolver"
 Issues = "https://github.com/audunarn/ANYfeSolver/issues"
 
-[project.entry-points."anymcp.providers"]
+[project.entry-points."anyxmcp.providers"]
 solver = "anyfesolver.mcp_provider:provider"
 
 [tool.setuptools]
