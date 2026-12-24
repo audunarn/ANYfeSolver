@@ -99,7 +99,14 @@ convention `K u - F` on the unreduced system:
 - `total_support_reactions` adds the coupling forces that end on fixed DOFs.
   It is the force the support carries, and it balances the applied load. It
   differs from `support_reactions` only where a supported node also carries a
-  coupling, for example a stiffener that ends on a clamped plate edge.
+  coupling, for example a stiffener that ends on a clamped plate edge;
+- `total_support_reactions` is not given for a model with affine constraint
+  equations (`add_constraint_equation`), such as supports in a rotated coordinate
+  system: it is empty and `total_support_reactions_unavailable` gives the reason.
+  Prepared recovery does not report it for any model;
+- `compute_reactions` holds the residuals at fixed and dependent DOFs. For an
+  equation with several global components, such as a roller at 45 degrees, that
+  is only the component at the dependent DOF, not the whole support force.
 
 Transferred internal forces are not additional external loads. The
 manufactured virtual-work oracle in the test module checks
