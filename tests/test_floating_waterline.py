@@ -115,3 +115,43 @@ def test_complex_rotations_and_nonzero_reference_match_explicit_world_kinematics
     expected=relative_waterline_history([relative],points,cg,np.eye(3),np.zeros((1,6)),[.2],[2.],[.4],[0.,.1],clearance=2.)
     for name in ('minimum_m','maximum_m','maximum_upper_bound_m','minimum_lower_bound_m'):
         assert actual[name]==pytest.approx(expected[name],abs=1e-12)
+
+
+def _case(**changes):
+    values=dict(eta_total=[[1.]],points_world=[[0.,0.,0.]],cg_world=[0.,0.,0.],Q0=np.eye(3),Hq=np.zeros((1,6)),
+        amplitudes=[1.],omegas=[1.],phases=[0.],times=[0.,.01],clearance=2.)
+    values.update(changes)
+    return relative_waterline_history(**values)
+
+
+def test_rounding_of_cancelling_wave_and_hull_motion_is_not_admitted():
+    """The computed relative motion is -1 m, the exact one -1.4996 m, clearance 1.2 m."""
+    from fractions import Fraction
+    exact=Fraction(-6000000000000001)-(Fraction(.1)-Fraction(.7))*10**16
+    assert float(abs(exact))>1.2
+    with pytest.raises(FloatingResponseError,match='precision'):
+        _case(points_world=[[1e16,1e16,0.]],Hq=[[0,0,0,.1,.7,0]],eta_total=[[-6000000000000001.]],clearance=1.2)
+
+
+def test_rounding_allowance_covers_cancellation_at_every_scale():
+    """Exact rational kinematics against the reported bounds, hull far from the origin."""
+    from fractions import Fraction as F
+    rng=np.random.default_rng(3)
+    for scale in (1e2,1e5,1e8,1e10):
+        for _ in range(40):
+            P=rng.uniform(-scale,scale,3);cg=rng.uniform(-scale,scale,3);h=rng.uniform(-1,1,6)
+            dz=F(h[2])+F(h[3])*(F(P[1])-F(cg[1]))-F(h[4])*(F(P[0])-F(cg[0]))
+            eta=float(dz)+rng.uniform(-.5,.5);exact=F(eta)-dz
+            r=_case(points_world=[P],cg_world=cg,Hq=[h],eta_total=[[eta]],times=[0.])
+            assert F(r['minimum_lower_bound_m'])<=exact<=F(r['maximum_upper_bound_m'])
+            assert r['roundoff_allowance_m']<1e-3
+
+
+@pytest.mark.parametrize('name,value',[
+    ('times',np.array([0+1e9j,1])),('points_world',np.array([[1j,0,0]])),('amplitudes',np.array([1+1j])),
+    ('omegas',np.array([1+1j])),('phases',np.array([1j])),('clearance',2+1j),('cg_world',np.array([1j,0,0])),
+    ('Q0',np.eye(3)*(1+1j)),('cg_world',[0.,0.]),('times',[0,10**400]),('times',['a']),
+    ('eta_total',[[1.],[1.,2.]]),('extrema_error_m','a'),('extrema_error_m',1j),
+])
+def test_input_that_is_not_real_numbers_of_the_right_shape_refuses(name,value):
+    with pytest.raises(FloatingResponseError):_case(**{name:value})

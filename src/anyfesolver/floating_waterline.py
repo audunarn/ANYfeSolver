@@ -20,6 +20,30 @@ class WaterlineCancelled(FloatingResponseError):
     """Cooperative cancellation, distinct from a physical admission refusal."""
 
 
+def _numbers(value, name, kind=float):
+    """``value`` as an array of real (or complex) numbers; nothing is dropped or guessed."""
+    try:
+        array=np.asarray(value)
+        if array.dtype.kind=='O':array=np.asarray(value,dtype=kind)
+        if array.dtype.kind not in ('fiu' if kind is float else 'fiuc'):
+            raise TypeError(f'dtype {array.dtype}')
+        return array.astype(kind)
+    except (TypeError,ValueError,OverflowError) as error:
+        raise FloatingResponseError(f'waterline {name} must be {"real" if kind is float else "complex"} numbers') from error
+
+
+def _relative_rounding(E, P, cg, Q, H):
+    """Bound the rounding error of ``eta - dz``, also when the two nearly cancel.
+
+    It follows the size of the terms in ``dz = (Q t)_z + ((Q theta) x (P - cg))_z``,
+    not the size of the difference. Each term passes through fewer than 16 roundings.
+    """
+    t=np.abs(H[:,:3])@np.abs(Q).T; theta=np.abs(H[:,3:])@np.abs(Q).T
+    arm=np.abs(P)+np.abs(cg)
+    size=np.abs(E)+t[:,2:3]+theta[:,0:1]*arm[:,1]+theta[:,1:2]*arm[:,0]
+    return 32*np.finfo(float).eps*size
+
+
 def relative_waterline_history(eta_total, points_world, cg_world, Q0, Hq, amplitudes,
                                omegas, phases, times, *, clearance,
                                extrema_error_m=DEFAULT_EXTREMA_ERROR_M, max_samples=DEFAULT_MAX_SAMPLES, cancel=None):
@@ -31,28 +55,29 @@ def relative_waterline_history(eta_total, points_world, cg_world, Q0, Hq, amplit
     unresolved continuous bound also refuses. Reported times/positions locate
     observed extrema, with the explicit error bound in metres.
     """
-    E=np.asarray(eta_total,dtype=complex); H=np.asarray(Hq,dtype=complex)
-    P=np.asarray(points_world,dtype=float)
-    a=np.asarray(amplitudes,dtype=float); w=np.asarray(omegas,dtype=float)
-    phase=np.asarray(phases,dtype=float); t=np.asarray(times,dtype=float)
+    E=_numbers(eta_total,'eta_total',complex); H=_numbers(Hq,'Hq',complex)
+    P=_numbers(points_world,'points_world'); cg=_numbers(cg_world,'cg_world'); Q=_numbers(Q0,'Q0')
+    a=_numbers(amplitudes,'amplitudes'); w=_numbers(omegas,'omegas')
+    phase=_numbers(phases,'phases'); t=_numbers(times,'times')
     if (a.ndim!=1 or a.size==0 or w.shape!=a.shape or phase.shape!=a.shape
             or E.ndim!=2 or E.shape[0]!=a.size or E.shape[1]==0
-            or H.shape!=(a.size,6) or P.shape!=(E.shape[1],3)):
+            or H.shape!=(a.size,6) or P.shape!=(E.shape[1],3) or cg.shape!=(3,)):
         raise FloatingResponseError('waterline history array shapes disagree or are empty')
     if (not all(np.isfinite(v).all() for v in (E,H,P,a,w,phase,t))
             or np.any(a<0) or np.any(w<=0) or t.ndim!=1 or not t.size or np.any(np.diff(t)<=0)):
         raise FloatingResponseError('waterline history needs finite arrays, positive frequencies, nonnegative amplitudes and increasing times')
-    c=np.asarray(clearance,dtype=float)
+    c=_numbers(clearance,'clearance')
     if c.ndim==0:c=np.full(E.shape[1],float(c))
     if c.shape!=(E.shape[1],) or not np.isfinite(c).all() or np.any(c<=0):
         raise FloatingResponseError('waterline clearance must be positive finite per point or scalar')
-    if (not math.isfinite(extrema_error_m) or extrema_error_m<=0 or isinstance(max_samples,bool)
+    resolution=_numbers(extrema_error_m,'extrema_error_m')
+    if (resolution.ndim or not np.isfinite(resolution) or resolution<=0 or isinstance(max_samples,bool)
             or not isinstance(max_samples,(int,np.integer)) or max_samples<2):
         raise FloatingResponseError('invalid waterline extrema resolution budget')
     def checkpoint():
         if cancel is not None and cancel():raise WaterlineCancelled('waterline history cancelled')
     checkpoint()
-    relative=E-np.stack([rigid_motion_world(P,cg_world,Q0,h)['displacement'][:,2] for h in H])
+    relative=E-np.stack([rigid_motion_world(P,cg,Q,h)['displacement'][:,2] for h in H])
     if not np.isfinite(relative).all():
         raise FloatingResponseError('waterline motion reference must be finite')
     coefficients=a[:,None]*relative
@@ -65,8 +90,10 @@ def relative_waterline_history(eta_total, points_world, cg_world, Q0, Hq, amplit
     eps=np.finfo(float).eps
     roundoff=32*eps*((1+np.abs(phase)+w*max(abs(t[0]),abs(t[-1])))[:,None]*np.abs(coefficients)).sum(axis=0)
     roundoff+=8*eps*a.size*amplitude_bound
+    # The wave and hull motions may nearly cancel; their own rounding does not.
+    roundoff+=(a[:,None]*_relative_rounding(E,P,cg,Q,H)).sum(axis=0)
     if not np.isfinite(roundoff).all() or float(roundoff.max())>=extrema_error_m:
-        raise FloatingResponseError('time/phase precision is insufficient for waterline extrema resolution')
+        raise FloatingResponseError('time/phase/motion precision is insufficient for waterline extrema resolution')
     duration=float(t[-1]-t[0])
     initial=duration*float(w.max())*4/math.pi
     if not math.isfinite(initial) or initial>max_samples-1:
