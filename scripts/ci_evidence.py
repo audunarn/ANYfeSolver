@@ -193,7 +193,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         run = full_run(
             _gh, repository, arguments.sha, events=("push", "workflow_dispatch"), branch="main"
         )
-    except NotCovered as reason:
+    except (NotCovered, OSError, subprocess.SubprocessError, ValueError, LookupError) as reason:
         print(
             f"No complete CI run on main for the release commit: {reason}.\n"
             "Start one with: gh workflow run ci.yml --ref main",

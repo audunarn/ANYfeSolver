@@ -362,7 +362,7 @@ def light_test_modules() -> tuple[str, ...]:
     """Return the merge tests without the files listed as slow (pull-request checks)."""
 
     listed = (ROOT / "scripts" / "light_ci_slow_modules.txt").read_text(encoding="utf-8")
-    slow = {line for line in listed.splitlines() if line and not line.startswith("#")}
+    slow = {line.strip() for line in listed.splitlines() if line.strip() and not line.startswith("#")}
     return tuple(module for module in merge_test_modules() if module not in slow)
 
 

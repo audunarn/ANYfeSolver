@@ -199,6 +199,29 @@ def test_a_release_needs_a_full_run_on_main_for_its_own_commit(monkeypatch, caps
     assert release({**good, "event": "pull_request"}, _jobs()) == 1
 
 
+def test_a_release_is_refused_when_github_cannot_be_asked(monkeypatch, capsys) -> None:
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPOSITORY)
+    for error in (subprocess.CalledProcessError(1, "gh"), subprocess.TimeoutExpired("gh", 60),
+                  ValueError("no json"), KeyError("jobs"), FileNotFoundError("gh")):
+        def broken(path: str) -> dict:
+            raise error
+        monkeypatch.setattr(ci_evidence, "_gh", broken)
+        assert ci_evidence.main(["release", "--sha", MERGE]) == 1
+        assert "gh workflow run ci.yml --ref main" in capsys.readouterr().err
+
+
+def test_a_skipped_push_says_so_and_names_the_run(tmp_path: Path, monkeypatch) -> None:
+    for name in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"):
+        monkeypatch.setenv(name, str(tmp_path / name))
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPOSITORY)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    reason = "Full tests skipped: https://example.test/7"
+    monkeypatch.setattr(ci_evidence, "decide_main_push", lambda *_: (False, reason))
+    assert ci_evidence.main(["main-push", "--sha", MERGE]) == 0
+    assert (tmp_path / "GITHUB_OUTPUT").read_text() == "full=false\n"
+    assert (tmp_path / "GITHUB_STEP_SUMMARY").read_text() == reason + "\n"
+
+
 def test_main_push_writes_the_output_and_the_summary(tmp_path: Path, monkeypatch) -> None:
     for name in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"):
         monkeypatch.setenv(name, str(tmp_path / name))
@@ -258,6 +281,27 @@ def test_every_full_job_runs_unless_the_decision_says_no() -> None:
     for name, block in blocks.items():
         # A failed or missing decision must run the tests, never skip them.
         assert "    needs: decide\n    if: ${{ !cancelled() && needs.decide.outputs.full != 'false' }}\n" in block, name
+
+
+def test_the_workflows_may_only_read_the_repository() -> None:
+    for name in ("ci.yml", "light-checks.yml", "publish.yml"):
+        assert "\npermissions:\n  contents: read\n\n" in _workflow(name).split("\njobs:\n")[0], name
+    assert ": write" not in _workflow("ci.yml") + _workflow("light-checks.yml")
+
+
+def test_the_light_checks_leave_out_exactly_the_listed_slow_files(monkeypatch) -> None:
+    import run_portable_ci
+
+    listed = (ROOT / "scripts" / "light_ci_slow_modules.txt").read_text(encoding="utf-8").splitlines()
+    slow = [line for line in listed if not line.startswith("#")]
+    assert len(slow) == len(set(slow)) and all(line.startswith("tests/test_") for line in slow)
+    merge = ("tests/test_new_and_unlisted.py", *slow[:3])
+    monkeypatch.setattr(run_portable_ci, "merge_test_modules", lambda: merge)
+    assert run_portable_ci.light_test_modules() == merge[:1]
+    for clash in ({"development_targets": ["tests/test_ci_evidence.py"]},
+                  {"matrix_shard_index": 0, "matrix_shard_count": 8}):
+        with pytest.raises(ValueError, match="light checks"):
+            run_portable_ci.run(workers=1, timeout_seconds=60, light=True, **clash)
 
 
 def test_pull_requests_get_only_the_light_checks_under_other_names() -> None:
