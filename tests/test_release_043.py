@@ -20,7 +20,7 @@ def test_release_043_history_is_preserved_after_successor_release():
                    if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name)
                    and t.id == '__version__' for t in n.targets))
     assert metadata['project']['name'] == 'ANYfeSolver'
-    assert metadata['project']['version'] == version == '0.5.0'
+    assert metadata['project']['version'] == version == '0.5.1'
     assert json.loads((ROOT / 'dependency-licenses.json').read_text())['release'] == version
     assert '## 0.4.3 - 2026-09-09' in (ROOT / 'CHANGELOG.md').read_text()
     assert (ROOT / 'scripts/release_043_runtime.json').is_file()

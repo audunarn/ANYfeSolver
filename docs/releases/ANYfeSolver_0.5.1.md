@@ -1,4 +1,7 @@
-# ANYfeSolver 0.5.0 and ANYfeSolver-results 2.2.0
+# ANYfeSolver 0.5.1 and ANYfeSolver-results 2.2.0
+
+Version 0.5.0 was never released; 0.5.1 replaces it. The number was raised so that
+other packages can require the changes made to `main` since 2026-12-24.
 
 This release renames the distributions and import packages and packages the
 current `main`. It is **not** a rename-only delta: `main` is 2620 commits beyond
@@ -7,14 +10,14 @@ The changes since 0.4.7 are listed in `CHANGELOG.md`; this note does not
 describe them and makes no claim that element equations, tolerances, default
 formulations or performance match 0.4.7.
 
-No fresh scientific, accuracy or performance claim is made for 0.5.0. The only
+No fresh scientific, accuracy or performance claim is made for 0.5.1. The only
 checks described here are packaging checks (below).
 
 ## Names
 
 | Before | From this release |
 | --- | --- |
-| PyPI `ANYsolver` 0.4.7 | PyPI `ANYfeSolver` 0.5.0 |
+| PyPI `ANYsolver` 0.4.7 | PyPI `ANYfeSolver` 0.5.1 |
 | `anysolver_results` runtime, development/source-only, never published on PyPI | PyPI `ANYfeSolver-results` 2.2.0 |
 | `import anysolver` | `import anyfesolver` |
 | `import anysolver_results` | `import anyfesolver_results` |
@@ -29,7 +32,7 @@ The supported historical wire formats (recovery capsule contracts v1 and v2)
 are intended to remain readable by the renamed results runtime. This packaging
 change does not itself test that; it is covered by the results tests run in CI.
 
-`ANYfeSolver` 0.5.0 requires `ANYfeSolver-results>=2.2,<3` and
+`ANYfeSolver` 0.5.1 requires `ANYfeSolver-results>=2.2,<3` and
 `ANYfileio>=0.3.3,<0.4`. The SESTRA reader uses the stress component order
 and rotation frame reported in the file. The remaining solver dependency
 bands and optional extras follow 0.4.7.
@@ -68,7 +71,7 @@ bands and optional extras follow 0.4.7.
 The frozen 0.4.7 evidence files (G7 and performance) are re-hashed by the
 unmodified `scripts/verify_release_047.py` and cited only as evidence bound to
 the 0.4.7 identities. The 0.4.7 terminal is not reused. No scientific
-requalification, broad numerical run or performance campaign of 0.5.0 is
+requalification, broad numerical run or performance campaign of 0.5.1 is
 performed or implied. The portable test suite is covered separately by CI, which
 must succeed on the release commit.
 
@@ -80,7 +83,7 @@ It records packaging identity only; it neither approves nor publishes anything.
 
 ## Publication
 
-`.github/workflows/publish.yml` runs only for tag `v0.5.0` (a dispatch on that
+`.github/workflows/publish.yml` runs only for tag `v0.5.1` (a dispatch on that
 tag, or a published non-draft, non-prerelease GitHub release) on a commit
 reachable from `main`, and requires a successful `push`/dispatch CI run on that
 exact SHA. Pull-request runs are never used as evidence, and the only artifact
@@ -135,6 +138,6 @@ fails closed and uploads nothing.
   missing ones are uploaded.
 
 The environment protections, the trusted-publisher registrations for both new
-project names on both indexes and the `CHANGELOG.md` 0.5.0 section are
+project names on both indexes and the `CHANGELOG.md` 0.5.1 section are
 repository settings/content outside this file and must be in place before a
 release is attempted. Workflow files were not executed here.

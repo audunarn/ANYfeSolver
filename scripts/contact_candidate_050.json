@@ -1,16 +1,16 @@
 {
   "status": "SLICE2_S7_PACKAGING_ONLY_SUCCESSOR_NUMERICAL_FIELDS_EQUAL_PREDECESSOR",
-  "note": "Packaging-only successor of scripts/contact_candidate_slice2.json (frozen, unchanged). Only the candidate identity (ANYfeSolver / ANYfeSolver-results names, 0.5.0 base, results 2.2.0, 20261111 candidate version) differs; every numerical pin, selector, comparison, scale, cap and installed/private/production boundary is the predecessor's value. No numerical run was made for this successor and no authority, qualification or measurement of the predecessor is renewed or transferred: historical sampled results remain those of the predecessor candidate 0.4.7+contact.candidate.20261020.s7.",
+  "note": "Packaging-only successor of scripts/contact_candidate_slice2.json (frozen, unchanged). Only the candidate identity (ANYfeSolver / ANYfeSolver-results names, 0.5.1 base, results 2.2.0, 20261224 candidate version) differs; every numerical pin, selector, comparison, scale, cap and installed/private/production boundary is the predecessor's value. No numerical run was made for this successor and no authority, qualification or measurement of the predecessor is renewed or transferred: historical sampled results remain those of the predecessor candidate 0.4.7+contact.candidate.20261020.s7.",
   "predecessor": {
     "config": "scripts/contact_candidate_slice2.json",
     "candidate_version": "0.4.7+contact.candidate.20261020.s7",
     "authority_renewed": false,
     "numerical_run_made": false
   },
-  "candidate_version": "0.5.0+contact.candidate.20261111.s7",
-  "repo_version": "0.5.0",
+  "candidate_version": "0.5.1+contact.candidate.20261224.s7",
+  "repo_version": "0.5.1",
   "private_versions": {
-    "ANYfeSolver": "0.5.0+contact.candidate.20261111.s7",
+    "ANYfeSolver": "0.5.1+contact.candidate.20261224.s7",
     "anyfesolver-results": "2.2.0",
     "ANYmaterial": "0.2.0",
     "ANYgeometry": "0.4.3",
@@ -18,7 +18,7 @@
     "ANYfileio": "0.3.3"
   },
   "wheel_files": {
-    "ANYfeSolver": "anyfesolver-0.5.0+contact.candidate.20261111.s7-py3-none-any.whl",
+    "ANYfeSolver": "anyfesolver-0.5.1+contact.candidate.20261224.s7-py3-none-any.whl",
     "anyfesolver-results": "anyfesolver_results-2.2.0-py3-none-any.whl",
     "ANYmaterial": "anymaterial-0.2.0-py3-none-any.whl",
     "ANYgeometry": "anygeometry-0.4.3-py3-none-any.whl",

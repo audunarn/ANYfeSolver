@@ -19,7 +19,7 @@ EXPECTED_LICENSE_SHA256 = (
     "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5"
 )
 EXPECTED_PROJECT_LICENSE = "MPL-2.0"
-EXPECTED_RELEASE = "0.5.0"
+EXPECTED_RELEASE = "0.5.1"
 EXPECTED_PROJECT_NAME = "ANYfeSolver"
 EXPECTED_RESULTS_NAME = "ANYfeSolver-results"
 EXPECTED_RESULTS_RELEASE = "2.2.0"
@@ -180,8 +180,8 @@ def validate_repository(root: Path = ROOT) -> None:
     if "licensed under the Mozilla Public\nLicense 2.0" not in readme:
         errors.append("README MPL-2.0 statement is missing")
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
-    if "## 0.5.0 - " not in changelog:
-        errors.append("0.5.0 changelog section is missing")
+    if "## 0.5.1 - " not in changelog:
+        errors.append("0.5.1 changelog section is missing")
     if "## 0.4.7 - 2026-09-21" not in changelog:
         errors.append("0.4.7 changelog section is missing")
     if "## 0.4.6 - 2026-09-16" not in changelog:
@@ -196,7 +196,7 @@ def validate_repository(root: Path = ROOT) -> None:
         errors.append("0.4.0 relicensing note is missing")
     if "GPL-3.0-or-later" in (root / "pyproject.toml").read_text(encoding="utf-8"):
         errors.append("obsolete GPL project metadata remains")
-    for filename in (*REQUIRED_SDIST_FILES, "README.md", "docs/releases/ANYfeSolver_0.5.0.md"):
+    for filename in (*REQUIRED_SDIST_FILES, "README.md", "docs/releases/ANYfeSolver_0.5.1.md"):
         if not (root / filename).is_file():
             errors.append(f"required release file is missing: {filename}")
 

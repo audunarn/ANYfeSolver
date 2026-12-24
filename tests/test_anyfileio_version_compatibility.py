@@ -187,7 +187,7 @@ def _assert_complete_source_graphs(roots: dict[str, str]) -> None:
                 "anyfileio": archives / "fileio-current",
             },
             {
-                "anyfesolver": "0.5.0",
+                "anyfesolver": "0.5.1",
                 "anymaterial": "0.2.0",
                 "anygeometry": "0.4.3",
                 "anymesher": "0.5.0",
@@ -399,8 +399,8 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
     assert "\npermissions:\n  contents: read\n" in publish_header
     assert "cancel-in-progress: false" in publish_header
     for line in (
-        "  RELEASE_TAG: v0.5.0\n",
-        '  SOLVER_VERSION: "0.5.0"\n',
+        "  RELEASE_TAG: v0.5.1\n",
+        '  SOLVER_VERSION: "0.5.1"\n',
         '  RESULTS_VERSION: "2.2.0"\n',
     ):
         assert line in publish_header, line
@@ -713,7 +713,7 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
 
     assert probe_environment(mesh_job) == "\n".join(
         (
-            '          EXPECTED_ANYSOLVER_VERSION: "0.5.0"',
+            '          EXPECTED_ANYSOLVER_VERSION: "0.5.1"',
             '          EXPECTED_ANYMATERIAL_VERSION: "0.2.0"',
             "          EXPECTED_ANYMESHER_VERSION: ${{ matrix.anymesher-version }}",
             "          EXPECTED_ANYGEOMETRY_VERSION: ${{ matrix.anygeometry-version }}",
@@ -723,7 +723,7 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
     )
     assert probe_environment(fileio_job) == "\n".join(
         (
-            '          EXPECTED_ANYSOLVER_VERSION: "0.5.0"',
+            '          EXPECTED_ANYSOLVER_VERSION: "0.5.1"',
             '          EXPECTED_ANYMATERIAL_VERSION: "0.2.0"',
             "          EXPECTED_ANYFILEIO_VERSION: ${{ matrix.anyfileio-version }}",
             "          EXPECTED_ANYMESHER_VERSION: ${{ matrix.anymesher-version }}",
@@ -885,7 +885,7 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
     # The validate job binds the tag, versions, main ancestry and trusted CI.
     validate_block = job_block(publish, "validate")
     for fragment in (
-        'ANYfeSolver", os.environ.get("SOLVER_VERSION", "0.5.0")',
+        'ANYfeSolver", os.environ.get("SOLVER_VERSION", "0.5.1")',
         'ANYfeSolver-results", os.environ.get("RESULTS_VERSION", "2.2.0")',
         "git merge-base --is-ancestor",
         "actions/workflows/ci.yml/runs?head_sha=",

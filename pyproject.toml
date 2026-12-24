@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ANYfeSolver"
-version = "0.5.0"
+version = "0.5.1"
 description = "Qualified beam and shell finite-element solver"
 readme = "README.md"
 requires-python = ">=3.14"

@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Packaging-only 0.5.0 successor; the frozen predecessor
+# Packaging-only 0.5.1 successor; the frozen predecessor
 # scripts/contact_candidate_slice2.json is retained unchanged.
 CONFIG_PATH = ROOT / "scripts" / "contact_candidate_050.json"
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info")

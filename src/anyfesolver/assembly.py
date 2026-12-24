@@ -1893,9 +1893,18 @@ def _total_support_reactions(
     residual: np.ndarray,
     fixed_dofs: Sequence[int],
     mpc_constraints: Sequence[Dict[str, Any]],
-) -> Dict[int, np.ndarray]:
-    """Fixed-DOF residuals plus the coupling forces that end on fixed DOFs."""
+) -> Tuple[Dict[int, np.ndarray], str]:
+    """Fixed-DOF residuals plus the coupling forces that end on fixed DOFs.
 
+    The second value says why they are unavailable, if they are.  An affine
+    equation may be a support in a rotated coordinate system or a tie, alone or
+    combined with others; its force is not divided between supports here.
+    """
+
+    equations = sum(constraint.get("kind") == "equation" for constraint in mpc_constraints)
+    if equations:
+        return {}, (f"the model has {equations} affine constraint equation(s), such as supports in a rotated "
+                    "coordinate system; total support forces are only given for models without them")
     fixed = set(fixed_dofs)
     totals = {dof: float(residual[dof]) for dof in fixed_dofs}
     masters = {int(c["slave"]): c.get("masters", {}) for c in mpc_constraints}
@@ -1915,11 +1924,11 @@ def _total_support_reactions(
                     passed[dof] = passed.get(dof, 0.0) + value
         pending = list(passed.items())
     else:
-        raise ValueError("cyclic multipoint constraints have no support reaction")
+        return {}, "the couplings of the model form a cycle"
     reactions: Dict[int, np.ndarray] = {}
     for dof in fixed_dofs:
         _add_dof_force(reactions, model, dof, totals[dof])
-    return reactions
+    return reactions, ""
 
 
 def _compute_constraint_force_diagnostics_under_lease(
@@ -1930,6 +1939,7 @@ def _compute_constraint_force_diagnostics_under_lease(
     force_tolerance: float = 0.0,
     qualified_runtime_guard: Any,
     prepared_system: Optional[Tuple[Any, ...]] = None,
+    with_totals: bool = True,
 ) -> Dict[str, Any]:
     """Return separated support, MPC and nullspace force diagnostics.
 
@@ -1938,7 +1948,9 @@ def _compute_constraint_force_diagnostics_under_lease(
     ``total_support_reactions`` adds the slave residuals that couplings pass on
     to fixed DOFs, so it is the force the support really carries and balances
     the applied load; the two differ where a supported node also carries a
-    coupling. ``mpc_slave_forces``
+    coupling. It is empty, with the reason in
+    ``total_support_reactions_unavailable``, for a model with affine constraint
+    equations. ``mpc_slave_forces``
     contains residuals on slave DOFs, while ``mpc_master_equivalent_forces``
     pushes those slave residuals through the linear MPC coefficients to show
     the equivalent force/moment components seen by master DOFs.
@@ -2022,9 +2034,10 @@ def _compute_constraint_force_diagnostics_under_lease(
             }
         )
 
-    total_support_reactions = _total_support_reactions(
+    # ``compute_reactions`` has no use for the totals and must not depend on them.
+    total_support_reactions, totals_unavailable = _total_support_reactions(
         model, residual, fixed_dofs, mpc_constraints
-    )
+    ) if with_totals else ({}, "")
 
     if prepared_system is None:
         K_red, _, T, _, independent_dofs, constraint_info = build_constraint_transformation(K, F_ext, model)
@@ -2049,6 +2062,7 @@ def _compute_constraint_force_diagnostics_under_lease(
         "mpc_slave_dofs": sorted(int(constraint["slave"]) for constraint in mpc_constraints),
         "support_reactions": _compact_force_map(support_reactions, force_tolerance),
         "total_support_reactions": _compact_force_map(total_support_reactions, force_tolerance),
+        **({"total_support_reactions_unavailable": totals_unavailable} if totals_unavailable else {}),
         "mpc_slave_forces": _compact_force_map(mpc_slave_forces, force_tolerance),
         "mpc_master_equivalent_forces": _compact_force_map(mpc_master_equivalent_forces, force_tolerance),
         "mpc_constraint_forces": mpc_constraint_forces,
@@ -2099,6 +2113,7 @@ def _compute_reactions_under_lease(
         displacements,
         load_case,
         qualified_runtime_guard=qualified_runtime_guard,
+        with_totals=False,
     )
     reactions: Dict[int, np.ndarray] = {}
     for bucket in ("support_reactions", "mpc_slave_forces"):

@@ -1,4 +1,4 @@
-"""Focused static tests for the ANYfeSolver 0.5.0 / results 2.2.0 packaging.
+"""Focused static tests for the ANYfeSolver 0.5.1 / results 2.2.0 packaging.
 
 These tests read configuration only.  They do not build, install or publish;
 the full artifact gate is scripts/verify_release_050.py.
@@ -41,7 +41,7 @@ def _project(relative: str) -> dict:
 def test_identities_and_dependency_bands(gate) -> None:
     solver = _project("pyproject.toml")["project"]
     results = _project("packages/results/pyproject.toml")["project"]
-    assert (solver["name"], solver["version"]) == ("ANYfeSolver", "0.5.0")
+    assert (solver["name"], solver["version"]) == ("ANYfeSolver", "0.5.1")
     assert (results["name"], results["version"]) == ("ANYfeSolver-results", "2.2.0")
     bands = dict(gate._split_requirement(item) for item in solver["dependencies"])
     assert bands == gate.EXPECTED_SOLVER_REQUIRES
@@ -151,7 +151,7 @@ def test_license_files_and_inventory_agree() -> None:
             assert (ROOT / base / notice).is_file(), (base, notice)
     solver = _project("pyproject.toml")["project"]
     inventory = json.loads((ROOT / "dependency-licenses.json").read_text(encoding="utf-8"))
-    assert (inventory["project"], inventory["release"]) == ("ANYfeSolver", "0.5.0")
+    assert (inventory["project"], inventory["release"]) == ("ANYfeSolver", "0.5.1")
     recorded = {item["requirement"] for item in inventory["dependencies"]}
     declared = set(solver["dependencies"])
     for group in solver["optional-dependencies"].values():
@@ -167,10 +167,10 @@ def test_license_files_and_inventory_agree() -> None:
 def test_manifest_ships_native_source_and_release_note() -> None:
     manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8").splitlines()
     assert "include src/anyfesolver/_native_guard.cpp" in manifest
-    assert "include docs/releases/ANYfeSolver_0.5.0.md" in manifest
+    assert "include docs/releases/ANYfeSolver_0.5.1.md" in manifest
     assert "prune packages" in manifest
     assert "src/anysolver/" not in "\n".join(manifest)
-    assert (ROOT / "docs" / "releases" / "ANYfeSolver_0.5.0.md").is_file()
+    assert (ROOT / "docs" / "releases" / "ANYfeSolver_0.5.1.md").is_file()
 
 
 def test_historical_verifier_is_loadable_and_still_0_4_7() -> None:

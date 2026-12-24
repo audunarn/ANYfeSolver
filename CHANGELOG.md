@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 - release candidate
 
 ### Documentation and API structure
 
@@ -80,9 +80,12 @@
   whose second search does not settle can newly be refused. See
   `docs/INERTIA_RELIEF.md`.
 - Constraint-force diagnostics add `total_support_reactions`, which includes the
-  coupling forces that end on supported nodes and balances the applied load.
-  `support_reactions` and `compute_reactions` are unchanged and do not balance
-  when a supported node also carries a coupling.
+  coupling forces that end on supported nodes and balances the applied load. For
+  a model with affine constraint equations, such as supports in a rotated
+  coordinate system, it is empty and `total_support_reactions_unavailable` gives
+  the reason. `support_reactions` and `compute_reactions` are unchanged and do not
+  balance when a supported node also carries a coupling; for a rotated roller
+  `compute_reactions` holds only the component at the dependent DOF.
 - Self-weight loads, reactions, internal forces and stress recovery take time in
   proportion to model size. Whole-model checks ran at every element or coupling
   in several of these paths; the values are bit-identical.

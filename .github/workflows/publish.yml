@@ -1,6 +1,6 @@
 name: Publish
 
-# Tag v0.5.0 publishes ANYfeSolver-results 2.2.0 and ANYfeSolver 0.5.0.
+# Tag v0.5.1 publishes ANYfeSolver-results 2.2.0 and ANYfeSolver 0.5.1.
 # STAGE: workflow_dispatch on the release tag builds once, verifies, and uploads
 # those exact bytes to TestPyPI (results first). The verified bytes stay as the
 # run artifact `release-050-distributions` (retention below).
@@ -27,8 +27,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: v0.5.0
-  SOLVER_VERSION: "0.5.0"
+  RELEASE_TAG: v0.5.1
+  SOLVER_VERSION: "0.5.1"
   RESULTS_VERSION: "2.2.0"
 
 jobs:
@@ -76,7 +76,7 @@ jobs:
               with open(path, "rb") as stream:
                   project = tomllib.load(stream)["project"]
               return project["name"], project["version"]
-          assert version("pyproject.toml") == ("ANYfeSolver", os.environ.get("SOLVER_VERSION", "0.5.0")), version("pyproject.toml")
+          assert version("pyproject.toml") == ("ANYfeSolver", os.environ.get("SOLVER_VERSION", "0.5.1")), version("pyproject.toml")
           assert version("packages/results/pyproject.toml") == ("ANYfeSolver-results", os.environ.get("RESULTS_VERSION", "2.2.0")), version("packages/results/pyproject.toml")
           assert os.environ["RELEASE_TAG"] == "v" + version("pyproject.toml")[1]
           PY

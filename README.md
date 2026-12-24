@@ -16,7 +16,7 @@ contact or fracture platform.
 
 ## Install
 
-ANYfeSolver requires Python 3.14. This page describes version 0.5.0, which is not
+ANYfeSolver requires Python 3.14. This page describes version 0.5.1, which is not
 published yet, so install it from source. Clone these repositories into one
 folder: [ANYmaterial](https://github.com/audunarn/ANYmaterial),
 [ANYmesher](https://github.com/audunarn/ANYmesher) (formerly `ANYmesh`),
@@ -168,7 +168,7 @@ matrix is produced by `write_production_readiness_artifacts()`.
 
 | Nodes | Default | Alternatives |
 | --- | --- | --- |
-| 4 | E4-PL | `formulation="legacy"`, the former Q4: deprecated, still present in 0.5.0 |
+| 4 | E4-PL | `formulation="legacy"`, the former Q4: deprecated, still present in 0.5.1 |
 | 3 | E4-PL S3 V2D | `formulation="legacy-s3"`, the former S3; `"e4-pl-s3-v2"`, `"e4-pl-s3-v2b"` and `"e4-pl-s3-v2c"`, study elements for flat, linear shells of one homogeneous isotropic material per element |
 | 6 | T6 | none |
 | 8 | Q8 with full integration | `reduced_integration=True` gives Q8R, which is experimental |

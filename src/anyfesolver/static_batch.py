@@ -717,7 +717,8 @@ def iter_linear_batches(
                         if recovery.node_ids is not None:
                             selected = set(item["reaction_node_ids"])
                             forces = {key: value for key, value in forces.items() if key != "residual"}
-                            for bucket in ("support_reactions", "mpc_slave_forces", "mpc_master_equivalent_forces"):
+                            for bucket in ("support_reactions", "total_support_reactions", "mpc_slave_forces",
+                                           "mpc_master_equivalent_forces"):
                                 forces[bucket] = {node: value for node, value in forces[bucket].items() if node in selected}
                         item["constraint_forces"] = forces
                     unchanged("case recovery")

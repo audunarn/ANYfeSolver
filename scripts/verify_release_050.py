@@ -1,11 +1,11 @@
-"""Packaging gate for ANYfeSolver 0.5.0 and ANYfeSolver-results 2.2.0.
+"""Packaging gate for ANYfeSolver 0.5.1 and ANYfeSolver-results 2.2.0.
 
 This gate verifies, for one candidate commit, that both wheel/sdist pairs were
 built from the same clean source, that each sdist independently rebuilds an
 installable wheel with identical shipped content, and that a clean install of
 the two wheels imports under the new names only.  It also re-checks the frozen
 0.4.7 evidence files by their recorded hashes; that evidence stays bound to
-0.4.7 and is NOT scientific requalification of 0.5.0.
+0.4.7 and is NOT scientific requalification of 0.5.1.
 
 A passing run is a packaging record.  It is not a publication decision and it
 does not approve release; it does not rerun any numerical campaign.
@@ -32,7 +32,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOLVER_NAME = "anyfesolver"
-SOLVER_VERSION = "0.5.0"
+SOLVER_VERSION = "0.5.1"
 RESULTS_NAME = "anyfesolver_results"
 RESULTS_VERSION = "2.2.0"
 TIMEOUT_SECONDS = 900
@@ -42,7 +42,7 @@ SOLVER_SDIST_EXTRA = {"LICENSING.md", "dependency-licenses.json", "README.md", "
 OLD_IMPORT_NAMES = ("anysolver", "anysolver_results")
 TERMINAL = "ANYFESOLVER_0_5_0_PACKAGING_GATE_PASSED_NOT_A_PUBLICATION_DECISION"
 SCHEMA = "ANYFESOLVER_0_5_0_PACKAGING_GATE_V1"
-# Public solver dependency bands for the 0.5.0 candidate.
+# Public solver dependency bands for the 0.5.1 candidate.
 EXPECTED_SOLVER_REQUIRES = {
     "numpy": frozenset({">=2.0"}),
     "scipy": frozenset({">=1.13"}),
@@ -65,7 +65,7 @@ SOLVER_DOCS = {
     "docs/PERFORMANCE_ARCHITECTURE.md",
     "docs/QUALITY_CONTROL.md",
     "docs/THEORY.md",
-    "docs/releases/ANYfeSolver_0.5.0.md",
+    "docs/releases/ANYfeSolver_0.5.1.md",
     "docs/releases/ANYsolver_0.4.6.md",
     "docs/releases/ANYsolver_0.4.7.md",
 }
@@ -376,7 +376,7 @@ import anyfesolver, anyfesolver_results
 for module in (anyfesolver, anyfesolver_results):
     if site not in pathlib.Path(module.__file__).resolve().parents:
         raise RuntimeError("installed origin mismatch: " + module.__name__)
-if anyfesolver.__version__ != "0.5.0" or metadata.version("ANYfeSolver") != "0.5.0":
+if anyfesolver.__version__ != "0.5.1" or metadata.version("ANYfeSolver") != "0.5.1":
     raise RuntimeError("solver version mismatch")
 if metadata.version("ANYfeSolver-results") != "2.2.0":
     raise RuntimeError("results version mismatch")
@@ -442,7 +442,7 @@ def _historical_evidence() -> dict[str, Any]:
     """Re-hash the frozen 0.4.7 evidence with the untouched historical verifier.
 
     The result is cited only as evidence bound to the 0.4.7 identities in that
-    verifier; it says nothing about the 0.5.0 artifacts.
+    verifier; it says nothing about the 0.5.1 artifacts.
     """
     historical = _load_historical()
     if historical.VERSION != "0.4.7":
@@ -452,7 +452,7 @@ def _historical_evidence() -> dict[str, Any]:
         "bound_terminal_not_reused": historical.TERMINAL,
         "g7": historical._validate_g7(),
         "performance": historical._validate_performance_evidence(),
-        "scope": "frozen 0.4.7 evidence hashes only; no 0.5.0 scientific requalification was performed",
+        "scope": "frozen 0.4.7 evidence hashes only; no 0.5.1 scientific requalification was performed",
     }
 
 
