@@ -1,0 +1,117 @@
+import numpy as np
+import pytest
+from anyfesolver.floating_response import FloatingResponseError
+from anyfesolver.floating_waterline import relative_waterline_history
+
+
+def run(eta=(1.,),w=(1.,),phase=(0.,),times=(0.,1.),**kwargs):
+    E=np.asarray(eta,dtype=complex).reshape(len(w),-1)
+    return relative_waterline_history(E,np.zeros((E.shape[1],3)),np.zeros(3),np.eye(3),
+        np.zeros((len(w),6)),np.ones(len(w)),w,phase,times,clearance=kwargs.pop('clearance',2.),**kwargs)
+
+
+def test_amplitude_bound_can_exceed_clearance_but_saved_realization_is_admitted():
+    r=run((1.,1.),w=(1.,1.01),phase=(0.,np.pi),times=(0.,.1),clearance=.1)
+    assert r['amplitude_sum_bound_m']==2.
+    assert r['admitted'] and r['maximum_upper_bound_m']<.1
+    assert r['minimum_lower_bound_m']>-.1
+
+
+def test_between_output_samples_peak_refuses():
+    # Both requested output values are zero; the continuous interior reaches -1.
+    with pytest.raises(FloatingResponseError,match='waterline fall'):
+        run(w=(np.pi/2,),phase=(-np.pi/2,),times=(0.,2.),clearance=.5)
+
+
+def test_selected_interval_uses_absolute_saved_phase():
+    r=run(w=(1.,),phase=(np.pi/2,),times=(0.,.01),clearance=.1)
+    assert r['admitted']
+    with pytest.raises(FloatingResponseError,match='reaches clearance'):
+        run(w=(1.,),phase=(np.pi/2,),times=(1.,1.01),clearance=.1)
+    # A single selected time is checked at its real timestamp, not reset to zero.
+    assert run(phase=(np.pi/2,),times=(0.,),clearance=.1)['extrema_error_bound_m']<1.e-12
+    with pytest.raises(FloatingResponseError):run(phase=(np.pi/2,),times=(1.,),clearance=.1)
+
+
+def test_analytic_extrema_are_enclosed_with_error_and_locations():
+    r=run(eta=(1.,-.25j),phase=(.43,),times=(0.,2*np.pi),extrema_error_m=1e-5)
+    e=r['extrema_error_bound_m']
+    assert r['maximum_m']<=1.+1e-14 and r['maximum_upper_bound_m']>=1.-1e-14
+    assert r['minimum_m']>=-1.-1e-14 and r['minimum_lower_bound_m']<=-1.+1e-14
+    assert e<=1e-5 and 1.-r['maximum_m']<=e+1e-14
+    assert r['maximum_point_index']==0 and r['minimum_point_index']==0
+    assert abs(r['maximum_time_s']-.43)<.01
+
+
+def test_rigid_heave_is_subtracted_and_per_point_clearance_is_used():
+    report=relative_waterline_history([[1.,1.1]],[[0,0,0],[1,0,0]],[0,0,0],np.eye(3),
+        [[0,0,1,0,0,0]],[1.],[1.],[0.],[0.,1.],clearance=[.001,.2])
+    assert report['amplitude_sum_bound_m']==pytest.approx(.1)
+    assert report['admitted']
+    with pytest.raises(FloatingResponseError,match='point 1'):
+        relative_waterline_history([[0.,1.]],[[0,0,0],[1,0,0]],[0,0,0],np.eye(3),
+            np.zeros((1,6)),[1.],[1.],[0.],[0.,1.],clearance=[2.,.2])
+
+
+@pytest.mark.parametrize('kwargs',[
+    dict(w=(0.,)),dict(w=(np.nan,)),dict(phase=(np.nan,)),dict(eta=(np.inf,)),
+    dict(times=(1.,0.)),dict(times=()),dict(clearance=0.),dict(extrema_error_m=0.),
+    dict(max_samples=True),dict(phase=(0.,1.)),
+])
+def test_invalid_input_refuses(kwargs):
+    with pytest.raises(FloatingResponseError):run(**kwargs)
+
+
+def test_unresolved_interval_and_cancellation_refuse():
+    with pytest.raises(FloatingResponseError,match='unresolved'):
+        run(times=(0.,1.),clearance=1.0000001,max_samples=9)
+    with pytest.raises(FloatingResponseError,match='budget'):
+        run(times=(0.,1e6))
+    with pytest.raises(FloatingResponseError,match='cancelled'):
+        run(cancel=lambda:True)
+
+
+def test_invalid_motion_reference_refuses_before_time_evaluation():
+    with pytest.raises(FloatingResponseError,match='finite'):
+        relative_waterline_history([[1.]],[[0,0,0]],[np.nan,0,0],np.eye(3),
+            np.zeros((1,6)),[1.],[1.],[0.],[0.,1.],clearance=2.)
+
+
+def test_cancellation_is_polled_during_chunk_evaluation():
+    calls=[]
+    def cancel():
+        calls.append(True)
+        return len(calls)==5
+    with pytest.raises(FloatingResponseError,match='cancelled'):
+        run(times=(0.,100.),cancel=cancel)
+    assert len(calls)==5
+
+
+def test_exact_multifrequency_curvature_uses_squared_frequencies():
+    r=run(eta=(.1,.2),w=(2.,3.),phase=(0.,0.),times=(0.,.01))
+    assert r['maximum_step_s']==.01
+    assert r['interpolation_error_bound_m']==pytest.approx((4*.1+9*.2)*.01**2/8,rel=1e-13)
+
+
+def test_lower_bound_alone_can_refuse_unresolved_admission():
+    with pytest.raises(FloatingResponseError,match='unresolved'):
+        run(eta=(-1.,),w=(2.,),times=(0.,.1),clearance=1.0000001,max_samples=9)
+
+
+def test_huge_absolute_time_cannot_create_an_aliased_certificate():
+    t0=float(2**53);w=np.pi/2;phase=float(np.angle(np.exp(1j*w*t0))+np.pi/2)
+    with pytest.raises(FloatingResponseError,match='precision'):
+        run(w=(w,),phase=(phase,),times=(t0,t0+4),clearance=.9)
+
+
+def test_complex_rotations_and_nonzero_reference_match_explicit_world_kinematics():
+    cx,sx=np.cos(.3),np.sin(.3);cy,sy=np.cos(.2),np.sin(.2)
+    Q=np.array([[cy,0,sy],[0,1,0],[-sy,0,cy]])@np.array([[1,0,0],[0,cx,-sx],[0,sx,cx]])
+    cg=np.array([1.,2.,3.]);points=np.array([[4.,5.,0.],[-2.,0.,0.]])
+    h=np.array([.2j,0.,.1,.2+.1j,.1j,.05])
+    dz=(Q@h[:3])[2]+np.cross(Q@h[3:],points-cg)[:,2]
+    relative=np.array([.25,.5j])
+    actual=relative_waterline_history([dz+relative],points,cg,Q,[h],[.2],[2.],[.4],[0.,.1],clearance=2.)
+    expected=relative_waterline_history([relative],points,cg,np.eye(3),np.zeros((1,6)),[.2],[2.],[.4],[0.,.1],clearance=2.)
+    for name in ('minimum_m','maximum_m','maximum_upper_bound_m','minimum_lower_bound_m'):
+        assert actual[name]==pytest.approx(expected[name],abs=1e-12)

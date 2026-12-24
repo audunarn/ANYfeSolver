@@ -17,6 +17,18 @@ Inputs retain full coupled matrices. The implementation refuses unacceptable
 operators rather than repairing, symmetrizing or adding damping to them. The
 module itself does not import ANYmarine, ANYhydro or Capytaine.
 
+## Relative waterline over a time interval
+
+[`anyfesolver.floating_waterline`](../src/anyfesolver/floating_waterline.py) exposes
+`relative_waterline_history` and `WaterlineCancelled`. For one saved set of wave
+amplitudes, frequencies and phases it bounds the rise and fall of the water
+relative to the moving hull over the whole interval, including crests between
+output times. The bound adds the interpolation error `max|r''| h**2 / 8` and a
+rounding allowance. The result is refused when a point reaches its clearance,
+and also when the step needed for the requested accuracy exceeds
+`max_samples` or the time/phase precision is too low. The clearance is supplied
+by the caller. No hydrodynamic solve or pressure correction is made.
+
 ## Transient wind feedback
 
 [`anyfesolver.floating_transient`](../src/anyfesolver/floating_transient.py) exposes
@@ -48,6 +60,7 @@ free-body structural route. These APIs do not broaden each other's admission.
 ## Regression entry points
 
 The focused source tests are `tests/test_floating_response.py`,
+`tests/test_floating_waterline.py`,
 `tests/test_floating_transient.py`,
 `tests/test_floating_transient_native_admission.py`,
 `tests/test_floating_pressure_regions.py`, and

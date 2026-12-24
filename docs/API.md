@@ -665,6 +665,7 @@ Import these as `anyfesolver.<module>`. Development routes state their limits in
 | Module | Purpose | Main names | Guide |
 |---|---|---|---|
 | `floating_response` | Pure numeric linear 6-DOF floating-body frequency response (zero forward speed) | `FloatingResponseError`, `rotation_matrix`, `basis_6`, `world_to_body_operator`, `world_to_body_generalized_force`, `dry_mass_matrix_body`, `hydrostatic_restoring_world`, `restoring_body_from_source`; [all 21](#names-by-module) | [FLOATING_RESPONSE](FLOATING_RESPONSE.md) |
+| `floating_waterline` | Phase-consistent relative waterline on a finite, continuous time interval | `WaterlineCancelled`, `relative_waterline_history` | [FLOATING_RESPONSE](FLOATING_RESPONSE.md) |
 | `floating_transient` | Fixed-step six-DOF floating-body transient with wind-thrust feedback (headless, neutral inputs) | `FloatingTransientError`, `FloatingTransientResourceConfig`, `FloatingTransientResult`, `FloatingTransientSpec`, `solve_floating_transient`, `numeric_array_digest`, `waterline_guard`, `FRAME_BODY_FIRST_ORDER` | [FLOATING_RESPONSE](FLOATING_RESPONSE.md) |
 | `floating_pressure_regions` | Equivalent nodal vectors of a pressure acting on PHYSICAL overlap regions of one shell element | `RegionVectors`, `prove_owner_kernel`, `region_nodal_vectors`, `full_element_vectors` | [FLOATING_RESPONSE](FLOATING_RESPONSE.md) |
 

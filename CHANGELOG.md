@@ -2,6 +2,13 @@
 
 ## 0.5.1 - release candidate
 
+### Relative waterline over a time interval
+
+- Add `anyfesolver.floating_waterline`: `relative_waterline_history` bounds the
+  water level relative to a moving hull over a whole time interval, not only at
+  output times, and refuses when a clearance is reached or cannot be decided.
+  No existing result changes.
+
 ### Documentation and API structure
 
 - Add an [API reference](docs/API.md), generated from the source by
