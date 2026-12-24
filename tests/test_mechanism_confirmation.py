@@ -135,4 +135,37 @@ def test_the_first_search_is_unchanged():
     first = relief._lanczos_mechanism_check(K, R, scale, None, float("inf"))
     made = _check(K, R, scale)
     assert {key: made[key] for key in first} == first
-    assert made["second_search_applications"] <= first["operator_applications"]
+    assert 0 < made["second_search_applications"] <= relief._STAGE1_APPLICATION_BUDGET
+
+
+@pytest.mark.parametrize("n, low, loose, admitted", [
+    (500, .01, 5.e-12, True), (500, .0105, 3.4e-12, True), (500, .009000000000000001, 2.5e-12, False)])
+def test_a_mode_nearly_orthogonal_to_the_first_start_vector_is_refused(n, low, loose, admitted):
+    """Constructed in review: an exact zero mode that both searches missed from one shared start."""
+    from fractions import Fraction
+    K, R, scale = _body(n, (0.,), low=low)
+    x, y = -5588123/2**25, 41959260/2**25
+    K[12, 12], K[13, 13], K[12, 13], K[13, 12], K[14, 14] = x*x, y*y, x*y, x*y, loose
+    a, b, c = (Fraction(float(K[i, j])) for i, j in ((12, 12), (13, 13), (12, 13)))
+    assert a*b == c*c
+    K.sort_indices()
+    if not admitted:
+        K.data.flags.writeable = False
+    made = _check(K, R, scale)
+    assert ("stage2_inadmissible" in made) == (not admitted)
+    assert made["status"] == "unresolved", made
+
+
+def test_a_body_at_the_gate_is_refused_with_the_true_reason(monkeypatch):
+    """The first search passes by 1e-16; the second, by the same limits, does not."""
+    real = relief._lanczos_mechanism_check
+
+    def search(K, R, scale, token, budget, lift=0.):
+        value, residual = (1.0005e-12, 7.e-16) if lift else (1.0012e-12, 1.1e-15)
+        return {**real(K, R, scale, token, budget, lift), "minimum_eigenvalue": value, "eigenpair_residual": residual,
+                "eigenvalue_lower_margin": value-residual, "status": "unresolved" if lift else "resolved"}
+
+    monkeypatch.setattr(relief, "_lanczos_mechanism_check", search)
+    made = _check(*_body(40))
+    assert made["status"] == "unresolved" and "not above the gate by more than its residual" in made["error"]
+    assert made["first_search_eigenvalue"] == 1.0012e-12 and made["first_search_applications"] > 0

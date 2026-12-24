@@ -962,7 +962,8 @@ def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndar
     U is n-by-six; no full complement or full dense stiffness is formed.
     The lift belongs solely to this numerical classification, not the solve.
     ``lift`` adds that multiple of the identity to the operator ARPACK sees and
-    is taken off its eigenvalue again; see ``_confirmed_stage1``.
+    is taken off its eigenvalue again. A lifted search also starts from another
+    vector; see ``_confirmed_stage1``.
     Returns None when the budget is exhausted inside Lanczos.
     """
     n = K.shape[0]
@@ -1000,7 +1001,7 @@ def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndar
     try:
         values, vectors = eigsh(operator, k=1, which="SA", tol=1.e-15,
                                maxiter=2000, ncv=ncv,
-                               v0=np.random.default_rng(80613).normal(size=n))
+                               v0=np.random.default_rng(31415926 if lift else 80613).normal(size=n))
     except _Stage1BudgetExhausted:
         return None
     except ArpackNoConvergence:
@@ -1059,8 +1060,10 @@ def _confirmed_stage1(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray, to
     out at a restart. The first search then reports the next mode, and a body
     with a mechanism passes. The second search sees the same operator plus
     ``_SECOND_SEARCH_LIFT`` times the identity, where that eigenvalue is not
-    zero. An eigenvalue it finds at or below
-    the gate is a Rayleigh quotient of the stiffness: the body is refused.
+    zero, and starts from an independent vector, so that a mode has to be
+    nearly orthogonal to both to escape. It passes by the same two limits as
+    the first; an eigenvalue at or below the gate is a Rayleigh quotient of the
+    stiffness, and the body is refused.
     A second search that settles nothing is an exhausted budget (None), or
     unresolved when there is no budget left to hand over from.
     """
@@ -1072,12 +1075,20 @@ def _confirmed_stage1(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray, to
     if margin is None or not second["eigenpair_residual"] <= _EIGENPAIR_LIMIT:
         if budget != float("inf"):
             return None
-        return {**second, "status": "unresolved", "error": second.get("error", "The second search did not converge")}
+        return {**second, "status": "unresolved", "error": second.get("error", "The second search did not converge"),
+                **_first_search(first)}
     if second["status"] != "resolved":
-        return {**second, "error": "A second search found an elastic mode at or below the gate that the first one missed",
-                "first_search_eigenvalue": first["minimum_eigenvalue"]}
+        found = second["minimum_eigenvalue"] <= _ELASTIC_MARGIN
+        return {**second, "error": "A second search found an elastic mode at or below the gate that the first one missed"
+                if found else "The eigenvalue of the second search is not above the gate by more than its residual",
+                **_first_search(first)}
     return {**first, "second_search_eigenvalue": second["minimum_eigenvalue"],
             "second_search_applications": second["operator_applications"]}
+
+
+def _first_search(first: dict[str, Any]) -> dict[str, Any]:
+    return {"first_search_eigenvalue": first["minimum_eigenvalue"],
+            "first_search_applications": first["operator_applications"]}
 
 
 def _contradicts(certificate: dict[str, Any], first: dict[str, Any]) -> bool:
@@ -1089,8 +1100,8 @@ def _contradicts(certificate: dict[str, Any], first: dict[str, Any]) -> bool:
     """
     if certificate.get("refusal") != "D1_refused_band":
         return False
-    ceiling = float(certificate["inertia_shift"]) + sum(map(float, certificate["allowances"].values()))
-    return bool(first["minimum_eigenvalue"] - first["eigenpair_residual"] > ceiling)
+    ceiling = _q(certificate["inertia_shift"]) + sum(map(_q, certificate["allowances"].values()))
+    return _q(first["minimum_eigenvalue"]) - _q(first["eigenpair_residual"]) > ceiling
 
 
 def _certificate_outcome(second: dict[str, Any]) -> dict[str, Any]:

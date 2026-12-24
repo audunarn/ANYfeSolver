@@ -97,14 +97,19 @@ A stage-1 pass needs a second search to agree (2026-12-24, owner approved). ARPA
 can lose an elastic eigenvalue that is exactly zero: its convergence test is
 relative to the eigenvalue, so that mode never counts as converged, and the search
 reports the next one. A body with a mechanism then passed, at any size. The second
-search runs the same Lanczos method, limits and start vector on the operator plus
-2^-10 times the identity and takes the 2^-10 off its eigenvalue again. If it finds an elastic
-eigenvalue at or below the gate, by the same two limits as above, the body is
-refused (`first_search_eigenvalue` holds what the first search reported). If it
-agrees, the first search's fields are reported unchanged, with
-`second_search_eigenvalue` and `second_search_applications`. A second search that
-settles nothing hands over to stage 2 like an exhausted budget, and without a budget
-the body is refused. No limit changed.
+search runs the same Lanczos method and limits, from another start vector, on the
+operator plus 2^-10 times the identity, and takes the 2^-10 off its eigenvalue
+again. If it does not pass the same two limits as above, the body is refused;
+`first_search_eigenvalue` and `first_search_applications` then hold what the first
+search reported. If it agrees, the first search's fields are reported unchanged,
+with `second_search_eigenvalue` and `second_search_applications`. A second search
+that settles nothing (no convergence, or a residual above its limit) hands over to
+stage 2 like an exhausted budget, and without a budget the body is refused. The
+budget applies to each search on its own, so a pass may use up to twice 8,000
+applications. No limit changed, but a sound body can now be refused where it passed
+before if its smallest eigenvalue exceeds the gate by no more than the residual of
+the second search (about `1e-15`), or if the second search does not settle. Two
+agreeing searches are strong evidence, not a proof; only stage 2 proves a bound.
 Measured on main: every inertia-relief test model except the two 3,078-DOF
 refined bars needs at most 898 applications, 150-DOF thin shell panels need
 338-7,325, the refined bars need 25,474 (resolved) and 27,138 (refused), and
