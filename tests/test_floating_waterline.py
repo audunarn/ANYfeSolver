@@ -1,7 +1,13 @@
+from collections import deque
+from decimal import Decimal
+from fractions import Fraction
+import subprocess
+import sys
 import warnings
 
 import numpy as np
 import pytest
+from anyfesolver import floating_waterline
 from anyfesolver.floating_response import FloatingResponseError
 from anyfesolver.floating_waterline import relative_waterline_history
 
@@ -239,3 +245,64 @@ def test_information_hidden_in_nested_input_is_refused(changes) -> None:
         warnings.simplefilter("error")
         with pytest.raises(FloatingResponseError):
             _single(**changes)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [deque([np.ma.array([0.0], mask=True)]), deque([[1.0]]), memoryview(np.ones((1, 1))), {0: 1.0}],
+    ids=["deque-mask", "deque", "memoryview", "dict"],
+)
+def test_only_plain_numbers_lists_and_arrays_are_read(value) -> None:
+    with pytest.raises(FloatingResponseError):
+        _single(eta_total=value)
+
+
+def test_exact_number_types_are_read_as_their_nearest_float() -> None:
+    expected = _single(amplitudes=[0.1])
+    assert _single(amplitudes=[Decimal("0.1")]) == expected
+    assert _single(amplitudes=[Fraction(1, 10)]) == expected
+    assert _single(amplitudes=np.array([0.1], dtype=object)) == expected
+
+
+def test_the_size_limit_is_on_the_complex_magnitude() -> None:
+    with pytest.raises(FloatingResponseError, match="1e\\+20"):
+        _single(eta_total=[[1e20 + 1e20j]], amplitudes=[1e-20])
+
+
+def test_the_error_settings_of_the_caller_do_not_change_the_answer() -> None:
+    with np.errstate(over="raise", under="raise"):
+        with pytest.raises(FloatingResponseError, match="reaches clearance"):
+            _single(clearance=1e-320)
+        assert _single(eta_total=[[1.0], [1e-300]], Hq=np.zeros((2, 6)), amplitudes=[1.0, 1e-200],
+                       omegas=[1.0, 1.0], phases=[0.0, 0.0])["admitted"]
+
+
+def test_arithmetic_that_drops_subnormal_numbers_is_refused(monkeypatch) -> None:
+    monkeypatch.setattr(floating_waterline, "_keeps_subnormals", lambda: False)
+    with pytest.raises(FloatingResponseError, match="subnormal"):
+        _single()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="sets the processor mode through the Windows C runtime")
+def test_the_processor_mode_that_drops_subnormal_numbers_is_noticed() -> None:
+    code = """
+import ctypes, numpy as np
+from anyfesolver import floating_waterline as module
+from anyfesolver.floating_response import FloatingResponseError
+assert module._keeps_subnormals()
+control = ctypes.cdll.ucrtbase._controlfp
+control.restype = ctypes.c_uint
+Q = np.eye(3, dtype=np.float32); Q[0, 1] = -1e-40; Q[1, 0] = 1e-40
+control(0x01000000, 0x03000000)
+try:
+    module.relative_waterline_history([[0.0]], [[0, 1e20, 0]], [0, 0, 0], Q, [[0, 0, 0, 0, 1e20, 0]],
+                                      [1.0], [1.0], [0.0], [0.0], clearance=0.5)
+    answer = 'admitted'
+except FloatingResponseError as error:
+    answer = str(error)
+control(0, 0x03000000)
+print(answer)
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert "subnormal" in done.stdout

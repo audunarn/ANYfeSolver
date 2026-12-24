@@ -28,8 +28,10 @@ rounding allowance, which also covers wave and hull motions that nearly cancel.
 The result is refused when a point reaches its clearance,
 and also when the step needed for the requested accuracy exceeds
 `max_samples` or the precision of the times, phases or motions is too low.
-Input larger than 1e20 in any unit is refused, so that no intermediate product
-can overflow or lose a relevant amount by underflow. The clearance is supplied
+Input must be plain numbers, lists or arrays of at most 1e20 in magnitude, and
+the processor must keep subnormal numbers (the normal setting). Otherwise the
+call is refused: within these limits no intermediate product can overflow or
+lose a relevant amount by underflow. The clearance is supplied
 by the caller. No hydrodynamic solve or pressure correction is made.
 
 ## Transient wind feedback

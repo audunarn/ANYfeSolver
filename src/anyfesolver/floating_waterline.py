@@ -6,6 +6,7 @@ crest. No hydrodynamic solve, geometry inference or pressure correction occurs.
 """
 from __future__ import annotations
 
+from decimal import Decimal
 import math
 import numbers
 import numpy as np
@@ -26,21 +27,27 @@ class WaterlineCancelled(FloatingResponseError):
     """Cooperative cancellation, distinct from a physical admission refusal."""
 
 
-def _masked(value):
-    """Whether ``value`` or anything nested in it is masked."""
-    if isinstance(value,np.ndarray) and value.dtype.kind=='O':
-        value=[value,*np.asarray(value).flat]
-        return np.ma.is_masked(value[0]) or any(map(_masked,value[1:]))
-    return np.ma.is_masked(value) or (isinstance(value,(list,tuple)) and any(map(_masked,value)))
+def _plain(value):
+    """Whether ``value`` holds only numbers, lists, tuples and arrays, and nothing masked."""
+    if isinstance(value,np.ma.MaskedArray) and np.ma.is_masked(value):return False
+    if isinstance(value,np.ndarray):return value.dtype.kind!='O' or all(map(_plain,value.flat))
+    if isinstance(value,(list,tuple)):return all(map(_plain,value))
+    return isinstance(value,(numbers.Number,np.generic))
+
+
+def _keeps_subnormals():
+    """Whether this thread's arithmetic keeps subnormal numbers instead of reading them as zero."""
+    return bool(np.array([1e-40],dtype=np.float32).astype(float)[0]!=0
+                and (np.array([5e-324])*np.array([1.]))[0]!=0)
 
 
 def _numbers(value, name, kind=float):
     """``value`` as an array of real (or complex) numbers; nothing is dropped or guessed."""
     try:
-        if _masked(value):raise TypeError('masked entries')
+        if not _plain(value):raise TypeError('masked entries or an unknown container')
         array=np.asarray(value)
         if array.dtype.kind=='O':
-            wanted=numbers.Real if kind is float else numbers.Complex
+            wanted=(numbers.Real if kind is float else numbers.Complex,Decimal)
             if not all(isinstance(item,wanted) and not isinstance(item,(bool,np.bool_)) for item in array.flat):
                 raise TypeError('entries that are not numbers')
             array=np.asarray(value,dtype=kind)
@@ -49,7 +56,7 @@ def _numbers(value, name, kind=float):
         array=array.astype(kind)
     except (TypeError,ValueError,OverflowError) as error:
         raise FloatingResponseError(f'waterline {name} must be {"real" if kind is float else "complex"} numbers') from error
-    if any(np.any(np.isfinite(part)&(np.abs(part)>LARGEST_INPUT)) for part in (array.real,array.imag)):
+    if np.any(np.isfinite(array)&(np.abs(array)>LARGEST_INPUT)):
         raise FloatingResponseError(f'waterline {name} is larger than {LARGEST_INPUT:g}')
     return array
 
@@ -66,6 +73,7 @@ def _relative_rounding(E, P, cg, Q, H):
     return 32*np.finfo(float).eps*size
 
 
+@np.errstate(over='ignore',under='ignore')
 def relative_waterline_history(eta_total, points_world, cg_world, Q0, Hq, amplitudes,
                                omegas, phases, times, *, clearance,
                                extrema_error_m=DEFAULT_EXTREMA_ERROR_M, max_samples=DEFAULT_MAX_SAMPLES, cancel=None):
@@ -77,6 +85,8 @@ def relative_waterline_history(eta_total, points_world, cg_world, Q0, Hq, amplit
     unresolved continuous bound also refuses. Reported times/positions locate
     observed extrema, with the explicit error bound in metres.
     """
+    if not _keeps_subnormals():
+        raise FloatingResponseError('waterline history needs arithmetic that keeps subnormal numbers')
     E=_numbers(eta_total,'eta_total',complex); H=_numbers(Hq,'Hq',complex)
     P=_numbers(points_world,'points_world'); cg=_numbers(cg_world,'cg_world'); Q=_numbers(Q0,'Q0')
     a=_numbers(amplitudes,'amplitudes'); w=_numbers(omegas,'omegas')
