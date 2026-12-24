@@ -306,3 +306,11 @@ print(answer)
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
     assert "subnormal" in done.stdout
+
+
+def test_a_low_precision_tolerance_is_not_exceeded() -> None:
+    tolerance = np.float16(0.001)
+    case = dict(eta_total=[[80.04]], omegas=[0.01], phases=[0.005], clearance=81.0, max_samples=3)
+    result = _single(**case, extrema_error_m=tolerance)
+    assert result["extrema_error_bound_m"] <= float(tolerance)
+    assert result == _single(**case, extrema_error_m=float(tolerance))

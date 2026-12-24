@@ -28,7 +28,8 @@ rounding allowance, which also covers wave and hull motions that nearly cancel.
 The result is refused when a point reaches its clearance,
 and also when the step needed for the requested accuracy exceeds
 `max_samples` or the precision of the times, phases or motions is too low.
-Input must be plain numbers, lists or arrays of at most 1e20 in magnitude, and
+Input must be plain numbers, lists, tuples or arrays of at most 1e20 in
+magnitude, and
 the processor must keep subnormal numbers (the normal setting). Otherwise the
 call is refused: within these limits no intermediate product can overflow or
 lose a relevant amount by underflow. The clearance is supplied
