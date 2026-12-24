@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import pytest
 from anyfesolver.floating_response import FloatingResponseError
@@ -155,3 +157,85 @@ def test_rounding_allowance_covers_cancellation_at_every_scale():
 ])
 def test_input_that_is_not_real_numbers_of_the_right_shape_refuses(name,value):
     with pytest.raises(FloatingResponseError):_case(**{name:value})
+
+
+def _single(**changes):
+    values = dict(
+        eta_total=[[1.0]], points_world=[[0.0, 0.0, 0.0]], cg_world=[0.0, 0.0, 0.0], Q0=np.eye(3),
+        Hq=np.zeros((1, 6)), amplitudes=[1.0], omegas=[1.0], phases=[0.0], times=[0.0, 1.0], clearance=2.0,
+    )
+    values.update(changes)
+    return relative_waterline_history(**values)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        # A rotation of 1e-330 rad underflows, but its lever arm and amplitude make it a rise of 1 m.
+        dict(Q0=[[1, -1e-200, 0], [1e-200, 1, 0], [0, 0, 1]], Hq=[[0, 0, 0, 0, 1e-130, 0]],
+             points_world=[[0, 1e200, 0]], eta_total=[[0.0]], amplitudes=[1e130], times=[0, 0.01], clearance=0.5),
+        # The curvature underflows, but the time step makes it matter: the crest is 1e-30, above the clearance.
+        dict(eta_total=[[1e-30]], omegas=[1e-148], phases=[0.25], times=[0, 5e147], clearance=9.9e-31),
+        # The square of the time step overflows.
+        dict(omegas=[1e-156], times=[0, 1e155]),
+    ],
+    ids=["rotation-underflow", "curvature-underflow", "step-overflow"],
+)
+def test_products_that_underflow_or_overflow_are_refused(changes) -> None:
+    with pytest.raises(FloatingResponseError):
+        _single(**changes)
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [("eta_total", [[2e20]]), ("points_world", [[0, 0, 2e20]]), ("cg_world", [0, 0, 2e20]),
+     ("Hq", [[2e20, 0, 0, 0, 0, 0]]), ("amplitudes", [2e20]), ("omegas", [2e20]), ("phases", [2e20]),
+     ("times", [0, 2e20]), ("times", [-2e20, 0])],
+)
+def test_values_beyond_any_physical_size_are_refused(name, value) -> None:
+    with pytest.raises(FloatingResponseError, match="1e\\+20"):
+        _single(**{name: value})
+
+
+def test_a_clearance_near_the_underflow_range_is_never_admitted() -> None:
+    for clearance in (1e-300, 5e-324):
+        with pytest.raises(FloatingResponseError):
+            _single(eta_total=[[0.0]], clearance=clearance)
+
+
+def test_tiny_components_of_an_ordinary_case_are_still_accepted() -> None:
+    result = _single(eta_total=[[1.0], [1e-300]], Hq=np.full((2, 6), 1e-310), amplitudes=[1.0, 1e-200],
+                     omegas=[1.0, 1e-170], phases=[0.0, 0.0])
+    assert result["admitted"] and result["maximum_m"] == pytest.approx(1.0)
+
+
+def test_an_unresolved_single_time_is_refused_at_once() -> None:
+    calls = []
+
+    def cancel() -> bool:
+        calls.append(None)
+        return len(calls) > 50
+
+    with pytest.raises(FloatingResponseError, match="unresolved"):
+        _single(times=[0.0], clearance=1 + 1e-15, max_samples=2, cancel=cancel)
+    assert len(calls) <= 50
+    assert _single(times=[0.0])["samples"] == 1
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        dict(phases=np.array([np.complex128(1j)], dtype=object)),
+        dict(phases=np.array([True], dtype=object)),
+        dict(phases=np.array(["0"], dtype=object)),
+        dict(eta_total=[np.ma.array([1.0], mask=True)]),
+        dict(eta_total=(([np.ma.masked]),)),
+        dict(times=[0.0, np.ma.array(1.0, mask=True)]),
+    ],
+    ids=["object-complex", "object-bool", "object-text", "nested-mask", "masked-constant", "masked-scalar"],
+)
+def test_information_hidden_in_nested_input_is_refused(changes) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(FloatingResponseError):
+            _single(**changes)
