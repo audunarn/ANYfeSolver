@@ -119,6 +119,21 @@ def test_the_newest_run_decides() -> None:
     assert _decide(runs=[_run(), older])[0] is False
 
 
+@pytest.mark.parametrize(
+    "change",
+    [{"head_repository": None}, {"path": "other.yml"}, {"head_sha": BASE}, {"conclusion": None}],
+)
+def test_an_older_good_run_does_not_hide_a_newer_doubtful_one(change: dict) -> None:
+    newer = _run(id=8, created_at="2026-12-25T11:00:00Z", **change)
+    assert _decide(runs=[_run(), newer])[0] is True
+
+
+@pytest.mark.parametrize("conclusion", ["success", "skipped", "failure"])
+def test_a_job_listed_twice_is_not_accepted(conclusion: str) -> None:
+    jobs = _jobs()
+    assert _decide(jobs=[*jobs, {**jobs[0], "conclusion": conclusion}])[0] is True
+
+
 @pytest.mark.parametrize("conclusion", ["skipped", "failure", "cancelled", None])
 def test_every_job_must_have_passed(conclusion) -> None:
     for index in range(len(_jobs())):
@@ -197,6 +212,34 @@ def test_a_release_needs_a_full_run_on_main_for_its_own_commit(monkeypatch, caps
     assert "gh workflow run ci.yml --ref main" in capsys.readouterr().err
     assert release({**good, "head_branch": "claude/x"}, _jobs()) == 1
     assert release({**good, "event": "pull_request"}, _jobs()) == 1
+
+
+def test_the_merge_check_wants_a_full_run_of_the_head(monkeypatch, capsys) -> None:
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPOSITORY)
+    recent = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def check(run: dict, jobs: list[dict]) -> int:
+        monkeypatch.setattr(ci_evidence, "_gh", _fetch([run], jobs))
+        return ci_evidence.main(["merge-check", "--sha", HEAD])
+
+    good = _run(run_started_at=recent)
+    assert check(good, _jobs()) == 0
+    assert check({**good, "status": "in_progress", "conclusion": None}, _jobs()) == 1
+    assert check({**good, "event": "pull_request"}, _jobs()) == 1
+    assert check(good, _jobs()[1:]) == 1
+    assert check(_run(run_started_at="2026-01-01T10:00:00Z"), _jobs()) == 1
+    assert "gh workflow run ci.yml --ref <branch>" in capsys.readouterr().err
+
+
+def test_a_failure_while_reporting_leaves_no_decision(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPOSITORY)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path))  # A folder cannot be written to.
+    monkeypatch.setattr(ci_evidence, "decide_main_push", lambda *_: (False, "skip"))
+    with pytest.raises(OSError):
+        ci_evidence.main(["main-push", "--sha", MERGE])
+    assert not (tmp_path / "output").exists()
 
 
 def test_a_release_is_refused_when_github_cannot_be_asked(monkeypatch, capsys) -> None:
@@ -280,7 +323,10 @@ def test_every_full_job_runs_unless_the_decision_says_no() -> None:
     assert "fetch-depth: 0" in decide and "persist-credentials: false" in decide
     for name, block in blocks.items():
         # A failed or missing decision must run the tests, never skip them.
-        assert "    needs: decide\n    if: ${{ !cancelled() && needs.decide.outputs.full != 'false' }}\n" in block, name
+        assert (
+            "    needs: decide\n    if: ${{ !cancelled() && !(needs.decide.result == 'success' "
+            "&& needs.decide.outputs.full == 'false') }}\n"
+        ) in block, name
 
 
 def test_the_workflows_may_only_read_the_repository() -> None:
@@ -304,7 +350,7 @@ def test_the_light_checks_leave_out_exactly_the_listed_slow_files(monkeypatch) -
             run_portable_ci.run(workers=1, timeout_seconds=60, light=True, **clash)
 
 
-def test_pull_requests_get_only_the_light_checks_under_other_names() -> None:
+def test_pull_requests_get_the_light_checks_and_not_the_full_tests() -> None:
     full, light = _workflow("ci.yml"), _workflow("light-checks.yml")
     assert "pull_request" not in full.split("\njobs:\n")[0]
     assert light.startswith("name: Light checks\n\non:\n  pull_request:\n\npermissions:\n  contents: read\n")
@@ -312,6 +358,7 @@ def test_pull_requests_get_only_the_light_checks_under_other_names() -> None:
     assert names and all(name.startswith("Light: ") for name in names)
     assert names.isdisjoint(ci_evidence.expected_jobs())
     assert "continue-on-error" not in full + light
+    assert light.count("actions/checkout@") == light.count("persist-credentials: false")
 
 
 def test_the_light_checks_use_the_pins_of_the_full_tests() -> None:

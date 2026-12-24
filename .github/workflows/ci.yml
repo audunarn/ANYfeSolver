@@ -44,7 +44,7 @@ jobs:
   license:
     name: License compliance
     needs: decide
-    if: ${{ !cancelled() && needs.decide.outputs.full != 'false' }}
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -58,7 +58,7 @@ jobs:
   resolver:
     name: Coordinated PyPI resolver
     needs: decide
-    if: ${{ !cancelled() && needs.decide.outputs.full != 'false' }}
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -79,7 +79,7 @@ jobs:
 
   pytest:
     needs: decide
-    if: ${{ !cancelled() && needs.decide.outputs.full != 'false' }}
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ${{ matrix.os }}
     env:
       Q1M_ANYMATERIAL_ROOT: ${{ github.workspace }}/.ecosystem/ANYmaterial
@@ -212,7 +212,7 @@ jobs:
   anymesher-compatibility:
     name: ANYmesher ${{ matrix.anymesher-version }} compatibility
     needs: decide
-    if: ${{ !cancelled() && needs.decide.outputs.full != 'false' }}
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -299,7 +299,7 @@ jobs:
   anyfileio-compatibility:
     name: ANYfileio ${{ matrix.anyfileio-version }} compatibility
     needs: decide
-    if: ${{ !cancelled() && needs.decide.outputs.full != 'false' }}
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -377,7 +377,7 @@ jobs:
   wheel:
     name: Wheel smoke on ${{ matrix.os }}
     needs: decide
-    if: ${{ !cancelled() && needs.decide.outputs.full != 'false' }}
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -447,7 +447,7 @@ jobs:
 
   numba:
     needs: decide
-    if: ${{ !cancelled() && needs.decide.outputs.full != 'false' }}
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -496,7 +496,7 @@ jobs:
 
   pardiso:
     needs: decide
-    if: ${{ !cancelled() && needs.decide.outputs.full != 'false' }}
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

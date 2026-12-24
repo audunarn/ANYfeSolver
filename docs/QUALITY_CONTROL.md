@@ -114,19 +114,21 @@ passed campaign without changed relevant inputs, a failure or an unresolved issu
 | Workflow | When | What |
 |---|---|---|
 | `Light checks` | every push to a pull request | licence, PyPI resolver and the quick test files on Linux |
-| `Tests` | started once on the final head; push to main | all 43 jobs: every merge test, Windows and Linux |
+| `Tests` | started by hand on the final head; push to main | all 43 jobs: every merge test, Windows and Linux |
+| `Coupled solid` | every push to a pull request or main | the solid coupling route |
+| `Contact candidate` | pull request or push that changes solver source, contact files or examples | the installed contact candidate |
 
-Green light checks are not enough to merge. When the pull request is reviewed and up to date with main, start the full
-tests once on its head and merge exactly that commit:
+Green light checks are not enough to merge. When the pull request is reviewed and up to date with main:
 
-```powershell
-gh run list --workflow ci.yml --commit <sha>
-gh workflow run ci.yml --ref <branch>
-gh pr merge <number> --merge --match-head-commit <sha>
-```
+1. See whether its head already has a full run: `gh run list --workflow ci.yml --commit <sha>`. If not, start one with
+   `gh workflow run ci.yml --ref <branch>`. Do not start a second one for the same commit.
+2. Wait until it has finished.
+3. Check that all 43 jobs passed on that commit: `python scripts/ci_evidence.py merge-check --sha <sha>`. Do not merge
+   unless this succeeds and the other workflows are green.
+4. Merge exactly that commit: `gh pr merge <number> --merge --match-head-commit <sha>`.
 
-The first command shows whether the commit already has a full run; do not start a second one. A new commit, also a
-merge of main, needs a new full run. For a pull request from a fork, push its head to a branch here first.
+GitHub does not enforce these steps: main has no branch protection. A new commit, also a merge of main, needs a new full
+run. For a pull request from a fork, review its code and push its head to a branch here first.
 
 After the merge, the job `Is a full run needed?` skips the tests on main only if the merge has exactly the files of
 the merged head, the branch was up to date with main, and all 43 jobs passed on that head within the last seven days.

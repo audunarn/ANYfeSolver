@@ -198,6 +198,9 @@ PORTABLE_ISOLATED_MODULES = (
     # exact qualified-authority tests in the shared interpreter.
     "tests/test_generalized_section_api_workflows.py",
     "tests/test_generalized_shell_sections.py",
+    # Requires element classes that nothing has pickled or copied yet: copyreg
+    # stores __slotnames__ on a class at first use.
+    "tests/test_namespace_neutral_deepcopy.py",
 )
 DEFAULT_WORKERS = 4
 DEFAULT_TIMEOUT_SECONDS = 2_400

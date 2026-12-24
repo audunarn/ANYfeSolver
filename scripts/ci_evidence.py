@@ -1,6 +1,6 @@
 """Decide whether a full "Tests" run already covers a commit.
 
-Two workflows use this script:
+Two workflows use this script, and so does whoever merges:
 
 ``main-push``
     A push to main may skip the full tests when the pushed merge commit has the
@@ -10,6 +10,10 @@ Two workflows use this script:
 ``release``
     Publishing needs a complete, green full run on main for the release commit
     itself.  Any doubt or error means: refuse.
+
+``merge-check``
+    Before a pull request is merged: is there a complete, green full run for its
+    head?  Exit code 0 means yes.
 
 A run counts as full only when every job in :func:`expected_jobs` succeeded.  A
 run whose tests were skipped is green on GitHub too, so its colour is no proof.
@@ -98,15 +102,20 @@ def full_run(
     matching = [
         run
         for run in runs
-        if run["head_sha"] == sha
-        and run["event"] in events
-        and run["path"].partition("@")[0] == WORKFLOW
-        and (run.get("head_repository") or {}).get("full_name") == repository
-        and (branch is None or run["head_branch"] == branch)
+        if run["event"] in events
+        and (branch is None or run["head_branch"] in (branch, None))
     ]
     if not matching:
         raise NotCovered(f"no full run exists for {sha}")
     run = max(matching, key=lambda item: (item["created_at"], item["id"]))
+    # Judge the newest run, never an older one behind it that looks better.
+    if (
+        run["head_sha"] != sha
+        or run["path"].partition("@")[0] != WORKFLOW
+        or (run["head_repository"] or {}).get("full_name") != repository
+        or (branch is not None and run["head_branch"] != branch)
+    ):
+        raise NotCovered(f"the origin of run {run['id']} is not certain")
     if run["status"] != "completed" or run["conclusion"] != "success":
         raise NotCovered(f"run {run['id']} is {run['status']}, result {run['conclusion']}")
     if max_age is not None:
@@ -121,15 +130,16 @@ def full_run(
     jobs = listing["jobs"]
     if listing["total_count"] != len(jobs):
         raise NotCovered(f"the list of jobs of run {run['id']} is incomplete")
-    names = [job["name"] for job in jobs if job["conclusion"] == "success"]
-    missing = sorted(expected_jobs() - set(names))
+    names = [job["name"] for job in jobs]
+    if len(names) != len(set(names)):
+        raise NotCovered(f"run {run['id']} lists a job twice")
+    passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
+    missing = sorted(expected_jobs() - passed)
     if missing:
         raise NotCovered(
             f"run {run['id']} did not pass {len(missing)} of {len(expected_jobs())} "
             f"full test jobs, first: {missing[0]}"
         )
-    if len(names) != len(set(names)):
-        raise NotCovered(f"run {run['id']} lists a job twice")
     return run
 
 
@@ -177,26 +187,33 @@ def _append(variable: str, text: str) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("mode", choices=("main-push", "release"))
+    parser.add_argument("mode", choices=("main-push", "merge-check", "release"))
     parser.add_argument("--sha", required=True)
     arguments = parser.parse_args(argv)
-    repository = os.environ["GITHUB_REPOSITORY"]
+    repository = os.environ.get("GITHUB_REPOSITORY", "audunarn/ANYfeSolver")
     if arguments.mode == "main-push":
         needed, text = decide_main_push(
             os.environ["GITHUB_EVENT_NAME"], repository, arguments.sha
         )
-        _append("GITHUB_OUTPUT", f"full={'true' if needed else 'false'}")
-        _append("GITHUB_STEP_SUMMARY", text)
         print(text)
+        _append("GITHUB_STEP_SUMMARY", text)
+        # Last, so that nothing can fail after the decision is out.
+        _append("GITHUB_OUTPUT", f"full={'true' if needed else 'false'}")
         return 0
+    release = arguments.mode == "release"
     try:
-        run = full_run(
-            _gh, repository, arguments.sha, events=("push", "workflow_dispatch"), branch="main"
-        )
+        if release:
+            run = full_run(
+                _gh, repository, arguments.sha, events=("push", "workflow_dispatch"), branch="main"
+            )
+        else:
+            run = full_run(
+                _gh, repository, arguments.sha, events=("workflow_dispatch",), max_age=MAX_AGE
+            )
     except (NotCovered, OSError, subprocess.SubprocessError, ValueError, LookupError) as reason:
         print(
-            f"No complete CI run on main for the release commit: {reason}.\n"
-            "Start one with: gh workflow run ci.yml --ref main",
+            f"No complete, green full run for {arguments.sha}: {reason}.\n"
+            f"Start one with: gh workflow run ci.yml --ref {'main' if release else '<branch>'}",
             file=sys.stderr,
         )
         return 1

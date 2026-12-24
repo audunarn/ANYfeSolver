@@ -4,7 +4,8 @@
 
 ### Continuous integration
 
-- Pull requests run light checks; the full tests run once on the final head.
+- Pull requests run light checks; the full tests are started by hand on the
+  final head and must pass before the merge.
   A push to main skips them only when exactly the same files already passed all
   jobs, and publishing now checks that the jobs really ran. See
   [quality control](docs/QUALITY_CONTROL.md).

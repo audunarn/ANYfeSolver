@@ -58,6 +58,8 @@ jobs:
       Q1M_ANYFILEIO_ROOT: ${{ github.workspace }}/.ecosystem/ANYfileIO
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: audunarn/ANYmaterial
@@ -97,4 +99,4 @@ jobs:
         if: always()
         run: >-
           echo "Quick test files only. Before the merge, run the full tests once on the final head:
-          gh workflow run ci.yml --ref $GITHUB_HEAD_REF" >> "$GITHUB_STEP_SUMMARY"
+          gh workflow run ci.yml --ref $GITHUB_HEAD_REF (docs/QUALITY_CONTROL.md)" >> "$GITHUB_STEP_SUMMARY"
