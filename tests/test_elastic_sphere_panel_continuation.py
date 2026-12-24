@@ -226,7 +226,10 @@ def test_nonmutation_of_supplied_state_and_case(continuation) -> None:
         assert nonmutation[key] is True, key
     assert nonmutation["sphere_solved"] is False
     assert nonmutation["gravity_duplicated"] is False
-    document = json.dumps(continuation)
+    assert "command" in continuation["identity"]
+    # Not the recorded command line: it holds the names of the test files that are run.
+    document = json.dumps({**continuation, "identity": {
+        key: value for key, value in continuation["identity"].items() if key != "command"}})
     assert "impact_history" not in document
     assert "restart_checkpoint" not in document
 

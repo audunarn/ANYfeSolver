@@ -954,13 +954,16 @@ def _rigid_basis_and_zero_rows(K: sparse.csr_matrix, R: np.ndarray,
 
 
 def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
-                             token: Any, budget: int) -> Optional[dict[str, Any]]:
+                             token: Any, budget: float, lift: float = 0.) -> Optional[dict[str, Any]]:
     """Stage 1: main's classifier, unchanged, under an operator-application budget.
 
     Converged extremal Ritz pair on the scaled elastic complement.
     H=P A P+U U.T has the elastic spectrum of A and six unit eigenvalues.
     U is n-by-six; no full complement or full dense stiffness is formed.
     The lift belongs solely to this numerical classification, not the solve.
+    ``lift`` adds that multiple of the identity to the operator ARPACK sees and
+    is taken off its eigenvalue again. A lifted search also starts from another
+    vector; see ``_confirmed_stage1``.
     Returns None when the budget is exhausted inside Lanczos.
     """
     n = K.shape[0]
@@ -988,7 +991,8 @@ def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndar
             raise _Stage1BudgetExhausted
         projected = vector - U @ (U.T @ vector)
         action = A @ projected
-        return action - U @ (U.T @ action) + U @ (U.T @ vector)
+        action = action - U @ (U.T @ action) + U @ (U.T @ vector)
+        return action + lift * vector if lift else action
 
     operator = LinearOperator((n, n), matvec=multiply, dtype=float)
     # Refined bodies need a larger Krylov space for clustered elastic modes.
@@ -997,7 +1001,7 @@ def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndar
     try:
         values, vectors = eigsh(operator, k=1, which="SA", tol=1.e-15,
                                maxiter=2000, ncv=ncv,
-                               v0=np.random.default_rng(80613).normal(size=n))
+                               v0=np.random.default_rng(31415926 if lift else 80613).normal(size=n))
     except _Stage1BudgetExhausted:
         return None
     except ArpackNoConvergence:
@@ -1012,6 +1016,7 @@ def _lanczos_mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndar
     except _Stage1BudgetExhausted:
         return None
     residual = float(np.linalg.norm(applied - value * vectors[:, 0]))
+    value -= lift
     resolved = np.isfinite(value) and residual <= _EIGENPAIR_LIMIT and value-residual > _ELASTIC_MARGIN
     return {"status": "resolved" if resolved else "unresolved", "elastic_dimension": n-6,
             "minimum_eigenvalue": value, "eigenpair_residual": residual,
@@ -1040,6 +1045,68 @@ def _guarded_stage2(K: Any, R: np.ndarray, scale: np.ndarray, token: Any) -> dic
         return {"status": "unresolved", "error": f"stage 2 raised {type(exc).__name__}: {exc}"}
 
 
+# Large enough for ARPACK's relative test at a zero eigenvalue, small enough to
+# keep the rounding of the lifted eigenvalue far below ``_EIGENPAIR_LIMIT`` (with
+# a lift of one, sound slender models reached that limit).
+_SECOND_SEARCH_LIFT = 2.**-10
+
+
+def _confirmed_stage1(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray, token: Any,
+                      budget: float) -> Optional[dict[str, Any]]:
+    """Main's classifier, whose ``resolved`` needs a second search to agree.
+
+    ARPACK can lose an eigenvalue that is exactly zero: its convergence test is
+    relative to the eigenvalue, so the mode never counts as converged and drops
+    out at a restart. The first search then reports the next mode, and a body
+    with a mechanism passes. The second search sees the same operator plus
+    ``_SECOND_SEARCH_LIFT`` times the identity, where that eigenvalue is not
+    zero, and starts from an independent vector, so that a mode has to be
+    nearly orthogonal to both to escape. It passes by the same two limits as
+    the first; an eigenvalue at or below the gate is a Rayleigh quotient of the
+    stiffness, and the body is refused.
+    A second search that settles nothing is an exhausted budget (None), or
+    unresolved when there is no budget left to hand over from.
+    """
+    first = _lanczos_mechanism_check(K, R, scale, token, budget)
+    if first is None or first["status"] != "resolved" or K.shape[0] == 6:
+        return first
+    second = _lanczos_mechanism_check(K, R, scale, token, budget, lift=_SECOND_SEARCH_LIFT)
+    margin = None if second is None else second.get("eigenvalue_lower_margin")
+    if margin is None or not second["eigenpair_residual"] <= _EIGENPAIR_LIMIT:
+        if budget != float("inf"):
+            return None
+        return {**second, "status": "unresolved", "error": second.get("error", "The second search did not converge"),
+                **_first_search(first)}
+    if second["status"] != "resolved":
+        return {**second, "error": "The smallest elastic eigenvalue found by the second search is not above the gate "
+                "by more than its residual", **_first_search(first)}
+    return {**first, "second_search_eigenvalue": second["minimum_eigenvalue"],
+            "second_search_applications": second["operator_applications"]}
+
+
+def _first_search(first: dict[str, Any]) -> dict[str, Any]:
+    return {"first_search_eigenvalue": first["minimum_eigenvalue"],
+            "first_search_applications": first["operator_applications"]}
+
+
+def _contradicts(certificate: dict[str, Any], first: dict[str, Any]) -> bool:
+    """Whether the counted eigenvalue lies below everything stage 1 allows.
+
+    A D1 count proves an elastic eigenvalue at or below the shift plus the
+    allowances (the lemmas behind the certificate are two-sided). Stage 1 may
+    still be right when its eigenvalue is that one, inside the refused band.
+    """
+    if certificate.get("refusal") != "D1_refused_band":
+        return False
+    ceiling = _q(certificate["inertia_shift"]) + sum(map(_q, certificate["allowances"].values()))
+    return _q(first["minimum_eigenvalue"]) - _q(first["eigenpair_residual"]) > ceiling
+
+
+def _certificate_outcome(second: dict[str, Any]) -> dict[str, Any]:
+    keys = ("status", "refusal", "error", "inertia_eigenvalues_below_shift", "inertia_shift", "allowances")
+    return {key: second[key] for key in keys if key in second}
+
+
 def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
                      token: Any) -> dict[str, Any]:
     """Main's classifier, with a budget and a certificate for admitted input only.
@@ -1049,12 +1116,15 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
        without a budget, on the caller's K itself, exactly as main runs it.
        Admission writes nothing to K.
        From ``_CERTIFICATE_FIRST_DOFS`` free DOFs the certificate runs before
-       stage 1, and only its ``resolved`` is used: a proof of the bound that
-       stage 1 estimates. Every other outcome continues below unchanged, with
-       that stage-2 outcome reused instead of computed again.
+       stage 1, and its ``resolved`` is used: a proof of the bound that
+       stage 1 estimates. Every other outcome continues below, with that
+       stage-2 outcome reused instead of computed again, and reported in
+       ``certificate_outcome`` if stage 1 decides. A stage-1 ``resolved`` that
+       a D1 count contradicts is ``unresolved``.
     1. Stage 1 (main's classifier) on the read-only twin of an admitted K,
        under the operator-application budget: a verdict within it is main's,
-       with no import, environment write or warning added.
+       with no import, environment write or warning added, except that its
+       ``resolved`` must survive a second search (``_confirmed_stage1``).
     2. After the handover (``_stage2``): PARDISO must count a reference
        exactly; then the certificate. Only ``resolved`` and the D1/D2
        refusals stand, and only from a run that raised nothing.
@@ -1065,7 +1135,7 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
     """
     twin, reason = _stage2_admission(K)
     if twin is None:
-        main = _lanczos_mechanism_check(K, R, scale, token, float("inf"))
+        main = _confirmed_stage1(K, R, scale, token, float("inf"))
         return {**main, "decided_by": "stage1_lanczos", "stage2_inadmissible": reason}
     budget = int(_STAGE1_APPLICATION_BUDGET)
     second = None
@@ -1076,14 +1146,19 @@ def _mechanism_check(K: sparse.csr_matrix, R: np.ndarray, scale: np.ndarray,
         if second["status"] == "resolved":
             return {"decided_by": "stage2_certificate", **second, "stage1_application_budget": 0,
                     "certificate_first": True}
-    first = _lanczos_mechanism_check(twin, R, scale, token, budget)
+    first = _confirmed_stage1(twin, R, scale, token, budget)
     if first is not None:
-        return {**first, "decided_by": "stage1_lanczos"}
+        if second is None:
+            return {**first, "decided_by": "stage1_lanczos"}
+        if first["status"] == "resolved" and _contradicts(second, first):
+            return {"decided_by": "stage2_certificate", **second, "stage1_application_budget": budget,
+                    "certificate_first": True, "contradicted_search_eigenvalue": first["minimum_eigenvalue"]}
+        return {**first, "decided_by": "stage1_lanczos", "certificate_outcome": _certificate_outcome(second)}
     if second is None:
         second = _guarded_stage2(twin, R, scale, token)
     if second["status"] == "resolved" or second.get("refusal") in _STAGE2_REFUSALS:
         return {"decided_by": "stage2_certificate", **second, "stage1_application_budget": budget}
-    third = _lanczos_mechanism_check(twin, R, scale, token, float("inf"))
+    third = _confirmed_stage1(twin, R, scale, token, float("inf"))
     return {**third, "decided_by": "stage1_lanczos", "stage1_application_budget": budget,
             "stage2_unavailable": second.get("error") or f"stage 2 status {second['status']}"}
 
