@@ -27,7 +27,9 @@ output times. The bound adds the interpolation error `max|r''| h**2 / 8` and a
 rounding allowance, which also covers wave and hull motions that nearly cancel.
 The result is refused when a point reaches its clearance,
 and also when the step needed for the requested accuracy exceeds
-`max_samples` or the precision of the times, phases or motions is too low. The clearance is supplied
+`max_samples` or the precision of the times, phases or motions is too low.
+Input larger than 1e20 in any unit is refused, so that no intermediate product
+can overflow or lose a relevant amount by underflow. The clearance is supplied
 by the caller. No hydrodynamic solve or pressure correction is made.
 
 ## Transient wind feedback

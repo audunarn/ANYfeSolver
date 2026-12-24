@@ -7,12 +7,18 @@ crest. No hydrodynamic solve, geometry inference or pressure correction occurs.
 from __future__ import annotations
 
 import math
+import numbers
 import numpy as np
 from .floating_response import FloatingResponseError, rigid_motion_world
 
 CRITERION = 'saved-realization-continuous-waterline-v2'
 DEFAULT_EXTREMA_ERROR_M = 1.e-3
 DEFAULT_MAX_SAMPLES = 262145
+# No input may be larger than this. No product below can then overflow, and what
+# products lose by underflow stays far below UNDERFLOW_ALLOWANCE per component:
+# at most 5e-324 * 1e82 (motion, lever arm, amplitude) * 4e40 (time step squared).
+LARGEST_INPUT = 1.e20
+UNDERFLOW_ALLOWANCE = 1.e-150
 ADMISSION_SETTINGS_KEY = f'{CRITERION}:{DEFAULT_EXTREMA_ERROR_M}:{DEFAULT_MAX_SAMPLES}'
 
 
@@ -20,17 +26,32 @@ class WaterlineCancelled(FloatingResponseError):
     """Cooperative cancellation, distinct from a physical admission refusal."""
 
 
+def _masked(value):
+    """Whether ``value`` or anything nested in it is masked."""
+    if isinstance(value,np.ndarray) and value.dtype.kind=='O':
+        value=[value,*np.asarray(value).flat]
+        return np.ma.is_masked(value[0]) or any(map(_masked,value[1:]))
+    return np.ma.is_masked(value) or (isinstance(value,(list,tuple)) and any(map(_masked,value)))
+
+
 def _numbers(value, name, kind=float):
     """``value`` as an array of real (or complex) numbers; nothing is dropped or guessed."""
     try:
-        if np.ma.is_masked(value):raise TypeError('masked entries')
+        if _masked(value):raise TypeError('masked entries')
         array=np.asarray(value)
-        if array.dtype.kind=='O':array=np.asarray(value,dtype=kind)
+        if array.dtype.kind=='O':
+            wanted=numbers.Real if kind is float else numbers.Complex
+            if not all(isinstance(item,wanted) and not isinstance(item,(bool,np.bool_)) for item in array.flat):
+                raise TypeError('entries that are not numbers')
+            array=np.asarray(value,dtype=kind)
         if array.dtype.kind not in ('fiu' if kind is float else 'fiuc'):
             raise TypeError(f'dtype {array.dtype}')
-        return array.astype(kind)
+        array=array.astype(kind)
     except (TypeError,ValueError,OverflowError) as error:
         raise FloatingResponseError(f'waterline {name} must be {"real" if kind is float else "complex"} numbers') from error
+    if any(np.any(np.isfinite(part)&(np.abs(part)>LARGEST_INPUT)) for part in (array.real,array.imag)):
+        raise FloatingResponseError(f'waterline {name} is larger than {LARGEST_INPUT:g}')
+    return array
 
 
 def _relative_rounding(E, P, cg, Q, H):
@@ -93,6 +114,7 @@ def relative_waterline_history(eta_total, points_world, cg_world, Q0, Hq, amplit
     roundoff+=8*eps*a.size*amplitude_bound
     # The wave and hull motions may nearly cancel; their own rounding does not.
     roundoff+=(a[:,None]*_relative_rounding(E,P,cg,Q,H)).sum(axis=0)
+    roundoff+=UNDERFLOW_ALLOWANCE*a.size
     if not np.isfinite(roundoff).all() or float(roundoff.max())>=extrema_error_m:
         raise FloatingResponseError('time/phase/motion precision is insufficient for waterline extrema resolution')
     duration=float(t[-1]-t[0])
@@ -134,7 +156,7 @@ def relative_waterline_history(eta_total, points_world, cg_world, Q0, Hq, amplit
                 f'reaches clearance {c[i]:.6g} m at point {i}, t={when:.9g} s')
         certified=np.all(upper+error<c) and np.all(-lower+error<c)
         if certified and float(error.max())<=extrema_error_m:break
-        if intervals*2+1>max_samples:
+        if not intervals or intervals*2+1>max_samples:
             raise FloatingResponseError('waterline continuous extrema unresolved within resolution budget; no admission')
         intervals*=2
     hi=int(upper.argmax());lo=int(lower.argmin())
