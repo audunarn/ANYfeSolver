@@ -106,6 +106,7 @@ def relative_waterline_history(eta_total, points_world, cg_world, Q0, Hq, amplit
     if (resolution.ndim or not np.isfinite(resolution) or resolution<=0 or isinstance(max_samples,bool)
             or not isinstance(max_samples,(int,np.integer)) or max_samples<2):
         raise FloatingResponseError('invalid waterline extrema resolution budget')
+    extrema_error_m=float(resolution)
     def checkpoint():
         if cancel is not None and cancel():raise WaterlineCancelled('waterline history cancelled')
     checkpoint()
