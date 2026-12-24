@@ -99,11 +99,12 @@ def full_run(
     runs = listing["workflow_runs"]
     if listing["total_count"] != len(runs):
         raise NotCovered("the list of runs is incomplete")
+    # A run whose event or branch is missing stays in, and is refused below if it is the newest.
     matching = [
         run
         for run in runs
-        if run["event"] in events
-        and (branch is None or run["head_branch"] in (branch, None))
+        if (not run["event"] or run["event"] in events)
+        and (branch is None or not run["head_branch"] or run["head_branch"] == branch)
     ]
     if not matching:
         raise NotCovered(f"no full run exists for {sha}")
@@ -111,6 +112,7 @@ def full_run(
     # Judge the newest run, never an older one behind it that looks better.
     if (
         run["head_sha"] != sha
+        or run["event"] not in events
         or run["path"].partition("@")[0] != WORKFLOW
         or (run["head_repository"] or {}).get("full_name") != repository
         or (branch is not None and run["head_branch"] != branch)
@@ -130,6 +132,11 @@ def full_run(
     jobs = listing["jobs"]
     if listing["total_count"] != len(jobs):
         raise NotCovered(f"the list of jobs of run {run['id']} is incomplete")
+    if any(
+        (job["run_id"], job["head_sha"], job["status"]) != (run["id"], sha, "completed")
+        for job in jobs
+    ):
+        raise NotCovered(f"run {run['id']} lists a job that is unfinished or not its own")
     names = [job["name"] for job in jobs]
     if len(names) != len(set(names)):
         raise NotCovered(f"run {run['id']} lists a job twice")

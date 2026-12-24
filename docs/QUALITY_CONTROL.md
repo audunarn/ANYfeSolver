@@ -127,7 +127,8 @@ Green light checks are not enough to merge. When the pull request is reviewed an
    unless this succeeds and the other workflows are green.
 4. Merge exactly that commit: `gh pr merge <number> --merge --match-head-commit <sha>`.
 
-GitHub does not enforce these steps: main has no branch protection. A new commit, also a merge of main, needs a new full
+GitHub does not enforce these steps: main has no branch protection, and a commit message with `[skip ci]` starts no run
+at all. A new commit, also a merge of main, needs a new full
 run. For a pull request from a fork, review its code and push its head to a branch here first.
 
 After the merge, the job `Is a full run needed?` skips the tests on main only if the merge has exactly the files of

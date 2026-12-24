@@ -32,7 +32,10 @@ def _run(**changes: object) -> dict:
 
 
 def _jobs() -> list[dict]:
-    return [{"name": name, "conclusion": "success"} for name in sorted(ci_evidence.expected_jobs())]
+    return [
+        {"name": name, "conclusion": "success", "status": "completed", "run_id": 7, "head_sha": HEAD}
+        for name in sorted(ci_evidence.expected_jobs())
+    ]
 
 
 def _fetch(runs: list[dict], jobs: list[dict] | dict[int, list[dict]]):
@@ -121,11 +124,19 @@ def test_the_newest_run_decides() -> None:
 
 @pytest.mark.parametrize(
     "change",
-    [{"head_repository": None}, {"path": "other.yml"}, {"head_sha": BASE}, {"conclusion": None}],
+    [{"head_repository": None}, {"path": "other.yml"}, {"head_sha": BASE}, {"conclusion": None},
+     {"event": None}, {"event": ""}],
 )
 def test_an_older_good_run_does_not_hide_a_newer_doubtful_one(change: dict) -> None:
     newer = _run(id=8, created_at="2026-12-25T11:00:00Z", **change)
     assert _decide(runs=[_run(), newer])[0] is True
+
+
+@pytest.mark.parametrize("change", [{"run_id": 8}, {"head_sha": BASE}, {"status": "in_progress"}])
+def test_every_job_must_belong_to_the_run_and_be_finished(change: dict) -> None:
+    jobs = _jobs()
+    jobs[-1] = {**jobs[-1], **change}
+    assert _decide(jobs=jobs)[0] is True
 
 
 @pytest.mark.parametrize("conclusion", ["success", "skipped", "failure"])
@@ -144,8 +155,9 @@ def test_every_job_must_have_passed(conclusion) -> None:
 
 
 def test_a_green_run_with_skipped_tests_is_no_evidence() -> None:
-    assert _decide(jobs=[{"name": "Is a full run needed?", "conclusion": "success"},
-                         {"name": "pytest", "conclusion": "skipped"}])[0] is True
+    first, second = _jobs()[:2]
+    assert _decide(jobs=[{**first, "name": "Is a full run needed?"},
+                         {**second, "name": "pytest", "conclusion": "skipped"}])[0] is True
 
 
 def test_an_incomplete_listing_or_an_error_runs() -> None:
@@ -205,13 +217,20 @@ def test_a_release_needs_a_full_run_on_main_for_its_own_commit(monkeypatch, caps
         return ci_evidence.main(["release", "--sha", MERGE])
 
     good = _run(head_sha=MERGE, head_branch="main")
-    assert release(good, _jobs()) == 0
-    assert release({**good, "event": "push"}, _jobs()) == 0
-    skipped = [{"name": "Is a full run needed?", "conclusion": "success"}]
+    jobs = [{**job, "head_sha": MERGE} for job in _jobs()]
+    assert release(good, jobs) == 0
+    assert release({**good, "event": "push"}, jobs) == 0
+    skipped = [{**jobs[0], "name": "Is a full run needed?"}]
     assert release({**good, "event": "push"}, skipped) == 1
     assert "gh workflow run ci.yml --ref main" in capsys.readouterr().err
-    assert release({**good, "head_branch": "claude/x"}, _jobs()) == 1
-    assert release({**good, "event": "pull_request"}, _jobs()) == 1
+    assert release({**good, "head_branch": "claude/x"}, jobs) == 1
+    assert release({**good, "event": "pull_request"}, jobs) == 1
+
+    # A newer run without a branch name must not hand the decision to an older one.
+    for branch in ("", None):
+        newer = {**good, "id": 8, "created_at": "2026-12-25T11:00:00Z", "head_branch": branch, "conclusion": "failure"}
+        monkeypatch.setattr(ci_evidence, "_gh", _fetch([good, newer], jobs))
+        assert ci_evidence.main(["release", "--sha", MERGE]) == 1
 
 
 def test_the_merge_check_wants_a_full_run_of_the_head(monkeypatch, capsys) -> None:
