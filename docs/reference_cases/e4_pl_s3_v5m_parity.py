@@ -104,7 +104,7 @@ def validate_protocol() -> dict[str, Any]:
 def _inject_source_paths() -> None:
     paths = [ROOT / "src"]
     for parent in (ROOT, *ROOT.parents):
-        for repository in ("ANYfileIO", "ANYgeometry", "ANYmaterial", "ANYmesh"):
+        for repository in ("ANYfileIO", "ANYgeometry", "ANYmaterial", "ANYmesher"):
             candidate = parent / repository / "src"
             if candidate.is_dir():
                 paths.append(candidate)

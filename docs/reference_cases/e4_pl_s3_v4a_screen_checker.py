@@ -25,7 +25,7 @@ for _path in (
     ECOSYSTEM_ROOT / "ANYfileIO" / "src",
     ECOSYSTEM_ROOT / "ANYmaterial" / "src",
     ECOSYSTEM_ROOT / "ANYgeometry" / "src",
-    ECOSYSTEM_ROOT / "ANYmesh" / "src",
+    ECOSYSTEM_ROOT / "ANYmesher" / "src",
 ):
     if _path.is_dir() and str(_path) not in sys.path:
         sys.path.insert(0, str(_path))

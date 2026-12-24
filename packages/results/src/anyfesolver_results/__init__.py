@@ -2,7 +2,7 @@
 
 This package reconstructs ANYfeSolver response fields offline.  It is plain
 data in, arrays out: no executable or pickle payloads, and no imports from
-``anyfesolver``, scipy, ANYfem or ANYpost.  ANYpost resolves dependencies and
+``anyfesolver``, scipy, ANYfem or ANYpostFE.  ANYpostFE resolves dependencies and
 calls this runtime; the closed derived-operation registry and the physics
 live here.
 """

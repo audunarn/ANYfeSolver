@@ -9,6 +9,11 @@
   output times, and refuses when a clearance is reached or cannot be decided.
   No existing result changes.
 
+### Names of the neighbouring packages
+
+- Workflows, tests, scripts and comments use the current names `ANYmesher`
+  (repository) and `anypostfe` (package). No solver code changes.
+
 ### Documentation and API structure
 
 - Add an [API reference](docs/API.md), generated from the source by

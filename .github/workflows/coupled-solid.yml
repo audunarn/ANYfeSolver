@@ -51,7 +51,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          repository: audunarn/ANYmesh
+          repository: audunarn/ANYmesher
           ref: b6f7cf466865b1c4c34b8e5511ace97d00290f6c
           path: .ecosystem/ANYmesh
           persist-credentials: false

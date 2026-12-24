@@ -1,8 +1,8 @@
-"""Solver-owned export of ANYpost recovery capsules (contract v1).
+"""Solver-owned export of ANYpostFE recovery capsules (contract v1).
 
 ``export_recovery_capsule`` consumes one open prepared response evaluator and
 a batch of pattern cases, evaluates them in bounded certified increments and
-emits the plain-data capsule mapping defined by the ANYpost implementation
+emits the plain-data capsule mapping defined by the ANYpostFE implementation
 contract (see ``docs/RESULT_CAPSULE.md``).  No certification is fabricated
 here: a case is reconstructable only when the evaluator itself reconstructed
 it on the admitted compiled basis, and every other certified case is
@@ -89,7 +89,7 @@ DISPLACEMENT_COMPONENTS = (('UX', 'm'), ('UY', 'm'), ('UZ', 'm'),
 REACTION_COMPONENTS = (('FX', 'N'), ('FY', 'N'), ('FZ', 'N'),
                        ('MX', 'N*m'), ('MY', 'N*m'), ('MZ', 'N*m'))
 
-#: Structural sink protocol (owner-neutral callbacks, no ANYpost import):
+#: Structural sink protocol (owner-neutral callbacks, no ANYpostFE import):
 #: an object with these four callable attributes receives one bounded export.
 SINK_METHODS = ('capsule_begin', 'capsule_case', 'capsule_stored', 'capsule_end')
 FAILURE_SCHEMA = 'anysolver.recovery_capsule_failure'

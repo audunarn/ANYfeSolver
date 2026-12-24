@@ -24,7 +24,7 @@ def main() -> int:
     parser.add_argument('--open', action='store_true', help='Open the interactive model in your browser')
     args = parser.parse_args()
     # Use the checked-out ecosystem source rather than older installed packages.
-    for name in ('ANYfem', 'ANYfeSolver', 'ANYfileIO', 'ANYgeometry', 'ANYmesh', 'ANYmaterial'):
+    for name in ('ANYfem', 'ANYfeSolver', 'ANYfileIO', 'ANYgeometry', 'ANYmesher', 'ANYmaterial'):
         source = repo.parent / name / 'src'
         if source.is_dir():
             sys.path.insert(0, str(source))
