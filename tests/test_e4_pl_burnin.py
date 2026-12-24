@@ -651,7 +651,7 @@ def test_ci_lane_is_exactly_quick_plus_functional_plus_additive() -> None:
     expected = {(('windows-latest' if i % 2 == 0 else 'ubuntu-latest'),
                  "3.14", str(i), str(j)) for i in range(8) for j in range(4)}
     assert len(rows) == 32 and set(rows) == expected
-    assert "push:\n    branches: [main]\n  pull_request:" in workflow
+    assert "push:\n    branches: [main]\n  workflow_dispatch:" in workflow
     assert "python scripts/run_e4_pl_burnin_gate.py ci" not in workflow
     # The burn-in contract remains immutable historical evidence. Ordinary CI is
     # allowed to advance its exact sibling pins after coordinated releases; the

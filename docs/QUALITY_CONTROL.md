@@ -109,6 +109,36 @@ Focused mode grants no execution authority, replays no consumed authority and
 does not qualify or release a capability. Preserve failures. Do not repeat a
 passed campaign without changed relevant inputs, a failure or an unresolved issue.
 
+### On GitHub
+
+| Workflow | When | What |
+|---|---|---|
+| `Light checks` | every push to a pull request | licence, PyPI resolver and the quick test files on Linux |
+| `Tests` | started once on the final head; push to main | all 43 jobs: every merge test, Windows and Linux |
+
+Green light checks are not enough to merge. When the pull request is reviewed and up to date with main, start the full
+tests once on its head and merge exactly that commit:
+
+```powershell
+gh run list --workflow ci.yml --commit <sha>
+gh workflow run ci.yml --ref <branch>
+gh pr merge <number> --merge --match-head-commit <sha>
+```
+
+The first command shows whether the commit already has a full run; do not start a second one. A new commit, also a
+merge of main, needs a new full run. For a pull request from a fork, push its head to a branch here first.
+
+After the merge, the job `Is a full run needed?` skips the tests on main only if the merge has exactly the files of
+the merged head, the branch was up to date with main, and all 43 jobs passed on that head within the last seven days.
+In every other case, and on any error, the tests run. The run summary names the run relied on. The rules are in
+`scripts/ci_evidence.py`.
+
+Publishing does not accept a skipped run. It needs all 43 jobs on main for the release commit itself; start them with
+`gh workflow run ci.yml --ref main`.
+
+Files that took over 5 s are listed in `scripts/light_ci_slow_modules.txt` and left out of the light checks. A new test
+file is included until it is listed there.
+
 ### Full verification commands
 
 ```powershell

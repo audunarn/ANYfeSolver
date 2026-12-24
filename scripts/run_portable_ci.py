@@ -358,6 +358,14 @@ def merge_test_modules() -> tuple[str, ...]:
     return modules
 
 
+def light_test_modules() -> tuple[str, ...]:
+    """Return the merge tests without the files listed as slow (pull-request checks)."""
+
+    listed = (ROOT / "scripts" / "light_ci_slow_modules.txt").read_text(encoding="utf-8")
+    slow = {line for line in listed.splitlines() if line and not line.startswith("#")}
+    return tuple(module for module in merge_test_modules() if module not in slow)
+
+
 def _is_portable_historical_module(module: str) -> bool:
     """Return whether *module* needs frozen history or external evidence."""
 
@@ -587,10 +595,13 @@ def run(
     development_targets: Sequence[str] | None = None,
     jit: str | None = None,
     memory_limit_mib: int | None = None,
+    light: bool = False,
 ) -> int:
     if isinstance(timeout_seconds, bool) or timeout_seconds < 1:
         raise ValueError("timeout_seconds must be a positive integer")
     development = development_targets is not None
+    if light and (development or matrix_shard_index is not None or matrix_shard_count is not None):
+        raise ValueError("the light checks cannot be combined with development targets or a matrix shard")
     if development:
         if any(v is not None for v in (matrix_shard_index, matrix_shard_count,
                                        matrix_subshard_index, matrix_subshard_count)):
@@ -613,9 +624,11 @@ def run(
     else:
         if jit is not None or memory_limit_mib is not None:
             raise ValueError("JIT/memory options belong to explicit focused development")
-        modules = matrix_modules(
+        modules = light_test_modules() if light else matrix_modules(
             merge_test_modules(), matrix_shard_index, matrix_shard_count
         )
+        if light:
+            print(f"[portable-ci] light checks: {len(modules)} quick modules, not the merge tests", flush=True)
     if matrix_subshard_index is not None or matrix_subshard_count is not None:
         if matrix_shard_index is None or matrix_shard_count is None:
             raise ValueError("matrix subshards require a parent matrix shard")
@@ -769,6 +782,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--matrix-shard-count", type=int)
     parser.add_argument("--matrix-subshard-index", type=int)
     parser.add_argument("--matrix-subshard-count", type=int)
+    parser.add_argument("--light", action="store_true",
+                        help="Run only the quick merge-test files (pull-request checks, not the merge gate)")
     parser.add_argument("--development", nargs="+", metavar="TEST",
                         help="Run exactly these test files/node IDs in one source process; no qualification")
     parser.add_argument("--jit", choices=("off", "on"),
@@ -791,6 +806,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         development_targets=args.development,
         jit=args.jit,
         memory_limit_mib=args.memory_limit_mib,
+        light=args.light,
     )
 
 
