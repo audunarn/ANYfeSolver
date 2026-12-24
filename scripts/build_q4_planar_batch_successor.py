@@ -58,13 +58,26 @@ CHANGE_COMMIT_TOUCHES = "src/anyfesolver/e4_pl_element.py"
 CHANGE_COMMITS = (
     "704536ab0 Wire the batched Q4 planar numerics into assembly and recovery (L4)",
     "84810a7dc Publish batch rows in assembly order and match the per-element backward error",
+    "5d752f2a6 Q4 stiffness key: one authority check before plain mesh and material reads",
+    "d1ddad233 Q4 plain-input test: read the section from the instance, keep the error order",
 )
+# D3: the only mechanics-closure symbols this change adds or edits.  They decide
+# how often the authority is checked; no operator, coefficient or tolerance.
+MECHANICS_DELTA = {
+    "added": ["_q4_all_exact_type", "_reads_plain_q4_stiffness_inputs"],
+    "changed": [
+        "QualifiedE4PLShellElement._bind_qualified_component_guard",
+        "QualifiedE4PLShellElement._qualified_stiffness_cache_key",
+    ],
+    "removed": [],
+}
 QUALIFICATION_BOUNDARY = {
     "default_policy_changed": False,
     "formulation_ids_changed": False,
     "mass_policy_changed": False,
     "mechanics_coefficients_or_operators_changed": False,
-    "mechanics_symbols_changed": False,
+    # D3: the cache key and component guard methods; see "mechanics".
+    "mechanics_symbols_changed": True,
     "numerical_tolerances_changed": False,
     "prior_evidence_modified": False,
     "qualified_recovery_changed": False,
@@ -197,6 +210,66 @@ def read_prior(relative: str) -> bytes:
     if problems:
         raise SystemExit("; ".join(problems))
     return data
+
+
+def _source_binding_builder():
+    spec = importlib.util.spec_from_file_location(
+        "_planar_batch_source_binding_builder", ROOT / "scripts" / "build_q4_source_binding_20261111.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def mechanics_closure() -> dict:
+    """The live entry's mechanics closure and its exact symbol delta from the
+    closure the 2026-11-25 delta record binds."""
+
+    builder = _source_binding_builder()
+    problems: list[str] = []
+    prior = builder.delta_records(problems)[1]["mechanics"]
+    if problems:
+        raise SystemExit("; ".join(problems))
+    source = lf((ROOT / CHANGE_COMMIT_TOUCHES).read_bytes()).decode("utf-8")
+    roots = set(prior["roots"])
+    live = builder.closure_payload(source, roots, roots, prior["schema"], prior["logical_path"])
+    old, new = prior["symbols"], live["symbols"]
+    delta = {
+        "added": sorted(set(new) - set(old)),
+        "changed": sorted(name for name in old if name in new and old[name] != new[name]),
+        "removed": sorted(set(old) - set(new)),
+    }
+    if delta != MECHANICS_DELTA:
+        raise SystemExit(f"mechanics closure delta {delta} is not exactly {MECHANICS_DELTA}")
+    return {
+        "aggregate_sha256": builder.aggregate(live),
+        "delta_from_predecessor": delta,
+        "numerics_changed": False,
+        "predecessor": {"path": builder.SOURCE_BINDING_DELTA2, "aggregate_sha256": prior["aggregate_sha256"]},
+        "symbol_count": len(new),
+        "symbols": new,
+    }
+
+
+def planar_batch_mechanics(problems: list[str], predecessor: dict) -> dict:
+    """The closure this record binds as successor of *predecessor*; without
+    the record, *predecessor*.  Any mismatch is a problem."""
+
+    if not OUTPUT.is_file():
+        return predecessor
+    row = strict_json(OUTPUT.read_bytes()).get("mechanics")
+    if type(row) is not dict or row["predecessor"]["aggregate_sha256"] != predecessor["aggregate_sha256"]:
+        problems.append("Q4 planar batch successor: mechanics closure does not chain from the 2026-11-25 delta")
+        return predecessor
+    old, new = predecessor["symbols"], row["symbols"]
+    if row["delta_from_predecessor"] != MECHANICS_DELTA or MECHANICS_DELTA != {
+        "added": sorted(set(new) - set(old)),
+        "changed": sorted(name for name in old if name in new and old[name] != new[name]),
+        "removed": sorted(set(old) - set(new)),
+    }:
+        problems.append("Q4 planar batch successor: mechanics closure delta is not the approved one")
+        return predecessor
+    return row
 
 
 def is_ancestor(commit: str) -> bool:
@@ -369,6 +442,8 @@ def build(evidence: dict) -> dict:
                 "minimum batch sizes: 96 formation rows, 128 recovery rows; below them the per-element loops run "
                 "unchanged",
                 "batch-formed rows are bound only when the ordered per-element assembly loop reaches them",
+                "D3: the stiffness cache key and the component guard make one authority check before reading an "
+                "exact FEMesh and an exact isotropic material with plain values, instead of one after every read",
             ],
         },
         "owner_decisions": {
@@ -381,6 +456,10 @@ def build(evidence: dict) -> dict:
                 "D2": "accept: the batched formation observes the mesh revision_signature once per element "
                       "(the caller's cache key) and checks that the coordinates it reads reproduce the key's "
                       "relative-coordinate entry, instead of recomputing the key inside the formation",
+                "D3": "2026-12-23, accept: no authority recheck after a read that can run only this package's "
+                      "code on plain data (9 checks per assembled element, 22 before); derived classes, instance "
+                      "overrides, foreign keys or scalars, element activity and generalized sections keep every "
+                      "recheck; results are bit-identical",
             },
             "trust_boundary": (
                 "NumPy/Numba/SciPy/Python builtins, the compensated contraction modules and ANYfeSolver "
@@ -402,6 +481,7 @@ def build(evidence: dict) -> dict:
                 "further members of this class are documented, not repaired",
             ],
         },
+        "mechanics": mechanics_closure(),
         "qualification_boundary": dict(QUALIFICATION_BOUNDARY),
         "validation": {
             "status": "PENDING",
@@ -411,6 +491,7 @@ def build(evidence: dict) -> dict:
                 "tests/test_q4_batch_wiring.py",
                 "tests/test_q4_batch_paths.py",
                 "tests/test_q4_planar_batch_successor.py",
+                "tests/test_q4_plain_input_checks.py",
             ],
             "performance_note": {
                 "path": PERFORMANCE_NOTE,

@@ -85,6 +85,9 @@
   attempt that always refused them. Results are bit-identical.
 - `validate_production_model` measures plain four-node shells with one full
   runtime check per element, not one per coordinate. Its report is unchanged.
+- Stiffness assembly checks a four-node shell 9 times instead of 22 when its mesh
+  and isotropic material are plain. Unusual inputs keep every check, and results
+  are bit-identical.
 - Add shell results in chosen axes, `anyfesolver.shell_axes_outputs`, and an
   opt-in light import for ANYfem's child processes ([#94](https://github.com/audunarn/ANYfeSolver/pull/94), [#98](https://github.com/audunarn/ANYfeSolver/pull/98), [#101](https://github.com/audunarn/ANYfeSolver/pull/101)).
 - Add the opt-in, linear-only V2D-OPT triangle. No default changes ([#96](https://github.com/audunarn/ANYfeSolver/pull/96)).

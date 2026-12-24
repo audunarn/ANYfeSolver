@@ -60,7 +60,7 @@ from .elements import (
     _shell_elastic_material_cache_fingerprint,
     _shell_material_matrices,
 )
-from .fe_core import Node
+from .fe_core import FEMesh, Material as _IsotropicMaterial, Node
 from .e4_pl_s3_state import (
     _capture_authority_array_metadata,
     _module_authority_signature,
@@ -2140,6 +2140,49 @@ def _local_jacobian_scale(local: np.ndarray) -> float:
     if not math.isfinite(scale) or scale <= 0.0:
         raise ValueError("E4-PL local Jacobian scale must be positive and finite")
     return scale
+
+
+def _reads_plain_q4_stiffness_inputs(mesh: Any, material: Any, element: Any) -> bool:
+    """True when reading the stiffness key inputs can run no foreign code.
+
+    The authority recheck after an observation exists because the observation
+    may run caller code.  Reading an exact ``FEMesh`` revision signature and an
+    exact isotropic material with plain stored values runs only this package's
+    code on plain data, as in ``_guarded_float`` and ``_guarded_array``: the
+    check made just before these reads still holds after them.  Everything else
+    (a derived class, an instance override, a foreign key or scalar, element
+    activity, a generalized or missing section) returns False and keeps every
+    recheck, in the original order.
+    """
+
+    namespace = object.__getattribute__(element, "__dict__")
+    if type(namespace) is not dict or not _q4_all_exact_type(namespace, str):
+        return False
+    if (
+        "shell_section" not in namespace
+        or namespace["shell_section"] is not None
+        or type(mesh) is not FEMesh
+        or type(material) is not _IsotropicMaterial
+    ):
+        return False
+    owned = object.__getattribute__(mesh, "__dict__")
+    fields = object.__getattribute__(material, "__dict__")
+    if type(owned) is not dict or type(fields) is not dict:
+        return False
+    # Exact string keys first: a foreign key could answer the lookups below.
+    if not _q4_all_exact_type(owned, str) or not _q4_all_exact_type(fields, str):
+        return False
+    revisions = owned.get("revisions")
+    return (
+        type(fields.get("elastic_modulus")) is float
+        and type(fields.get("poisson_ratio")) is float
+        and "revision_signature" not in owned
+        and "element_activity" in owned
+        and owned["element_activity"] is None
+        and type(revisions) is dict
+        and _q4_all_exact_type(revisions, str)
+        and _q4_all_exact_type(revisions.values(), int)
+    )
 
 
 def equation7_frame(nodes: Sequence[Sequence[float]]) -> tuple[np.ndarray, np.ndarray, float]:
@@ -5521,20 +5564,25 @@ class QualifiedE4PLShellElement(
             else np.asarray(coordinates, dtype=float)
         )
         recheck()
+        observe = (
+            None
+            if _reads_plain_q4_stiffness_inputs(mesh, material, self)
+            else recheck
+        )
         revision_reader = _guarded_observe_attribute(
             mesh,
             "revision_signature",
             default=lambda: {},
-            post_observation=recheck,
+            post_observation=observe,
         )
         revision_result = _guarded_observe_call(
             revision_reader,
-            post_observation=recheck,
+            post_observation=observe,
         )
         revisions = _guarded_owned_mapping(
             revision_result,
             label="qualified Q4 mesh revision signature",
-            post_observation=recheck,
+            post_observation=observe,
         )
         if any(type(value) is not int for value in revisions.values()):
             raise TypeError(
@@ -5542,11 +5590,11 @@ class QualifiedE4PLShellElement(
             )
         material_fingerprint = _shell_elastic_material_cache_fingerprint(
             material,
-            recheck,
+            observe,
         )
         section_fingerprint = _generalized_shell_section_cache_fingerprint(
             self.shell_section,
-            recheck,
+            observe,
         )
         relative = coordinates - np.mean(coordinates, axis=0)
         return (
@@ -5606,16 +5654,21 @@ class QualifiedE4PLShellElement(
             if isinstance(token, list) and len(token) == 1
             else None
         )
+        observe = (
+            None
+            if _reads_plain_q4_stiffness_inputs(mesh, material, self)
+            else recheck
+        )
         guard = (
             mesh,
             int(self.__dict__.get("_qualified_plan_state_revision", 0)),
             token,
             token_value,
             material,
-            _shell_elastic_material_cache_fingerprint(material, recheck),
+            _shell_elastic_material_cache_fingerprint(material, observe),
             _generalized_shell_section_cache_fingerprint(
                 self.shell_section,
-                recheck,
+                observe,
             ),
             Q4_QUADRATURE_AUTHORITY_ID,
             self._qualified_components,
