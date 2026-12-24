@@ -72,7 +72,13 @@
   ([#104](https://github.com/audunarn/ANYfeSolver/pull/104); see `docs/INERTIA_RELIEF.md`).
 - Inertia relief accepts interpolated beam-to-shell couplings, and proves large
   bodies (20,000 free DOFs or more) sound with the certificate before the slower
-  Lanczos check. No body is refused that was not refused before.
+  Lanczos check.
+- The inertia-relief mechanism check could pass a body with an additional elastic
+  mode of exactly zero stiffness, because its search can lose such a mode. A pass
+  now needs a second, independent search to agree, and does not stand against a
+  certificate that contradicts it. Limits are unchanged; bodies at the limit or
+  whose second search does not settle can newly be refused. See
+  `docs/INERTIA_RELIEF.md`.
 - Constraint-force diagnostics add `total_support_reactions`, which includes the
   coupling forces that end on supported nodes and balances the applied load.
   `support_reactions` and `compute_reactions` are unchanged and do not balance

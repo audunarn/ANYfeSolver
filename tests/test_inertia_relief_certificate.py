@@ -49,10 +49,11 @@ def _mains_path(make, R, scale, budgets=(0, 8000)):
         main = ir._lanczos_mechanism_check(reference, R, scale, None, float("inf"))
     except Exception as exc:
         main = exc
-    real, budgets_seen, stage2 = ir._lanczos_mechanism_check, [], []
+    real, budgets_seen, confirmations, stage2 = ir._lanczos_mechanism_check, [], [], []
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(ir, "_lanczos_mechanism_check",
-                        lambda K, *a: budgets_seen.append(a[-1]) or real(K, *a))
+                        lambda K, *a, lift=0.: (confirmations if lift else budgets_seen).append(a[-1])
+                        or real(K, *a, lift=lift))
     monkeypatch.setattr(ir, "_stage2", lambda *a: stage2.append(1))
     results = []
     try:
@@ -74,6 +75,9 @@ def _mains_path(make, R, scale, budgets=(0, 8000)):
     finally:
         monkeypatch.undo()
     assert budgets_seen == [float("inf")]*len(budgets) and not stage2
+    # Every pass, and only a pass, is confirmed by a second search (owner, 2026-12-24).
+    passed = not isinstance(main, Exception) and main["status"] == "resolved"
+    assert confirmations == (budgets_seen if passed else [])
     return [main] if isinstance(main, Exception) else results
 
 
@@ -644,7 +648,8 @@ def test_rb_without_pardiso_stage1_runs_as_on_main(monkeypatch):
     # the route, fields and verdict, not the iteration count.
     assert mechanism["decided_by"] == "stage1_lanczos"
     assert mechanism["operator_applications"] > 50  # no budget
-    assert set(mechanism) == set(main) | {"decided_by", "stage2_unavailable", "stage1_application_budget"}
+    assert set(mechanism) == set(main) | {"decided_by", "stage2_unavailable", "stage1_application_budget",
+                                      "second_search_eigenvalue", "second_search_applications"}
     assert mechanism["status"] == main["status"] == "resolved"
     assert mechanism["method"] == main["method"] == "scaled_projected_lanczos"
 
@@ -1030,6 +1035,8 @@ def test_sf_nothing_of_stage2_runs_when_stage1_decides(monkeypatch):
     # (Haswell, main 4f15493, 20,000 calls: 11 or 12 applications, eigenvalue 1
     # or 1 - 2^-53, residual 0 to 2.02e-16). Only these four may differ.
     expected, actual = {**main, "decided_by": "stage1_lanczos"}, dict(mechanism)
+    assert actual.pop("second_search_eigenvalue") == pytest.approx(1., rel=1e-12, abs=0.)
+    assert 0 < actual.pop("second_search_applications") <= ir._STAGE1_APPLICATION_BUDGET
     a, b = actual.pop("operator_applications"), expected.pop("operator_applications")
     assert abs(a - b) <= 1 and max(a, b) <= ir._STAGE1_APPLICATION_BUDGET
     for key in ("minimum_eigenvalue", "eigenvalue_lower_margin"):
@@ -1388,9 +1395,9 @@ def _count_stages(monkeypatch, second=None):
     calls = []
     lanczos, stage2 = ir._lanczos_mechanism_check, ir._stage2
 
-    def first(K, R, scale, token, budget):
-        calls.append("lanczos")
-        return lanczos(K, R, scale, token, budget)
+    def first(K, R, scale, token, budget, lift=0.):
+        calls.append("confirmation" if lift else "lanczos")
+        return lanczos(K, R, scale, token, budget, lift)
 
     def certificate(K, R, scale, token):
         calls.append("certificate")
@@ -1416,13 +1423,15 @@ def test_cf_body_below_the_size_limit_keeps_the_staged_order(monkeypatch):
     monkeypatch.setattr(ir, "_CERTIFICATE_FIRST_DOFS", K.shape[0]+1)
     calls = _count_stages(monkeypatch)
     made = ir._mechanism_check(K, R, scale, None)
-    assert made["decided_by"] == "stage1_lanczos" and calls == ["lanczos"] and "certificate_first" not in made
+    assert made["decided_by"] == "stage1_lanczos" and calls == ["lanczos", "confirmation"] and "certificate_first" not in made
 
 
 @pytest.mark.parametrize("budget", [8000, 0])
 @pytest.mark.parametrize("second", [
     {"status": "unresolved", "error": "pypardiso is not installed"},
-    {"status": "unresolved", "refusal": "D1_refused_band", "error": "band"},
+    # A count at a shift above the plate's smallest eigenvalue: no contradiction.
+    {"status": "unresolved", "refusal": "D1_refused_band", "error": "band",
+     "inertia_shift": 1.e-6, "allowances": {"factor": 0.}},
     {"status": "unresolved", "refusal": "D2_magnitude_range", "error": "range"}])
 def test_cf_unresolved_certificate_gives_todays_verdict_and_runs_once(monkeypatch, second, budget):
     K, R, scale = _scaled_inputs(folded_thin_plate(4))
@@ -1434,12 +1443,27 @@ def test_cf_unresolved_certificate_gives_todays_verdict_and_runs_once(monkeypatc
     calls = _count_stages(monkeypatch, second)
     made = ir._mechanism_check(K, R, scale, None)
     # Lanczos itself varies in the last digits from run to run; everything it decides must agree.
-    varying = {"operator_applications", "eigenpair_residual", "eigenvalue_lower_margin", "minimum_eigenvalue"}
+    varying = {"operator_applications", "eigenpair_residual", "eigenvalue_lower_margin", "minimum_eigenvalue",
+               "second_search_applications", "second_search_eigenvalue"}
+    if made["decided_by"] == "stage1_lanczos" and budget:  # the certificate that ran first is reported
+        assert made.pop("certificate_outcome") == second
     assert made.keys() == staged.keys()
     assert {k: v for k, v in made.items() if k not in varying} == {k: v for k, v in staged.items() if k not in varying}
     if "minimum_eigenvalue" in staged:
         assert made["minimum_eigenvalue"] == pytest.approx(staged["minimum_eigenvalue"], rel=1e-6)
     assert calls.count("certificate") == 1
+
+
+@pytest.mark.parametrize("allowance, contradicts", [(0., True), (1.e-9, True), (1.e-8, False)])
+def test_cf_a_count_below_the_search_result_refuses_the_body(monkeypatch, allowance, contradicts):
+    """The plate's smallest eigenvalue is 9.4e-9; the count claims one at most 2e-12 plus the allowance."""
+    K, R, scale = _scaled_inputs(folded_thin_plate(4))
+    monkeypatch.setattr(ir, "_CERTIFICATE_FIRST_DOFS", 1)
+    _count_stages(monkeypatch, {"status": "unresolved", "refusal": "D1_refused_band", "error": "band",
+                                "inertia_shift": 2.e-12, "allowances": {"factor": allowance}})
+    made = ir._mechanism_check(K, R, scale, None)
+    assert made["status"] == ("unresolved" if contradicts else "resolved")
+    assert ("contradicted_search_eigenvalue" in made) == contradicts
 
 
 def test_cf_extra_mechanism_is_never_certified(monkeypatch):

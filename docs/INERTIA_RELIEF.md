@@ -91,8 +91,26 @@ classifier, unchanged: unshifted restarted Lanczos for the smallest eigenvalue o
 the lifted operator (workspace up to 256 columns, at most 2000 ARPACK
 iterations). It runs under a budget of 8,000 operator applications, the final
 residual application included (a verdict that would need application 8,001 hands
-over). Any stage-1 verdict, pass or refusal, stands; only an exhausted budget hands
-over to stage 2.
+over). A stage-1 refusal stands; an exhausted budget hands over to stage 2.
+
+A stage-1 pass needs a second search to agree (2026-12-24, owner approved). ARPACK
+can lose an elastic eigenvalue that is exactly zero: its convergence test is
+relative to the eigenvalue, so that mode never counts as converged, and the search
+reports the next one. A body with a mechanism then passed, at any size. The second
+search runs the same Lanczos method and limits, from another start vector, on the
+operator plus 2^-10 times the identity, and takes the 2^-10 off its eigenvalue
+again. If it does not pass the same two limits as above, the body is refused;
+`first_search_eigenvalue` and `first_search_applications` then hold what the first
+search reported. If it agrees, the first search's fields are reported unchanged,
+with `second_search_eigenvalue` and `second_search_applications`. A second search
+that settles nothing (no convergence, or a residual above its limit) hands over to
+stage 2 like an exhausted budget, and without a budget the body is refused. The
+budget applies to each search on its own, so a pass may use up to twice 8,000
+applications. No limit changed, but a sound body can now be refused where it passed
+before if the eigenvalue computed by the second search exceeds the gate by no more
+than its residual, which happens for a true eigenvalue within about `1e-15` of the
+gate, or if the second search does not settle. Two
+agreeing searches are strong evidence, not a proof; only stage 2 proves a bound.
 Measured on main: every inertia-relief test model except the two 3,078-DOF
 refined bars needs at most 898 applications, 150-DOF thin shell panels need
 338-7,325, the refined bars need 25,474 (resolved) and 27,138 (refused), and
@@ -128,18 +146,24 @@ what main's classifier computes on `K`.
 Order (owner contract, 2026-12-05). Stage 1 runs first on the twin and nothing of
 stage 2 runs until its budget is exhausted: no import of `pypardiso`, no environment
 write, no MKL call. Every case stage 1 decides within the budget is main's result
-exactly (same verdict and fields plus `decided_by`, no added import, environment
-change or warning).
+(same verdict and fields plus `decided_by` and the second search's fields, no added
+import, environment change or warning), unless the second search refuses it.
 
 Large bodies: certificate first (2026-12-23). For an admitted `K` of 20,000 free DOFs
 or more (`_CERTIFICATE_FIRST_DOFS`) without a zero-stiffness row outside the rigid
 span, the certificate runs before stage 1. Only `resolved` is used from that run
 (`decided_by` `stage2_certificate`, `certificate_first` true,
-`stage1_application_budget` 0). Any other outcome, a refusal included, is set aside:
-stage 1 then runs under its budget as described above, and if it exhausts the budget
-the same stage-2 outcome is reused rather than computed twice. So no large body is
-refused that was not refused before, and a body stage 1 would have refused within its
-budget passes only when the certificate proves it. The accepted side effects of
+`stage1_application_budget` 0). After any other outcome, a refusal included,
+stage 1 runs under its budget as described above, and if it exhausts the budget
+the same stage-2 outcome is reused rather than computed twice. If stage 1 decides,
+the stage-2 outcome is reported in `certificate_outcome`. A stage-1 pass does not
+stand against a D1 count that contradicts it (2026-12-24, owner approved): the count
+proves an elastic eigenvalue at or below the shift plus the three allowances, so a
+stage-1 eigenvalue whose lower margin lies above that is not the smallest, and the
+body is refused with the certificate's fields and `contradicted_search_eigenvalue`.
+A stage-1 eigenvalue inside the refused band is no contradiction and still passes.
+A body stage 1 would have refused within its budget passes only when the certificate
+proves it. The accepted side effects of
 stage 2 (below) then occur without a handover. Smaller bodies are unchanged.
 
 After the handover (`_stage2`), in this order:
