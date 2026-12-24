@@ -7,7 +7,7 @@ RAW = REPO / '.development/common-main-20261008'
 SITE = RAW / 'site-v5'
 DEPS = Path('C:/Github/ANYfeSolver/.perf2-worktrees/stiffened-main-reconcile-20261001/.qualification/b3-ge-e4-pl/r8-native-s3-restart-binding-dev-20261005-v1/ci-site-network-v2')
 BASE = Path('C:/Python/Python314/Lib/site-packages')
-SIBLINGS = [Path('C:/Github') / n / 'src' for n in ('ANYmaterial', 'ANYfileIO', 'ANYmesh', 'ANYgeometry')]
+SIBLINGS = [Path('C:/Github') / n / 'src' for n in ('ANYmaterial', 'ANYfileIO', 'ANYmesher', 'ANYgeometry')]
 ENV = dict(NUMBA_DISABLE_JIT='1', NUMBA_NUM_THREADS='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1', NUMEXPR_NUM_THREADS='1', PYTEST_DISABLE_PLUGIN_AUTOLOAD='1', PIP_NO_INDEX='1')
 
 def write(path, value):

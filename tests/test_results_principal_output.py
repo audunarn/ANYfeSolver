@@ -29,9 +29,9 @@ def test_nonfinite_lapack_return_is_explicit_value_error_and_workers_join(monkey
 @pytest.mark.parametrize('workers',[1,2])
 @pytest.mark.parametrize('numpy_error',['ignore','raise'])
 def test_derived_and_reader_nonfinite_or_floating_error_is_chained(tmp_path,workers,numpy_error):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    from anypost import write_results,open_results,RecoveryError
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    from anypostfe import write_results,open_results,RecoveryError
     from test_derived_caching import shell_capsule
     count=4096 if workers==2 else 1
     inputs={name:np.zeros(count) for name in SHELL_LINEAR_COMPONENTS};inputs['membrane_xy'].fill(1e308)

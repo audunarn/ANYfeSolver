@@ -14,7 +14,7 @@ RUNTIME_ID = 'anysolver-results/2'
 SUPPORTED_RUNTIME_IDS = ('anysolver-results/1','anysolver-results/2')
 SUPPORTED_COMBINATIONS = ('legacy_blas/1','ordered_float64/1')
 AVAILABILITIES = ('stored', 'reconstructable', 'unavailable')
-# The completed-status set ANYpost admits for certified cases; a certified
+# The completed-status set ANYpostFE admits for certified cases; a certified
 # failure status is never part of it.
 COMPLETED_STATUSES = ('completed', 'complete', 'success', 'succeeded', 'ok', 'converged')
 GEOMETRY_NAMES = ('positions', 'triangles', 'lines', 'triangle_to_element',

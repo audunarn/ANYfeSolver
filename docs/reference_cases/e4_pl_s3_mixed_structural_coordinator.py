@@ -66,7 +66,7 @@ def _source_environment(root: Path) -> dict[str, str]:
         root / "src",
         github / "ANYgeometry" / "src",
         github / "ANYmaterial" / "src",
-        github / "ANYmesh" / "src",
+        github / "ANYmesher" / "src",
         github / "ANYfileIO" / "src",
     ]
     pieces = [str(path) for path in sources if path.is_dir()]

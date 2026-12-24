@@ -542,7 +542,7 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
             ".ecosystem/ANYgeometry",
         ),
         (
-            "audunarn/ANYmesh",
+            "audunarn/ANYmesher",
             "2ccef378c3efb4ba3a9957b9ab896ac8fc454b9d",
             ".ecosystem/ANYmesh",
         ),
@@ -566,7 +566,7 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
                 ".ecosystem/ANYgeometry",
             ),
             (
-                "audunarn/ANYmesh",
+                "audunarn/ANYmesher",
                 "${{ matrix.anymesher-ref }}",
                 ".ecosystem/ANYmesh",
             ),
@@ -579,7 +579,7 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
                 ".ecosystem/ANYgeometry",
             ),
             (
-                "audunarn/ANYmesh",
+                "audunarn/ANYmesher",
                 "${{ matrix.anymesher-ref }}",
                 ".ecosystem/ANYmesh",
             ),
@@ -593,7 +593,7 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
     development_checkouts = [
         current_checkouts[0],
         ("audunarn/ANYgeometry", "ebbe0e3b500a3f0cfcc62059c3dac4b0ac178b6c", ".ecosystem/ANYgeometry"),
-        ("audunarn/ANYmesh", "b6f7cf466865b1c4c34b8e5511ace97d00290f6c", ".ecosystem/ANYmesh"),
+        ("audunarn/ANYmesher", "b6f7cf466865b1c4c34b8e5511ace97d00290f6c", ".ecosystem/ANYmesh"),
         ("audunarn/ANYfileIO", "fb11ea83656b427485f48fca9f7306c32658a672", ".ecosystem/ANYfileIO"),
     ]
     assert checkout_pattern.findall(job_block(ci, "pytest")) == development_checkouts
