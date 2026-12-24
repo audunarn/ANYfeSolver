@@ -151,7 +151,7 @@ def test_rounding_allowance_covers_cancellation_at_every_scale():
     ('times',np.array([0+1e9j,1])),('points_world',np.array([[1j,0,0]])),('amplitudes',np.array([1+1j])),
     ('omegas',np.array([1+1j])),('phases',np.array([1j])),('clearance',2+1j),('cg_world',np.array([1j,0,0])),
     ('Q0',np.eye(3)*(1+1j)),('cg_world',[0.,0.]),('times',[0,10**400]),('times',['a']),
-    ('eta_total',[[1.],[1.,2.]]),('extrema_error_m','a'),('extrema_error_m',1j),
+    ('eta_total',[[1.],[1.,2.]]),('times',np.ma.array([0.,1.],mask=[True,False])),('extrema_error_m','a'),('extrema_error_m',1j),
 ])
 def test_input_that_is_not_real_numbers_of_the_right_shape_refuses(name,value):
     with pytest.raises(FloatingResponseError):_case(**{name:value})

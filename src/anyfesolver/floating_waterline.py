@@ -23,6 +23,7 @@ class WaterlineCancelled(FloatingResponseError):
 def _numbers(value, name, kind=float):
     """``value`` as an array of real (or complex) numbers; nothing is dropped or guessed."""
     try:
+        if np.ma.is_masked(value):raise TypeError('masked entries')
         array=np.asarray(value)
         if array.dtype.kind=='O':array=np.asarray(value,dtype=kind)
         if array.dtype.kind not in ('fiu' if kind is float else 'fiuc'):

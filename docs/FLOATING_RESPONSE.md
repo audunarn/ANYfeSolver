@@ -24,9 +24,10 @@ module itself does not import ANYmarine, ANYhydro or Capytaine.
 amplitudes, frequencies and phases it bounds the rise and fall of the water
 relative to the moving hull over the whole interval, including crests between
 output times. The bound adds the interpolation error `max|r''| h**2 / 8` and a
-rounding allowance. The result is refused when a point reaches its clearance,
+rounding allowance, which also covers wave and hull motions that nearly cancel.
+The result is refused when a point reaches its clearance,
 and also when the step needed for the requested accuracy exceeds
-`max_samples` or the time/phase precision is too low. The clearance is supplied
+`max_samples` or the precision of the times, phases or motions is too low. The clearance is supplied
 by the caller. No hydrodynamic solve or pressure correction is made.
 
 ## Transient wind feedback
