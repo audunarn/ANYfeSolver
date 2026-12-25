@@ -1796,7 +1796,7 @@ def _local_roots() -> dict[str, Path]:
     roots = {
         "ANYgeometry": github / "ANYgeometry",
         "ANYmaterial": github / "ANYmaterial",
-        "ANYmesh": github / "ANYmesh",
+        "ANYmesh": github / "ANYmesher",
         "ANYfileIO": github / "ANYfileIO",
         "ANYfeSolver": ROOT,
     }

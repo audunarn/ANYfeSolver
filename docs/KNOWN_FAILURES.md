@@ -15,7 +15,7 @@ collected test, every setup, call and teardown report, and lost workers.
 
 ## Environment (Windows 11, AMD Ryzen 9 7950X)
 
-This is the local merge-test environment. Hosted CI does not install anypost,
+This is the local merge-test environment. Hosted CI does not install anypostfe,
 so the listed ids are skipped there and the gate does not apply to CI results.
 
 - ANYfeSolver `b1fd37d28f717248b075f16d950400553499fdaf`, with `src` and
@@ -28,7 +28,7 @@ so the listed ids are skipped there and the gate does not apply to CI results.
 - `Q1M_ANYGEOMETRY_ROOT`, `Q1M_ANYMATERIAL_ROOT`, `Q1M_ANYMESH_ROOT`,
   `Q1M_ANYFILEIO_ROOT` set to those four checkouts
 - CPython 3.14.2, numpy 2.4.6, scipy 1.17.1, pytest 9.0.3, pytest-xdist 3.8.0,
-  numba 0.65.1, h5py 3.15.1, scikit-fem 12.0.2, anypost 0.1.3, anysolid 0.1.0,
+  numba 0.65.1, h5py 3.15.1, scikit-fem 12.0.2, anypostfe 0.1.3, anysolid 0.1.0,
   pypardiso 0.4.7, pywin32 311
 - 1 BLAS thread, `OPENBLAS_CORETYPE=Haswell` and the other variables set by
   `run_portable_ci._worker_environment`; `RUNNER_TEMP` set

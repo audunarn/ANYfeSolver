@@ -91,7 +91,7 @@ def _environment() -> dict[str, str]:
     environment = dict(os.environ)
     paths = [str(ROOT / "src"), str(REFERENCE)]
     for parent in (ROOT, *ROOT.parents):
-        for repository in ("ANYfileIO", "ANYgeometry", "ANYmaterial", "ANYmesh"):
+        for repository in ("ANYfileIO", "ANYgeometry", "ANYmaterial", "ANYmesher"):
             candidate = parent / repository / "src"
             if candidate.is_dir():
                 paths.append(str(candidate))

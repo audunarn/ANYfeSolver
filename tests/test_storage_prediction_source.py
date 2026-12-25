@@ -9,9 +9,9 @@ from anyfesolver_results import validate_storage_prediction,CapsuleValidationErr
 from test_native_affinity_fallback import original_fixture,prepare
 
 def test_dense_twenty_pattern_source_actual_rows_and_metadata(tmp_path):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    from anypost import ArchiveSink,open_results
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    from anypostfe import ArchiveSink,open_results
     model,baseline,_=original_fixture(True)
     patterns={f'p{i}':LoadCase(f'p{i}') for i in range(20)}
     for eid in (1,4808):
@@ -50,9 +50,9 @@ def test_role_native_slot_is_not_an_engineering_basis():
             with pytest.raises(ValueError):values.setflags(write=True)
 
 def test_storage_allocation_refused_before_numeric_plan_or_publication(tmp_path):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    from anypost import ArchiveSink
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    from anypostfe import ArchiveSink
     from anyfesolver.recovery import ResourcePolicyError
     with prepare(True,numerical_affinity_fallback=True) as evaluator:
         evaluator._resource_config=ResourceConfig(memory_limit_bytes=1)
@@ -66,9 +66,9 @@ def test_storage_allocation_refused_before_numeric_plan_or_publication(tmp_path)
 def test_storage_validator_entrypoint_mutation_from_real_callback_refuses(tmp_path,monkeypatch):
     import anyfesolver_results as runtime
     from anyfesolver.prepared_static_loads import PreparedStaticError
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    from anypost import ArchiveSink
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    from anypostfe import ArchiveSink
     with prepare(True,numerical_affinity_fallback=True) as evaluator:
         path=tmp_path/'previous.h5';path.write_bytes(b'previous')
         native=ArchiveSink(path)
@@ -86,9 +86,9 @@ def test_storage_validator_entrypoint_mutation_from_real_callback_refuses(tmp_pa
 
 def test_cancel_after_new_codec_stored_callback_retains_previous_target(tmp_path):
     from anyfesolver import CancellationToken,SolveCancelled
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    from anypost import ArchiveSink
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    from anypostfe import ArchiveSink
     token=CancellationToken()
     with prepare(True,numerical_affinity_fallback=True) as evaluator:
         path=tmp_path/'previous.h5';path.write_bytes(b'previous');native=ArchiveSink(path)
@@ -111,9 +111,9 @@ def test_new_structural_role_refuses_escaping_scientific_targets():
         with pytest.raises(CapsuleValidationError):validate_storage_prediction(role,patterns=c['patterns'],descriptors=descriptors,associations=c['associations'])
 
 def test_unused_role_zero_cases_public_memory_and_stream(tmp_path):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    from anypost import ArchiveSink,open_results
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    from anypostfe import ArchiveSink,open_results
     with prepare(True,numerical_affinity_fallback=True) as evaluator:
         capsule=export_recovery_capsule(evaluator,[],model_identity='m',mesh_identity='s')
         assert not capsule['cases'] and 'storage_prediction' not in capsule
@@ -126,9 +126,9 @@ def test_unused_role_zero_cases_public_memory_and_stream(tmp_path):
             assert all(d['availability']!='stored' for d in reader.components('stress'))
 
 def test_all_failed_public_input_aborts_without_success_archive(tmp_path):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    from anypost import ArchiveSink
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    from anypostfe import ArchiveSink
     from anyfesolver import PreparedStaticError
     with prepare(True,numerical_affinity_fallback=True) as evaluator:
         path=tmp_path/'previous.h5';path.write_bytes(b'previous')

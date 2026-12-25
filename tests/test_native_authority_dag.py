@@ -140,9 +140,9 @@ def test_memo_retains_actual_and_expected_nodes():
 
 @pytest.mark.parametrize('restore_before_return',[False,True])
 def test_callback_builtin_shadow_observed_at_original_guard(tmp_path,monkeypatch,restore_before_return):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    import anypost
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    import anypostfe
     import anyfesolver._native_authority_dag as dag
     from anyfesolver import PatternCase,export_recovery_capsule_to_sink
     from test_native_affinity_fallback import prepare
@@ -150,7 +150,7 @@ def test_callback_builtin_shadow_observed_at_original_guard(tmp_path,monkeypatch
     original_code=function.__code__
     def forged(*args,**kwargs):return True
     path=tmp_path/'callback.h5';path.write_bytes(b'previous')
-    native=anypost.ArchiveSink(path)
+    native=anypostfe.ArchiveSink(path)
     with prepare(numerical_affinity_fallback=True) as evaluator,monkeypatch.context() as patch:
         class Sink:
             capsule_begin=native.capsule_begin;capsule_stored=native.capsule_stored
@@ -172,7 +172,7 @@ def test_callback_builtin_shadow_observed_at_original_guard(tmp_path,monkeypatch
             assert '_require_response_authority' in [entry.name for entry in caught.traceback]
             assert path.read_bytes()==b'previous'
     if restore_before_return:
-        with anypost.open_results(path) as reader:assert reader.cases()[0]['certified'] is True
+        with anypostfe.open_results(path) as reader:assert reader.cases()[0]['certified'] is True
     loads.require_native_source_authority()
 
 

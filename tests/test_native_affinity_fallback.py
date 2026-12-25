@@ -121,9 +121,9 @@ def test_native_map_and_refusal_records_are_immutable_and_bound():
 @pytest.mark.parametrize('callback',['case','stored'])
 @pytest.mark.parametrize('mutation',['option','map','helper'])
 def test_callback_mutation_refuses_normal_archive_publication(tmp_path,monkeypatch,callback,mutation):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    import anypost
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    import anypostfe
     import anyfesolver.prepared_static_response as response
     path=tmp_path/'existing.h5';previous=b'previous destination preserved';path.write_bytes(previous)
     with prepare(False,numerical_affinity_fallback=True) as evaluator:
@@ -144,7 +144,7 @@ def test_callback_mutation_refuses_normal_archive_publication(tmp_path,monkeypat
                 if callback=='stored':self.mutate()
             def capsule_end(self,footer):pytest.fail('mutated source must not reach final publication')
             def capsule_failed(self,record):return self.native.capsule_failed(record)
-        with pytest.raises(PreparedStaticCapabilityError),anypost.ArchiveSink(path) as native:
+        with pytest.raises(PreparedStaticCapabilityError),anypostfe.ArchiveSink(path) as native:
             export_recovery_capsule_to_sink(evaluator,[PatternCase('a',{})],sink=CallerSink(native),model_identity='m',mesh_identity='s')
         assert path.read_bytes()==previous
         assert native.diagnostics['state']=='aborted'
@@ -154,9 +154,9 @@ def test_callback_mutation_refuses_normal_archive_publication(tmp_path,monkeypat
 def test_native_cancel_is_outside_owned_scope_and_no_valid_archive(tmp_path,execution):
     from anyfesolver import SolveCancelled
     from anyfesolver.prepared_static_recovery import _OWNED_RECOVERY_SCOPE
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    import anypost
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    import anypostfe
     class Token:
         armed=False
         def raise_if_cancelled(self,stage):
@@ -165,7 +165,7 @@ def test_native_cancel_is_outside_owned_scope_and_no_valid_archive(tmp_path,exec
     token=Token();path=tmp_path/'cancel.h5'
     with prepare(False,numerical_affinity_fallback=True,cancellation_token=token) as evaluator:
         token.armed=True
-        with pytest.raises(SolveCancelled),anypost.ArchiveSink(path) as sink:
+        with pytest.raises(SolveCancelled),anypostfe.ArchiveSink(path) as sink:
             export_recovery_capsule_to_sink(evaluator,[PatternCase('a',{})],sink=sink,model_identity='m',mesh_identity='s',cancellation_token=token,recovery_execution=execution)
         assert not path.exists() and sink.diagnostics['state']=='aborted'
         assert evaluator.diagnostics()['cases_certified']==0
@@ -174,13 +174,13 @@ def test_native_cancel_is_outside_owned_scope_and_no_valid_archive(tmp_path,exec
 @pytest.mark.parametrize('execution',['auto','records'])
 @pytest.mark.parametrize('at',['pre','case','stored'])
 def test_public_cancel_never_replaces_previous_destination(tmp_path,execution,at):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    import anypost
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    import anypostfe
     from anyfesolver import CancellationToken,SolveCancelled
     token=CancellationToken();path=tmp_path/'previous.h5';path.write_bytes(b'previous')
     with prepare(False,numerical_affinity_fallback=True) as evaluator:
-        native=anypost.ArchiveSink(path)
+        native=anypostfe.ArchiveSink(path)
         class Sink:
             capsule_begin=native.capsule_begin
             capsule_end=native.capsule_end
@@ -216,9 +216,9 @@ def test_memory_export_observes_its_token_not_preparation_token(execution):
 
 
 def test_export_token_cannot_mutate_response_authority(tmp_path):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    import anypost
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    import anypostfe
     from anyfesolver.prepared_static_recovery import _OWNED_RECOVERY_SCOPE
     with prepare(False,numerical_affinity_fallback=True) as evaluator:
         class Token:
@@ -226,7 +226,7 @@ def test_export_token_cannot_mutate_response_authority(tmp_path):
                 assert _OWNED_RECOVERY_SCOPE.get() is None
                 evaluator._numerical_affinity_fallback=False
         path=tmp_path/'mutation.h5'
-        with pytest.raises(PreparedStaticCapabilityError,match='option binding changed'),anypost.ArchiveSink(path) as sink:
+        with pytest.raises(PreparedStaticCapabilityError,match='option binding changed'),anypostfe.ArchiveSink(path) as sink:
             export_recovery_capsule_to_sink(evaluator,[PatternCase('a',{})],sink=sink,model_identity='m',mesh_identity='s',cancellation_token=Token())
         assert not path.exists()
 
@@ -257,22 +257,22 @@ def test_actual_unrelated_shell_basis_survives_beam_native_namespace():
 
 def test_native_metadata_and_numeric_workspace_obey_resource_policy(tmp_path):
     from anyfesolver.recovery import ResourcePolicyError
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    import anypost
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    import anypostfe
     with pytest.raises(ResourcePolicyError):prepare(False,numerical_affinity_fallback=True,resource_config=ResourceConfig(memory_limit_bytes=1))
     with prepare(False,numerical_affinity_fallback=True) as evaluator:
         evaluator._resource_config=ResourceConfig(memory_limit_bytes=1)
         path=tmp_path/'resource.h5'
-        with pytest.raises(ResourcePolicyError),anypost.ArchiveSink(path) as sink:
+        with pytest.raises(ResourcePolicyError),anypostfe.ArchiveSink(path) as sink:
             export_recovery_capsule_to_sink(evaluator,[PatternCase('a',{})],sink=sink,model_identity='m',mesh_identity='s')
         assert not path.exists() and evaluator._numeric_export_plan is None
 
 
 def test_source_principal_refusal_and_public_extreme_certification_refusal(tmp_path):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    import anypost,json
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    import anypostfe,json
     from anyfesolver.prepared_static_numeric import source_fields
     from anyfesolver.prepared_static_loads import PreparedStaticError
     from test_result_capsule_export import _rotated_shell_model
@@ -289,7 +289,7 @@ def test_source_principal_refusal_and_public_extreme_certification_refusal(tmp_p
             stress_execution='certified_library',numerical_affinity_fallback=True,
             recovery_config=RecoveryConfig(include_stresses=True,components=('principal_stresses_top',))) as evaluator:
         path=tmp_path/'principal.h5';path.write_bytes(b'previous')
-        with np.errstate(over='ignore',invalid='ignore'),pytest.raises(PreparedStaticError) as caught,anypost.ArchiveSink(path) as sink:
+        with np.errstate(over='ignore',invalid='ignore'),pytest.raises(PreparedStaticError) as caught,anypostfe.ArchiveSink(path) as sink:
             export_recovery_capsule_to_sink(evaluator,[PatternCase('extreme',{'p':1.e303})],sink=sink,model_identity='m',mesh_identity='s')
         assert path.read_bytes()==b'previous' and sink.diagnostics['state']=='aborted'
         failure=json.loads(next(tmp_path.glob('principal.h5.*.failure.json')).read_text())
@@ -312,16 +312,16 @@ def test_native_canonical_case_preserves_original_route_and_bits():
 
 @pytest.mark.parametrize('mixed',[False,True])
 def test_actual_archive_sink_native_complete_rows_roundtrip(tmp_path,mixed):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    import anypost
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    import anypostfe
     cases=[PatternCase('baseline',{}),PatternCase('native',{'p2':-1.7,'p0':.2})]
     with prepare(mixed,numerical_affinity_fallback=True) as evaluator:
         original=export_recovery_capsule(evaluator,cases,model_identity='m',mesh_identity='s',recovery_execution='records')
         path=tmp_path/'native.h5'
-        with anypost.ArchiveSink(path) as sink:
+        with anypostfe.ArchiveSink(path) as sink:
             export_recovery_capsule_to_sink(evaluator,cases,sink=sink,model_identity='m',mesh_identity='s')
-        with anypost.open_results(path) as reader:
+        with anypostfe.open_results(path) as reader:
             for index,case in enumerate(cases):
                 for descriptor in original['descriptors']:
                     key=descriptor['key']

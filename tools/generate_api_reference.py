@@ -185,6 +185,7 @@ ENTRY_MODULES = {
     },
     "Floating bodies (development)": {
         "floating_response": "FLOATING_RESPONSE.md",
+        "floating_waterline": "FLOATING_RESPONSE.md",
         "floating_transient": "FLOATING_RESPONSE.md",
         "floating_pressure_regions": "FLOATING_RESPONSE.md",
     },

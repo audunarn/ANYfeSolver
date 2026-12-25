@@ -64,7 +64,7 @@ candidate plan before implementation consumes the remaining budget.
 
 1. `result_capsule.py`: new private helper `_model_recovery_metadata(...)`
    building a once-per-model plain-JSON mapping, emitted under the new
-   header key `model_recovery_metadata` (ANYpost preserves header
+   header key `model_recovery_metadata` (ANYpostFE preserves header
    extensions under `source_metadata`; no sibling change needed):
    - `frames`: convention label + per-element 3x3 nested lists (exact
      source floats, from the private owners only).
