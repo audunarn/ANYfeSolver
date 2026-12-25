@@ -125,6 +125,7 @@ class NativeCylinderAnalysis:
             raise ValueError('cylinder owner supports nodal dead forces only')
         self.native = NativeBeamAnalysis(definitions, boundaries, retained_refinement=True)
         self.context = Context(self.native.model, program)
+        self._mechanics = (self.native, self.context)
         self.program = program
         self.contacts = contacts
         for (eid, element), contact in zip(self.context.elements, contacts):
@@ -161,8 +162,11 @@ class NativeCylinderAnalysis:
             stages=self.stages, program=self.program))
 
     def _guard(self):
-        self.native._guard()
-        self.context.guard()
+        native, context = self._mechanics
+        if self.native is not native or self.context is not context:
+            raise ValueError('frozen cylinder owner changed')
+        native._guard()
+        context.guard()
         if self._stage_contacts[-1] is not self.contacts or self._identity() != self.identity:
             raise ValueError('frozen cylinder owner changed')
         if sha(self.initial) != self.initial_identity:
@@ -326,6 +330,8 @@ class NativeCylinderAnalysis:
             if t not in cache:
                 cache[t] = self._gap(self._advance(start, step*t))
             return cache[t]
+        if not gap_at(0.) >= -limit:
+            return False
         stack = [(0., 1.)]
         visits = 0
         while stack:

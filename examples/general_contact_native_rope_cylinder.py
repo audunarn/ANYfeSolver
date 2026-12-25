@@ -1,4 +1,7 @@
-"""Bounded development case; prints JSON even when the physical solve fails."""
+"""Slack helix, 10 N: an open problem that does not converge yet.
+
+Prints JSON also when the solve fails. See docs/NATIVE_ROPE_CYLINDER_DEV.md.
+"""
 import json
 import os
 from math import pi

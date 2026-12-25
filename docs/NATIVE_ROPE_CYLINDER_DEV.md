@@ -9,7 +9,7 @@ the public contact interface and carries no engineering qualification.
 | `general_contact/native_retained_cylinder.py` | contact energy, force and stiffness of one element |
 | `general_contact/native_retained_cylinder_static.py` | connected static solution |
 | `examples/general_contact_native_rope_s355_pole.py` | rope pulled 180 degrees around a pole, 1 kN |
-| `examples/general_contact_native_rope_cylinder.py` | one full helical turn, 10 N |
+| `examples/general_contact_native_rope_cylinder.py` | one full helical turn, 10 N; **does not converge**, see below |
 
 ## Contact
 
@@ -42,7 +42,13 @@ what is accepted:
    not a usable rotation, stations within the working limit of the surface
    resist normal motion while the direction is computed.
 
-A load step that fails is halved, at most six times.
+A load step that fails at the lowest contact stiffness is halved, at most six
+times. A failure while the stiffness is raised stops the solution. The last
+accepted state is always returned.
+
+The line search is a means to reach equilibrium, not a proof that the energy
+falls in every step: the integration error it allows for is an estimate. An
+accepted state is in equilibrium, but is not checked for stability.
 
 ## Why the first version did not converge
 
@@ -55,7 +61,36 @@ now declares 1e11 N/m2; the limit is unchanged.
 
 ## Results, 2026-12-25
 
-@@RESULTS@@
+Rope pulled 180 degrees around the pole, 1 kN, contact stiffness 1e11 N/m2, all
+load steps completed:
+
+| Elements | Force on pole (N) | Tip movement (mm) | Largest penetration (um) | Time (s) |
+|---|---|---|---|---|
+| 12 | 1919.59 | 339.35 | 3.92 | 117 |
+| 16 | 1949.10 | 344.94 | 3.89 | 124 |
+| 24 | 1989.10 | 352.31 | 3.90 | 196 |
+| ideal rope without bending stiffness | 2000 | 356.65 | 0 | |
+
+With 24 elements the force is 0.54 % and the tip movement 1.2 % below the ideal
+rope, and both approach it as the mesh is refined. A contact stiffness of 3e10
+instead of 1e11 changes them by 0.0012 % and 0.003 %. The rope tension at the
+clamp is 989 N, 11 N below the pulled end, which is a mesh error since there is
+no friction. The 24-element state was checked separately to be an energy
+minimum.
+
+## Known limit: the slack helix
+
+The helix example does not converge. All load steps from 5 N down to 0.08 N
+fail, the run ends as `failed` after about 13 minutes, and no load is accepted.
+Holding only the stations that move towards the surface, and limiting the
+rotation of each step, did not help in short trials on 2026-12-25. The method is
+therefore shown to work only for a rope that the load pulls tight. The example
+is kept as the test case for that open problem.
+
+The first version did reach 10 N on this case, in 612 s and with 7.3 um
+penetration, by solving a constrained problem for each trial step. That code was
+removed because it did not carry the pole case beyond 62.5 N. It is in the git
+history at commit 93d8f5431.
 
 ## Running
 

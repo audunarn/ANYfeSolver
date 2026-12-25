@@ -195,13 +195,31 @@ def test_mutation_in_atomic_callback_rolls_back():
     assert run.accepted is a.initial
 
 
-def test_model_mutation_in_callback_returns_accepted_prefix():
-    a=owner()
+@pytest.mark.parametrize('commit',(1,3))
+def test_model_mutation_in_callback_returns_accepted_prefix(commit):
+    # Commits: unloaded state, first target, second target.
+    a=owner(targets=(.5,1.)); seen=[]
     class Token:
         def raise_if_cancelled(self,stage):
-            if stage=='cylinder atomic commit': a.native.model.mesh.nodes[1].x+=.01
+            if stage=='cylinder atomic commit':
+                seen.append(stage)
+                if len(seen)==commit: a.native.model.mesh.nodes[1].x+=.01
     run=a.solve(cancellation_token=Token())
-    assert run.status=='failed' and run.accepted is a.initial
+    assert run.status=='failed' and len(seen)==commit
+    if commit==1: assert run.accepted is a.initial
+    else: assert run.accepted.completed_targets==1 and run.accepted.diagnostics['parameter']==.5
+
+
+@pytest.mark.parametrize('name',('native','context'))
+def test_replaced_mechanics_in_callback_refused(name):
+    # An equal copy is still a different object: the contacts are bound to the first.
+    a=owner();other=getattr(owner(),name)
+    class Token:
+        def raise_if_cancelled(self,stage):
+            if stage=='cylinder trial': setattr(a,name,other)
+    run=a.solve(cancellation_token=Token())
+    assert run.status=='failed' and 'changed' in run.failure
+    assert run.accepted.completed_targets==0
 
 
 def test_initial_reference_clearance_and_controls():
@@ -372,6 +390,13 @@ def test_swept_bounds_enclose_the_helical_path():
         sharpest=max(sharpest,np.max(np.linalg.norm(after-2*here+before,axis=1))/h**2)
     assert .3*speed<fastest<=speed*(1+1e-5)
     assert .1*acceleration<sharpest<=acceleration*(1+1e-4)
+
+
+def test_swept_path_must_start_within_the_limit(monkeypatch):
+    a=owner(curved=True);start=a.initial.mechanical;step=np.zeros(a.context.count);step[6]=1e-6
+    assert a._swept(start,step,a.gap_tolerance,None)
+    monkeypatch.setattr(a,'_gap',lambda state: -2*a.gap_tolerance if state.positions[1,0]==start.positions[1,0] else 1.)
+    assert not a._swept(start,step,a.gap_tolerance,None)
 
 
 def test_proximity_stiffness_is_normal_semidefinite_and_local():
