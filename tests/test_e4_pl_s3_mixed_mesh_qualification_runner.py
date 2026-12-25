@@ -45,7 +45,7 @@ def _source_paths() -> list[Path]:
         ROOT / "src",
         GITHUB_ROOT / "ANYgeometry" / "src",
         GITHUB_ROOT / "ANYmaterial" / "src",
-        GITHUB_ROOT / "ANYmesh" / "src",
+        GITHUB_ROOT / "ANYmesher" / "src",
         GITHUB_ROOT / "ANYfileIO" / "src",
     ]
     return [path for path in candidates if path.is_dir()]

@@ -328,7 +328,7 @@ def test_runtime_has_no_solver_or_scipy_dependency():
             if re.match(r'(import|from)\s+', stripped):
                 assert 'scipy' not in stripped, (source.name, line)
                 assert 'anyfesolver.' not in stripped and 'anyfesolver ' not in stripped.replace('anyfesolver_results', ''), (source.name, line)
-                assert 'ANYfem' not in stripped and 'ANYpost' not in stripped, (source.name, line)
+                assert 'ANYfem' not in stripped and 'anypost' not in stripped.lower(), (source.name, line)
 
 
 def test_errors_are_typed():

@@ -314,8 +314,8 @@ development, integration and release step.
 
 ## Use from an LLM (MCP)
 
-The package registers the `solver` domain for the `anymcp` host (entry point
-group `anymcp.providers`). It offers read-only `status`, `element_types` and
+The package registers the `solver` domain for the `anyxmcp` host (entry point
+group `anyxmcp.providers`). It offers read-only `status`, `element_types` and
 `capabilities`.
 
 Limits: nothing is solved and no model is accepted. A solver model is a set of

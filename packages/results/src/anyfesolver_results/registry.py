@@ -1,6 +1,6 @@
 """Closed derived-operation registry owned by the anyfesolver-results runtime.
 
-ANYpost resolves dependencies and calls :func:`derive_field`; the physics and
+ANYpostFE resolves dependencies and calls :func:`derive_field`; the physics and
 the complete set of admitted operations live here.  No operation may be added
 without an adopted solver contract, and no unqualified or fabricated quantity
 (for example a zero-valued Hill utilisation) is registered.

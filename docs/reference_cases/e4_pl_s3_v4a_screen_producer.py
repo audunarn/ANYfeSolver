@@ -30,7 +30,7 @@ for _path in (
     ECOSYSTEM_ROOT / "ANYfileIO" / "src",
     ECOSYSTEM_ROOT / "ANYmaterial" / "src",
     ECOSYSTEM_ROOT / "ANYgeometry" / "src",
-    ECOSYSTEM_ROOT / "ANYmesh" / "src",
+    ECOSYSTEM_ROOT / "ANYmesher" / "src",
     REFERENCE,
 ):
     if _path.is_dir() and str(_path) not in sys.path:

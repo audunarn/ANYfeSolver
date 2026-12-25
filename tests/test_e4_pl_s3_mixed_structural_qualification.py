@@ -33,7 +33,7 @@ def _source_paths() -> list[Path]:
         ROOT / "src",
         GITHUB_ROOT / "ANYgeometry" / "src",
         GITHUB_ROOT / "ANYmaterial" / "src",
-        GITHUB_ROOT / "ANYmesh" / "src",
+        GITHUB_ROOT / "ANYmesher" / "src",
         GITHUB_ROOT / "ANYfileIO" / "src",
         REFERENCE_CASES,
     ]

@@ -369,16 +369,30 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
 
     ci_header, ci_jobs = ci.split("jobs:\n", maxsplit=1)
     assert ci_header == (
-        "name: Tests\n\non:\n  push:\n    branches: [main]\n"
-        "  pull_request:\n  workflow_dispatch:\n\n"
-        "env:\n  PIP_CONSTRAINT: ${{ github.workspace }}/.github/ci-constraints.txt\n\n"
-        "# Superseded pull-request runs are cancelled.  A re-run attempt and every other run (main pushes, tags, schedules,\n"
-        "# dispatches) gets a group of its own, so it is never cancelled or replaced by a newer run.\n"
+        "name: Tests\n"
+        "\n"
+        "# The full tests.  Pull requests get light-checks.yml; start this workflow once on the final head of a pull request:\n"
+        "#   gh workflow run ci.yml --ref <branch>\n"
+        "# After the merge, `decide` skips the tests on main only if exactly these files passed them (docs/QUALITY_CONTROL.md).\n"
+        "on:\n"
+        "  push:\n"
+        "    branches: [main]\n"
+        "  workflow_dispatch:\n"
+        "\n"
+        "permissions:\n"
+        "  contents: read\n"
+        "\n"
+        "env:\n"
+        "  PIP_CONSTRAINT: ${{ github.workspace }}/.github/ci-constraints.txt\n"
+        "\n"
+        "# Every run has a group of its own, so it is never cancelled or replaced by a newer run.\n"
         "concurrency:\n"
-        "  group: ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}\n"
-        "  cancel-in-progress: true\n\n"
+        "  group: ci-run-${{ github.run_id }}-${{ github.run_attempt }}\n"
+        "  cancel-in-progress: false\n"
+        "\n"
     )
     assert re.findall(r"(?m)^  ([a-z0-9-]+):\n", ci_jobs) == [
+        "decide",
         "license",
         "resolver",
         "pytest",
@@ -542,7 +556,7 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
             ".ecosystem/ANYgeometry",
         ),
         (
-            "audunarn/ANYmesh",
+            "audunarn/ANYmesher",
             "2ccef378c3efb4ba3a9957b9ab896ac8fc454b9d",
             ".ecosystem/ANYmesh",
         ),
@@ -566,7 +580,7 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
                 ".ecosystem/ANYgeometry",
             ),
             (
-                "audunarn/ANYmesh",
+                "audunarn/ANYmesher",
                 "${{ matrix.anymesher-ref }}",
                 ".ecosystem/ANYmesh",
             ),
@@ -579,7 +593,7 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
                 ".ecosystem/ANYgeometry",
             ),
             (
-                "audunarn/ANYmesh",
+                "audunarn/ANYmesher",
                 "${{ matrix.anymesher-ref }}",
                 ".ecosystem/ANYmesh",
             ),
@@ -593,7 +607,7 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
     development_checkouts = [
         current_checkouts[0],
         ("audunarn/ANYgeometry", "ebbe0e3b500a3f0cfcc62059c3dac4b0ac178b6c", ".ecosystem/ANYgeometry"),
-        ("audunarn/ANYmesh", "b6f7cf466865b1c4c34b8e5511ace97d00290f6c", ".ecosystem/ANYmesh"),
+        ("audunarn/ANYmesher", "b6f7cf466865b1c4c34b8e5511ace97d00290f6c", ".ecosystem/ANYmesh"),
         ("audunarn/ANYfileIO", "fb11ea83656b427485f48fca9f7306c32658a672", ".ecosystem/ANYfileIO"),
     ]
     assert checkout_pattern.findall(job_block(ci, "pytest")) == development_checkouts
@@ -888,8 +902,9 @@ def test_workflows_pin_compatibility_graph_and_actions() -> None:
         'ANYfeSolver", os.environ.get("SOLVER_VERSION", "0.5.1")',
         'ANYfeSolver-results", os.environ.get("RESULTS_VERSION", "2.2.0")',
         "git merge-base --is-ancestor",
-        "actions/workflows/ci.yml/runs?head_sha=",
-        'run["head_branch"] == "main"',
+        # The rules themselves are tested in test_ci_evidence.py.
+        'run: python scripts/ci_evidence.py release --sha "$SHA"',
+        "SHA: ${{ steps.identity.outputs.sha }}",
     ):
         assert fragment in validate_block, fragment
 

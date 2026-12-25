@@ -76,9 +76,9 @@ def test_complete_actual_source_fields_and_absent_parity(execution,fixture):
 class FatalObserver(BaseException):pass
 @pytest.mark.parametrize('kind',['ordinary','fatal','array','mapping','cancel','authority'])
 def test_observer_abort_preserves_primary_target_and_diagnostics(tmp_path,kind):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    from anypost import ArchiveSink
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    from anypostfe import ArchiveSink
     path=tmp_path/'prior.h5';path.write_bytes(b'previous target')
     token=CancellationToken();failure=RuntimeError('observer original') if kind=='ordinary' else FatalObserver('observer fatal')
     original_add=np.add
@@ -120,9 +120,9 @@ def test_invalid_observer_typed_refusal():
 
 @pytest.mark.parametrize('secondary',['cancel','authority'])
 def test_original_observer_error_remains_primary_with_secondary(tmp_path,secondary):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    from anypost import ArchiveSink
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    from anypostfe import ArchiveSink
     path=tmp_path/'prior.h5';path.write_bytes(b'prior')
     token=CancellationToken();primary=FatalObserver('primary observer error');original=np.add
     def observer(payload):
@@ -209,9 +209,9 @@ def test_readonly_array_header_mutation_also_refuses(mutation):
 
 @pytest.mark.parametrize('name',['values','associations','native_ordinals'])
 def test_stride_mutation_aborts_and_preserves_old_target(tmp_path,name):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    from anypost import ArchiveSink
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    from anypostfe import ArchiveSink
     path=tmp_path/'prior.h5';path.write_bytes(b'old target')
     def observer(payload):payload['fields']['displacement:UX'][name].strides=(0,)
     with prepare_static_response_evaluator(_bar(),{'p':_case(1).load_case},stress_execution='certified_library',
@@ -306,9 +306,9 @@ def test_batch_ledger_counts_python_containers_and_scalar_records():
 @pytest.mark.parametrize('name',['values','associations','native_ordinals'])
 @pytest.mark.parametrize('primary_failure',[False,True])
 def test_intermediate_base_replacement_second_callback_refuses(tmp_path,name,primary_failure):
-    if find_spec("anypost") is None:
-        pytest.importorskip("anypost")
-    from anypost import ArchiveSink
+    if find_spec("anypostfe") is None:
+        pytest.importorskip("anypostfe")
+    from anypostfe import ArchiveSink
     path=tmp_path/'prior.h5';path.write_bytes(b'old target')
     snapshots=[];primary=FatalObserver('original observer failure');cause=ValueError('original cause')
     primary.__cause__=cause

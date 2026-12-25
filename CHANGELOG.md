@@ -2,6 +2,26 @@
 
 ## 0.5.1 - release candidate
 
+### Continuous integration
+
+- Pull requests run light checks; the full tests are started by hand on the
+  final head and must pass before the merge.
+  A push to main skips them only when exactly the same files already passed all
+  jobs, and publishing now checks that the jobs really ran. See
+  [quality control](docs/QUALITY_CONTROL.md).
+
+### Relative waterline over a time interval
+
+- Add `anyfesolver.floating_waterline`: `relative_waterline_history` bounds the
+  water level relative to a moving hull over a whole time interval, not only at
+  output times, and refuses when a clearance is reached or cannot be decided.
+  No existing result changes.
+
+### Names of the neighbouring packages
+
+- Workflows, tests, scripts and comments use the current names `ANYmesher`
+  (repository) and `anypostfe` (package). No solver code changes.
+
 ### Documentation and API structure
 
 - Add an [API reference](docs/API.md), generated from the source by
@@ -61,7 +81,7 @@
 
 ### Other changes
 
-- Add the read-only `solver` domain for the `anymcp` MCP host
+- Add the read-only `solver` domain for the `anyxmcp` MCP host
   (`anyfesolver.mcp_provider`): runtimes, element formulations and declared
   capabilities. Nothing is solved; no new dependency.
 - `CapacityWorkflowConfig` refuses `copy_model=False`, which changed the caller's
