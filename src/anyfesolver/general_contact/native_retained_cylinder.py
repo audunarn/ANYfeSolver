@@ -132,108 +132,25 @@ class NativeRetainedCylinder:
         rounding=512*np.finfo(float).eps*max(1.,float(np.max(np.abs(high))),self.radius+self.cylinder_radius)
         return minimum-self.radius-self.cylinder_radius-rounding
 
-    def predictive_linearization(self, high, low, rotations,
-                                 predicted_high, predicted_low, predicted_rotations, *, include_active=False,
-                                 linear_direction=None,quadrature_order=8):
-        """Affine impending-contact step aid; never physical force or storage.
+    def proximity_stiffness(self, high, low, rotations, distance):
+        """Normal stiffness (24,24) of stations closer than ``distance``.
 
-        Positive Gauss weights give a PSD CURRENT normal Jacobian term. The
-        positive current-gap offset closes an open gap rather than anchoring it.
-        Selection follows a supplied predicted configuration; exact work and
-        all acceptance checks continue to use evaluate(), unmodified.
+        Only for choosing a search direction when a slack rope merely touches
+        the cylinder. It is positive semidefinite and carries no force, energy
+        or acceptance decision; those always come from ``evaluate``.
         """
         high,low,rotations=self._state(high,low,rotations)
-        ph,pl,pr=self._state(predicted_high,predicted_low,predicted_rotations)
-        exclusion=self.radius+self.cylinder_radius
-        matrix=np.zeros((42,42)); offset=np.zeros(42); length=0.; stations=[]
-        if quadrature_order not in (8,16): raise ValueError('bounded predictive quadrature order')
-        points,weights=np.polynomial.legendre.leggauss(quadrature_order)
+        matrix=np.zeros((24,24)); exclusion=self.radius+self.cylinder_radius
         for cell in (0,1):
-            predicted=self._polynomial(ph,pl,pr,cell)-exclusion**2
-            current=self._polynomial(high,low,rotations,cell)-exclusion**2
-            # Once a candidate direction exists, its actual affine fronts
-            # replace the obsolete nonlinear Newton-prediction partitions.
-            cuts=sorted(set([0.,*(self._roots(predicted) if linear_direction is None else []),
-                *self._roots(current),1.]))
-            if linear_direction is not None:
-                cuts=sorted(set([*cuts,*self._linearized_gap_cuts(high,low,rotations,cell,linear_direction)]))
-            stable_current=self._stable_coefficients(current)
-            for left,right in zip(cuts,cuts[1:]):
-                # Retain every currently open region. Predicted roots refine
-                # the positive-weight rule but do not exclude newly active sites.
-                if right<=left: continue
-                for point,weight in zip(points,weights):
-                    t=(left+right)*.5+(right-left)*.5*point
-                    # Retain tiny panels and their weight. At a half-cell end,
-                    # binary64 conversion can round xi to the excluded seam;
-                    # use the nearest admissible abscissa, not a dropped panel.
-                    xi=float(np.clip(float(cell-1+t),np.nextafter(float(cell-1),float(cell)),
-                        np.nextafter(float(cell),float(cell-1))))
-                    t=xi-(cell-1)
-                    station=NativeRetainedRoundStation(self.element_id,self.reference,
-                        xi,self.radius,0.).evaluate(high,low,rotations)
-                    p=station.centerline_position; radial=float(np.linalg.norm(p[:2]))
-                    if radial<=1e-10: raise ValueError('predictive cylinder axis singularity')
-                    gap=self._stable_value(stable_current,t)/(radial+exclusion)
-                    if not include_active and gap<=0.: continue
-                    normal=np.array([p[0]/radial,p[1]/radial,0.])
-                    j=station.centerline_geometric_jacobian.T@normal
-                    measure=(right-left)*.5*weight*self.reference.jacobian(float(cell-1+t))
-                    matrix[:24,:24]+=self.stiffness*measure*np.outer(j,j)
-                    offset[:24]+=self.stiffness*measure*gap*j
-                    length+=measure
-                    stations.append((_owned(j),gap,measure))
-        self.guard()
-        return _owned(matrix),_owned(offset),float(length),tuple(stations)
-
-    def _linearized_gap_cuts(self,high,low,rotations,cell,direction):
-        """Isolate affine fronts using extrema, without integrating every extremum.
-
-        The unsquared signed gap on monotonic intervals resolves narrow negative
-        pockets that both Gauss rules could otherwise miss. Squared-equation
-        candidates supplement isolation, but are never accepted by proximity
-        alone and their extraneous negative-radius branch is excluded.
-        """
-        from scipy.optimize import brentq
-        points=[];velocities=[]
-        for t in (0.,.5,1.):
-            points.append(self.centerline(high,low,rotations,cell,t)[:2])
-            lift=rotations[cell]@self.reference.half_cell_lift(cell,t)
-            velocity=(1-t)*direction[6*cell:6*cell+3]+t*direction[6*(cell+1):6*(cell+1)+3]
-            velocity=velocity+np.cross(direction[18+3*cell:21+3*cell],lift)
-            velocities.append(velocity[:2])
-        def coefficients(values):
-            first,middle,last=values;a=2*(last-2*middle+first)
-            return np.array([first,last-first-a,a])
-        p=coefficients(points);v=coefficients(velocities)
-        s=self._polynomial(high,low,rotations,cell)
-        u=np.polynomial.Polynomial(sum((np.convolve(p[:,axis],v[:,axis]) for axis in (0,1)),np.zeros(5)))
-        exclusion=self.radius+self.cylinder_radius
-        equation=(s+u)*(s+u)-exclusion**2*s
-        extrema=s*s.deriv()+2*s*u.deriv()-u*s.deriv()
-        current=self._stable_coefficients(s-exclusion**2);velocity=self._stable_coefficients(u)
-        def gap(t):
-            rho=float(np.linalg.norm(self.centerline(high,low,rotations,cell,t)[:2]))
-            return self._stable_value(current,t)/(rho+exclusion)+self._stable_value(velocity,t)/rho
-        isolation=[0.,*self._roots(extrema),1.]
-        for root in self._roots(equation):
-            if (s+u)(root)<0.: continue
-            for _ in range(6):
-                rho=float(np.sqrt(max(float(s(root)),np.finfo(float).tiny)))
-                derivative=float(s.deriv()(root)/(2*rho)+u.deriv()(root)/rho-u(root)*s.deriv()(root)/(2*rho**3))
-                if abs(derivative)<=1e-16: break
-                proposal=root-gap(root)/derivative
-                if not 0.<proposal<1. or abs(gap(proposal))>=abs(gap(root)): break
-                root=float(proposal)
-            if abs(gap(root))<=1e-8: isolation.append(root)
-        isolation=sorted(set(isolation));values=[gap(t) for t in isolation]
-        if not np.isfinite(values).all(): raise ValueError('nonfinite affine contact front')
-        cuts=[t for t,value in zip(isolation,values) if value==0. and 0.<t<1.]
-        for left,right,gl,gr in zip(isolation,isolation[1:],values,values[1:]):
-            if (gl<0.<gr) or (gr<0.<gl):
-                cuts.append(float(brentq(gap,left,right,xtol=np.nextafter(0.,1.),
-                    rtol=4*np.finfo(float).eps,maxiter=100)))
-        return sorted(set(cuts))
+            for point,weight in zip(*np.polynomial.legendre.leggauss(8)):
+                xi=float(cell-1+.5*(1+point))
+                station=NativeRetainedRoundStation(self.element_id,self.reference,xi,self.radius,0.).evaluate(high,low,rotations)
+                p=station.centerline_position; radial=float(np.linalg.norm(p[:2]))
+                if radial<=1e-10: raise ValueError('cylinder axis singularity')
+                if radial-exclusion>=distance: continue
+                g=station.centerline_geometric_jacobian.T@np.array([p[0]/radial,p[1]/radial,0.])
+                matrix+=self.stiffness*.5*weight*self.reference.jacobian(xi)*np.outer(g,g)
+        return _owned(matrix)
 
     def evaluate(self, high, low, rotations):
         high,low,rotations=self._state(high,low,rotations)

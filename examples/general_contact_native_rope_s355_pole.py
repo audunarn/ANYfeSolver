@@ -12,18 +12,20 @@ from anyfesolver._ge_beam3_native_line_loading import LinePattern
 from anyfesolver._ge_beam3_retained_nodal_loading import NodalDeadForces,Program
 from anyfesolver.boundary import BoundaryCondition
 from anyfesolver.general_contact.native_retained_cylinder import NativeRetainedCylinder
-from anyfesolver.general_contact.native_retained_cylinder_static import NativeCylinderAnalysis,AdaptiveCylinderControls
+from anyfesolver.general_contact.native_retained_cylinder_static import NativeCylinderAnalysis,ContactStages
 
 TARGET_FORCE_N=1000.
 CONTACT_HEIGHT_M=4.5
 
 
-def reference_geometry():
-    """6 straight +12 C1 quadratic arc +6 straight elements; 1 m tangent legs."""
-    radius=.255;points=[];tangents=[]
-    for x in np.linspace(1.,0.,13):
+def reference_geometry(elements=24):
+    """1 m straight leg, C1 quadratic 180 degree arc, 1 m straight leg (1:2:1 elements)."""
+    if type(elements) is not int or elements%4 or not 4<=elements<=24:
+        raise ValueError('4..24 elements in multiples of 4 required')
+    radius=.255;points=[];tangents=[];leg=elements//2;arc=elements
+    for x in np.linspace(1.,0.,leg+1):
         points.append([x,radius,CONTACT_HEIGHT_M]);tangents.append([-1.,0.,0.])
-    angles=np.linspace(pi/2,3*pi/2,25);half_angle=pi/24
+    angles=np.linspace(pi/2,3*pi/2,arc+1);half_angle=pi/arc
     mid_radius=radius*(np.cos(half_angle)+1/np.cos(half_angle))/2
     for i,angle in enumerate(angles[1:],1):
         radial=radius if i%2==0 else mid_radius
@@ -31,36 +33,32 @@ def reference_geometry():
         tangents.append([-np.sin(angle),np.cos(angle),0.])
     # Exact tangent-join coordinates avoid a floating sin/cos endpoint offset.
     points[-1]=[0.,-radius,CONTACT_HEIGHT_M];tangents[-1]=[1.,0.,0.]
-    for x in np.linspace(0.,1.,13)[1:]:
+    for x in np.linspace(0.,1.,leg+1)[1:]:
         points.append([x,-radius,CONTACT_HEIGHT_M]);tangents.append([1.,0.,0.])
     second=np.array([0.,0.,1.])
     frames=np.array([np.column_stack((t,second,np.cross(t,second))) for t in tangents])
     return np.array(points),frames
 
 
-def analysis(*,targets=None):
-    points,frames=reference_geometry();radius=.005;E=1e8;nu=.3;density=1100.
+def analysis(elements=24,*,targets=(.25,.5,.75,1.),line_stiffness=1e11,stages=ContactStages()):
+    points,frames=reference_geometry(elements);radius=.005;E=1e8;nu=.3;density=1100.
     G=E/(2*(1+nu));area=pi*radius**2;inertia=pi*radius**4/4;polar=2*inertia
     shear=6*(1+nu)/(7+6*nu)
     section=EllipsoidalGeneralizedSection(np.diag([E*area,shear*G*area,shear*G*area,
         G*polar,E*inertia,E*inertia]),np.eye(6),1e30,1.)
     mass=np.diag([density*area]*3+[density*polar,density*inertia,density*inertia])
     definitions=[];contacts=[]
-    for i in range(24):
+    for i in range(elements):
         ref=CenteredCurvedBeam3ReferenceGeometry(points[2*i:2*i+3],frames[2*i:2*i+3])
         element=NativeGeneralizedStaticElement(i+1,tuple(range(2*i+1,2*i+4)),ref,section,order=4)
         definitions.append(NativeBeamDefinition.capture(element,mass))
         contacts.append(NativeRetainedCylinder(i+1,ref,rope_radius_m=radius,cylinder_radius_m=.25,
-            line_stiffness_n_per_m2=1e9,tolerances=(1e-9,1e-7,1e-4),maximum_intervals=256))
+            line_stiffness_n_per_m2=line_stiffness,tolerances=(1e-9,1e-7,1e-4),maximum_intervals=256))
     anchor=BoundaryCondition('external upper-right clamp',[1],{k:0. for k in ('ux','uy','uz','rx','ry','rz')})
-    program=Program(tuple(float(x) for x in np.linspace(.0625,1.,16)) if targets is None else targets,
-        DistributedPattern(LinePattern(()),()),NodalDeadForces(((49,TARGET_FORCE_N,0.,0.),)))
+    program=Program(targets,
+        DistributedPattern(LinePattern(()),()),NodalDeadForces(((2*elements+1,TARGET_FORCE_N,0.,0.),)))
     return NativeCylinderAnalysis(tuple(definitions),(anchor,),program,tuple(contacts),
-        gap_tolerance_m=1e-5,equilibrium_tolerance=1e-7,maximum_swept_intervals=128,
-        predictive_contact=False,predictive_replacement=False,
-        adaptive_controls=AdaptiveCylinderControls(initial_increment=1e-7,
-            iteration_cost_control=True,secant_initializer=False,proportional_cost_control=True),
-        physical_newton_first=True,physical_newton_lookahead=False,geometric_merit_backtracking=True,primal_energy_merit=True)
+        gap_tolerance_m=1e-5,equilibrium_tolerance=1e-7,stages=stages)
 
 
 def pole_response(force_n,moment_about_origin_nm,*,heights=None):
@@ -134,25 +132,20 @@ def report(owner,run):
             moment_balance_nm=(support_moment+rope_moment+np.cross(s.positions[-1]+s.position_low[-1],load)).tolist())
     return dict(status=run.status,failure=run.failure,owner_identity=owner.identity,engineering_accepted=False,
         target_force_n=TARGET_FORCE_N,accepted_force_n=TARGET_FORCE_N*parameter,completed_targets=accepted.completed_targets,
-        mesh_elements=24,geometry='upper-right external clamp; 1m tangent leg; left180deg C1 wrap; 1m right pull leg; z4.5m',
+        mesh_elements=len(owner.contacts),geometry='upper-right external clamp; 1m tangent leg; left180deg C1 wrap; 1m right pull leg; z4.5m',
         rope=dict(diameter_m=.01,E_pa=1e8,nu=.3,material='effective elastic rod, not calibrated wire rope',
             nominal_1kn_axial_strain=TARGET_FORCE_N/(1e8*pi*.005**2)),
-        reference_arc_midpoint_error_m=.255*(np.cos(pi/24)+1/np.cos(pi/24))/2-.255,
+        reference_arc_midpoint_error_m=.255*(np.cos(pi/len(owner.contacts))+1/np.cos(pi/len(owner.contacts)))/2-.255,
         initial_gap_lower_m=min(w.minimum_gap_m for w in owner.initial.contact),
         accepted_gap_lower_m=min(w.minimum_gap_m for w in accepted.contact),
         initial_penalty_energy_j=sum(w.potential_j for w in owner.initial.contact),
         accepted_penalty_energy_j=sum(w.potential_j for w in accepted.contact),
-        penalty_n_per_m2=1e9,gap_tolerance_m=owner.gap_tolerance,equilibrium_tolerance=owner.equilibrium_tolerance,
+        penalty_n_per_m2=owner.contacts[0].stiffness,gap_tolerance_m=owner.gap_tolerance,equilibrium_tolerance=owner.equilibrium_tolerance,
         deadline_scale=os.environ.get('ANYSOLVER_GE_BEAM3_DEADLINE_SCALE','1'),
-        adaptive_controls=dict(owner.adaptive_controls.__dict__),
-        primal_energy_merit=owner.primal_energy_merit,
-        geometric_merit_backtracking=owner.geometric_merit_backtracking,
-        physical_newton_first=owner.physical_newton_first,
-        physical_newton_lookahead=owner.physical_newton_lookahead,
-        predictive_contact=owner.predictive_contact,predictive_replacement=owner.predictive_replacement,
+        contact_stages=dict(owner.stages.__dict__),
         contact_force_on_rope_n=rope_force.tolist(),contact_moment_on_rope_about_origin_nm=rope_moment.tolist(),
         pole=pole_response(-rope_force,-rope_moment),equilibrium_balance=balance,
-        diagnostics=accepted.diagnostics,last_trial_diagnostics=run.diagnostics,centerline_m=np.array(points).tolist(),
+        diagnostics=accepted.diagnostics,iteration_trace=run.diagnostics["iteration_trace"],centerline_m=np.array(points).tolist(),
         limitations='one-way global pole bending only; external anchor; no gravity/friction/self-contact/local indentation; no engineering acceptance')
 
 

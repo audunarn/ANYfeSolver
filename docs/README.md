@@ -68,6 +68,7 @@ one profile, and the `GENERAL_CONTACT_*` files in the repository root hold the
 programme's goal, plan and execution authority.
 [Elastic sphere on a stiffened panel](ELASTIC_SPHERE_STIFFENED_PANEL.md) is a
 worked development case.
+[Native rope on a rigid cylinder](NATIVE_ROPE_CYLINDER_DEV.md) is a separate private route.
 
 ## Floating bodies and marine mechanics (development)
 

@@ -12,10 +12,10 @@ from anyfesolver._ge_beam3_native_line_loading import LinePattern
 from anyfesolver._ge_beam3_retained_nodal_loading import NodalDeadForces,Program
 from anyfesolver.boundary import BoundaryCondition
 from anyfesolver.general_contact.native_retained_cylinder import NativeRetainedCylinder
-from anyfesolver.general_contact.native_retained_cylinder_static import NativeCylinderAnalysis,AdaptiveCylinderControls
+from anyfesolver.general_contact.native_retained_cylinder_static import NativeCylinderAnalysis,ContactStages
 
 
-def analysis(elements=24, *, targets=None, predictive_contact=False,predictive_replacement=False,adaptive_controls=None):
+def analysis(elements=24, *, targets=(.5,1.), stages=ContactStages((1.,))):
     if type(elements) is not int or not 2<=elements<=24:
         raise ValueError('development mesh must respect default native capacity, 2..24')
     radius=.005; E=1e8; nu=.3; density=1100.; G=E/(2*(1+nu))
@@ -45,12 +45,10 @@ def analysis(elements=24, *, targets=None, predictive_contact=False,predictive_r
         contacts.append(NativeRetainedCylinder(i+1,ref,rope_radius_m=radius,cylinder_radius_m=.5,
             line_stiffness_n_per_m2=1e7,tolerances=(1e-9,1e-7,1e-4),maximum_intervals=256))
     root=BoundaryCondition('clamped',[1],{k:0. for k in ('ux','uy','uz','rx','ry','rz')})
-    program=Program(tuple(float(x) for x in np.linspace(.0625,1.,16)) if targets is None else targets,
+    program=Program(targets,
         DistributedPattern(LinePattern(()),()),NodalDeadForces(((2*elements+1,10.,0.,0.),)))
     return NativeCylinderAnalysis(tuple(definitions),(root,),program,tuple(contacts),
-        gap_tolerance_m=1e-5,equilibrium_tolerance=1e-7,maximum_swept_intervals=128,
-        predictive_contact=predictive_contact,predictive_replacement=predictive_replacement,
-        adaptive_controls=adaptive_controls)
+        gap_tolerance_m=1e-5,equilibrium_tolerance=1e-7,stages=stages)
 
 
 def report(owner,run):
@@ -77,9 +75,7 @@ def report(owner,run):
             support_moment_about_origin_nm=np.sum(reaction[:,3:]+np.cross(state.positions+state.position_low,reaction[:,:3]),axis=0).tolist(),
             force_balance_n=force_error.tolist(),moment_balance_nm=moment_error.tolist())
     return dict(profile=run.profile,status=run.status,failure=run.failure,
-        owner_identity=owner.identity,effective_controls=dict(predictive_contact=owner.predictive_contact,
-            predictive_replacement=owner.predictive_replacement,
-            adaptive=None if owner.adaptive_controls is None else dict(owner.adaptive_controls.__dict__)),
+        owner_identity=owner.identity,contact_stages=dict(owner.stages.__dict__),
         engineering_accepted=False,mesh_elements=len(owner.contacts),originally_proposed_48_elements='not run: default native capacity24',
         deadline_scale=os.environ.get('ANYSOLVER_GE_BEAM3_DEADLINE_SCALE','1'),
         completed_targets=run.accepted.completed_targets,target_force_n=10.,
@@ -94,15 +90,15 @@ def report(owner,run):
         accepted_penalty_energy_j=sum(c.potential_j for c in run.accepted.contact),
         contact_force_on_rope_n=force.tolist(),contact_force_on_cylinder_n=(-force).tolist(),
         contact_moment_on_rope_nm=moment.tolist(),contact_moment_on_cylinder_nm=(-moment).tolist(),
-        diagnostics=run.accepted.diagnostics,equilibrium_balance=balance,last_trial_diagnostics=run.diagnostics,centerline_m=np.array(points).tolist(),
+        diagnostics=run.accepted.diagnostics,equilibrium_balance=balance,iteration_trace=run.diagnostics["iteration_trace"],centerline_m=np.array(points).tolist(),
         self_contact='not modeled; deformed tube self-separation has not been certified; full-wrap engineering acceptance withheld')
 
 
 def main():
+    from anyfesolver._ge_beam3_operator_validation_scope import operator_validation_scope
     try:
-        owner=analysis(predictive_contact=True,predictive_replacement=True,
-            adaptive_controls=AdaptiveCylinderControls())
-        run=owner.solve(); result=report(owner,run)
+        with operator_validation_scope():
+            owner=analysis();run=owner.solve();result=report(owner,run)
     except Exception as error:
         result=dict(status='failed',failure=type(error).__name__+': '+str(error),engineering_accepted=False,
             integration_diagnostics=getattr(error,'integration_diagnostics',None))

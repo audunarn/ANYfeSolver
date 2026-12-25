@@ -19,10 +19,9 @@ def test_u_reference_native_admission_and_zero_load():
     with operator_validation_scope():
         owner=case.analysis(targets=(1e-7,))
         assert len(owner.contacts)==24 and all(k.cylinder_radius==.25 and k.radius==.005 for k in owner.contacts)
-        assert owner.adaptive_controls.initial_increment==1e-7
-        assert owner.physical_newton_first and not owner.predictive_contact and not owner.predictive_replacement
+        assert owner.gap_tolerance==1e-5 and owner.equilibrium_tolerance==1e-7
         state=owner.initial.mechanical
-        _,_,metrics,_,contacts=owner._assemble(state,0.,owner.initial.histories)
+        _,_,metrics,_,contacts=owner._assemble(state,0.,owner.initial.histories,owner.contacts)
         assert max(metrics)<1e-7
         assert min(w.minimum_gap_m for w in contacts)>-1e-9
         assert sum(w.potential_j for w in contacts)<1e-15
@@ -66,3 +65,28 @@ def test_wrench_origin_shift_and_independent_virtual_work():
 def test_pole_wrench_and_height_refusals():
     with pytest.raises(ValueError):case.pole_response([float('nan'),0.,0.],[0.,0.,0.])
     with pytest.raises(ValueError):case.pole_response([0.,0.,0.],[0.,0.,0.],heights=[5.1])
+
+
+def test_rope_slides_around_the_cylinder_to_equilibrium():
+    """Coarse form of the 1 kN case: 8 elements, 250 N, about 80 mm of sliding."""
+    with operator_validation_scope():
+        owner=case.analysis(8,targets=(.25,));run=owner.solve()
+    assert run.status=='completed',run.failure
+    report=case.report(owner,run);force=np.array(report['contact_force_on_rope_n'])
+    assert report['accepted_gap_lower_m']>=-1e-5
+    balance=report['equilibrium_balance']
+    np.testing.assert_allclose([balance['force_balance_n'],balance['moment_balance_nm']],0.,atol=1e-6)
+    # An ideal frictionless rope presses with twice its tension, and stretches T*L/EA.
+    tip=run.accepted.mechanical.positions[-1,0]-1.
+    ideal=250./(1e8*np.pi*.005**2)*(2.+np.pi*.255)
+    assert force[0]==pytest.approx(-500.,rel=.1) and tip==pytest.approx(ideal,rel=.15)
+    print(force,tip,ideal)
+
+
+def test_soft_contact_cannot_meet_the_penetration_limit():
+    """Cause of the first design's failure: at 1e9 N/m2 the equilibrium itself is too deep."""
+    with operator_validation_scope():
+        owner=case.analysis(8,targets=(.25,),line_stiffness=1e9,stages=case.ContactStages((1.,)))
+        run=owner.solve()
+    assert run.status=='failed' and 'exceeds the accepted limit' in run.failure
+    assert run.accepted.completed_targets==0
