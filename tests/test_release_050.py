@@ -213,7 +213,7 @@ def test_publish_workflow_policy() -> None:
     for action in re.findall(r"uses:\s*([^\s]+)", text):
         assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", action), action
     assert "verify_release_050.py" in text and "verify_release_047" not in text
-    assert "ci.yml/runs?head_sha=" in text
+    assert 'run: python scripts/ci_evidence.py release --sha "$SHA"' in text
     assert text.index("Publish missing ANYfeSolver-results files to TestPyPI") < text.index(
         "Publish missing ANYfeSolver files to TestPyPI")
     assert text.index("Publish missing ANYfeSolver-results files to PyPI") < text.index(

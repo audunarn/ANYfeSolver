@@ -1,23 +1,50 @@
 name: Tests
 
+# The full tests.  Pull requests get light-checks.yml; start this workflow once on the final head of a pull request:
+#   gh workflow run ci.yml --ref <branch>
+# After the merge, `decide` skips the tests on main only if exactly these files passed them (docs/QUALITY_CONTROL.md).
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
   PIP_CONSTRAINT: ${{ github.workspace }}/.github/ci-constraints.txt
 
-# Superseded pull-request runs are cancelled.  A re-run attempt and every other run (main pushes, tags, schedules,
-# dispatches) gets a group of its own, so it is never cancelled or replaced by a newer run.
+# Every run has a group of its own, so it is never cancelled or replaced by a newer run.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
-  cancel-in-progress: true
+  group: ci-run-${{ github.run_id }}-${{ github.run_attempt }}
+  cancel-in-progress: false
 
 jobs:
+  decide:
+    name: Is a full run needed?
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      full: ${{ steps.decide.outputs.full }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.14"
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci_evidence.py main-push --sha "$GITHUB_SHA"
+
   license:
     name: License compliance
+    needs: decide
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -30,6 +57,8 @@ jobs:
 
   resolver:
     name: Coordinated PyPI resolver
+    needs: decide
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -49,6 +78,8 @@ jobs:
           ANYmesher==0.5.0 ANYfileio==0.3.3
 
   pytest:
+    needs: decide
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ${{ matrix.os }}
     env:
       Q1M_ANYMATERIAL_ROOT: ${{ github.workspace }}/.ecosystem/ANYmaterial
@@ -180,6 +211,8 @@ jobs:
 
   anymesher-compatibility:
     name: ANYmesher ${{ matrix.anymesher-version }} compatibility
+    needs: decide
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -265,6 +298,8 @@ jobs:
 
   anyfileio-compatibility:
     name: ANYfileio ${{ matrix.anyfileio-version }} compatibility
+    needs: decide
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -341,6 +376,8 @@ jobs:
 
   wheel:
     name: Wheel smoke on ${{ matrix.os }}
+    needs: decide
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -409,6 +446,8 @@ jobs:
           print('wheel import OK', anyfesolver.__version__)"
 
   numba:
+    needs: decide
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -456,6 +495,8 @@ jobs:
       - run: python -m pytest tests/test_batch_b_activation.py tests/test_nonlinear_performance_batch_b.py tests/test_nonlinear_performance_batch_c.py
 
   pardiso:
+    needs: decide
+    if: ${{ !cancelled() && !(needs.decide.result == 'success' && needs.decide.outputs.full == 'false') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

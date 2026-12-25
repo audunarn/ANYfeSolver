@@ -85,29 +85,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.identity.outputs.sha }}
-        run: |
-          set -euo pipefail
-          # Only CI runs of this repository on main for exactly this SHA count.
-          # Pull-request runs and other events are never accepted as evidence.
-          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${SHA}&status=completed&per_page=100" > ci-runs.json
-          python - <<'PY'
-          import json, os, sys
-          runs = json.load(open("ci-runs.json"))["workflow_runs"]
-          sha, repo = os.environ["SHA"], os.environ["GITHUB_REPOSITORY"]
-          trusted = [
-              run for run in runs
-              if run["head_sha"] == sha
-              and run["event"] in ("push", "workflow_dispatch")
-              and run["head_branch"] == "main"
-              and (run.get("head_repository") or {}).get("full_name") == repo
-          ]
-          if not trusted:
-              sys.exit("no trusted CI run exists for the release SHA")
-          latest = max(trusted, key=lambda run: run["created_at"])
-          if latest["conclusion"] != "success":
-              sys.exit(f"latest trusted CI run {latest['id']} concluded {latest['conclusion']}")
-          print(f"CI run {latest['id']} succeeded on {sha}")
-          PY
+        # Only a run on main for exactly this SHA counts, and only if every full test job really passed in it.
+        run: python scripts/ci_evidence.py release --sha "$SHA"
 
   license-gate:
     name: Verify release licensing
