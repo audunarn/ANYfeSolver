@@ -2,6 +2,32 @@
 
 ## 0.5.1 - release candidate
 
+### Shear stress of 8- and 6-node shells (results change)
+
+- The transverse shear strain of 8- and 6-node shells, from which the shear stress
+  is calculated, is now evaluated at the points where the stiffness integrates shear
+  and interpolated from there to the output points. Before, the raw shear strain
+  was read directly at the output points, which in thin plates gave a large false
+  shear that also went into von Mises. Transverse shear strains and resultants of generalized sections, and
+  requests with `natural_points`, are corrected the same way.
+- Example: clamped 6 mm plate strip, 625 mm wide, 14.08 kPa; by hand 0.73 MPa
+  shear and 67.9 MPa von Mises. With 2 / 4 / 8 / 16 eight-node elements across,
+  the shear goes from 145 / 54 / 15 / 4.1 to 0.65 / 0.69 / 0.71 / 0.72 MPa and
+  von Mises from 251 / 97 / 66 / 65 to 40 / 55 / 62 / 65 MPa. At 25 mm the change
+  in von Mises is below 0.3 MPa from 4 elements across.
+- Six-node triangles improve but keep a shear error of their own on coarse meshes
+  (4 across: 20.5 to 5.6 MPa).
+- Limit: a 6- or 8-node element keeps the calculation it had, including any false
+  shear, when two of its surface normals are more than 90 degrees apart. The normals
+  are compared at the nodes, the stiffness points and the standard output points.
+  The same holds when the element is collapsed at a stiffness point.
+  Five or more equal elements around a full circle stay below that. In an element
+  within the limit, a requested `natural_points` entry slightly past 90 degrees from
+  a stiffness point gets a bounded approximation.
+- Unchanged, bit for bit: displacements, stiffness, membrane and bending
+  stresses, the default output of 8-node shells with reduced integration, and all
+  3- and 4-node shells.
+
 ### Continuous integration
 
 - Pull requests run light checks; the full tests are started by hand on the
