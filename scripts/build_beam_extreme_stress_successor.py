@@ -13,6 +13,7 @@ record grants no scientific acceptance.
 
 Usage (repository root):
     python scripts/build_beam_extreme_stress_successor.py --write    # needs the base commit
+        # writes only the record RECORD_SHA256 names; otherwise it prints the new hash
     python scripts/build_beam_extreme_stress_successor.py --check    # freshness, no Git
 """
 from __future__ import annotations
@@ -113,13 +114,22 @@ def beam_extreme_prior(problems: list[str], relative: str, raw: bytes) -> bytes:
     return prior
 
 
+def bound_bytes() -> bytes:
+    """The earlier bytes from Git; only ``--write`` needs them."""
+
+    return subprocess.run(
+        ["git", "-C", str(ROOT), "show", f"{BASE_COMMIT}:{CARRIER}"], check=True, capture_output=True
+    ).stdout
+
+
 def main(argv: list[str]) -> int:
     live = (ROOT / CARRIER).read_bytes()
     if argv == ["--write"]:
-        prior = subprocess.run(
-            ["git", "-C", str(ROOT), "show", f"{BASE_COMMIT}:{CARRIER}"], check=True, capture_output=True
-        ).stdout
-        OUTPUT.write_bytes(canonical(build(prior, live)))
+        data = canonical(build(bound_bytes(), live))
+        if ident(data)["sha256"] != RECORD_SHA256:
+            print(f"PROBLEM: not written; after an independent review pin {ident(data)['sha256']}", file=sys.stderr)
+            return 1
+        OUTPUT.write_bytes(data)
     elif argv != ["--check"]:
         print(__doc__, file=sys.stderr)
         return 2

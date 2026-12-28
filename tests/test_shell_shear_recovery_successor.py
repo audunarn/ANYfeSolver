@@ -39,6 +39,47 @@ def test_unrecorded_live_bytes_are_refused(change):
     assert problems
 
 
+def pass_through(monkeypatch):
+    """Skip the beam record, so that the checks of this record have to refuse."""
+    monkeypatch.setattr(builder, "_beam_extreme", lambda: SimpleNamespace(
+        beam_extreme_prior=lambda problems, relative, data: data))
+
+
+def test_this_record_refuses_unrecorded_bytes_on_its_own(monkeypatch):
+    """Codex review: also inside a span that the reverse patch replaces."""
+    raw = builder._beam_extreme().beam_extreme_prior([], builder.CARRIER, (ROOT / builder.CARRIER).read_bytes())
+    pass_through(monkeypatch)
+    assert not prior(raw)[1]
+    lines = raw.splitlines(keepends=True)
+    start, end, _ = max(json.loads(builder.OUTPUT.read_bytes())["change"]["reverse_line_patch"], key=lambda s: s[1] - s[0])
+    assert end - start > 2
+    inside = b"".join(lines[:start + 1] + [b"# drift\n"] + lines[start + 2:])
+    for changed in (inside, raw + b"# drift\n", raw.replace(b"\r\n", b"\n")):
+        assert prior(changed)[1]
+
+
+def test_write_leaves_the_record_alone_when_anything_differs(tmp_path, monkeypatch):
+    """Codex review: a mismatch must be refused before the reviewed record is replaced."""
+    path = tmp_path / "record.json"
+    path.write_bytes(b"reviewed")
+    monkeypatch.setattr(builder, "OUTPUT", path)
+    genuine = builder.bound_bytes()
+    monkeypatch.setattr(builder, "bound_bytes", lambda: genuine)
+    with monkeypatch.context() as patch:
+        patch.setattr(builder, "RECORD_SHA256", "0" * 64)
+        assert builder.main(["--write"]) == 1 and path.read_bytes() == b"reviewed"
+
+    def refuse(problems, relative, data):
+        problems.append("beam record")
+        return data
+
+    with monkeypatch.context() as patch:
+        patch.setattr(builder, "_beam_extreme", lambda: SimpleNamespace(beam_extreme_prior=refuse))
+        assert builder.main(["--write"]) == 1 and path.read_bytes() == b"reviewed"
+    assert builder.main(["--write"]) == 0
+    assert builder.ident(path.read_bytes())["sha256"] == builder.RECORD_SHA256
+
+
 @pytest.mark.parametrize("where,value", [
     (("schema",), "other"),
     (("result_boundary", "displacements_or_stiffness_changed"), True),
@@ -73,9 +114,7 @@ def test_another_change_with_its_own_matching_record_is_refused(tmp_path, monkey
     assert raw.count(line) == 1
     edited = raw.replace(line, wrong)
     genuine, _ = prior(live)
-    # Past the beam record, so that this record's own pin has to refuse it.
-    monkeypatch.setattr(builder, "_beam_extreme", lambda: SimpleNamespace(
-        beam_extreme_prior=lambda problems, relative, data: data))
+    pass_through(monkeypatch)
     assert not prior(raw)[1]
     path = tmp_path / "record.json"
     path.write_bytes(builder.canonical(builder.build(genuine, edited)))

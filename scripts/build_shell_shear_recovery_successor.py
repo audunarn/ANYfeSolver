@@ -16,6 +16,7 @@ points.  Displacements, stiffness, membrane and bending stresses and every 3- an
 
 Usage (repository root):
     python scripts/build_shell_shear_recovery_successor.py --write    # needs the base commit
+        # writes only the record RECORD_SHA256 names; otherwise it prints the new hash
     python scripts/build_shell_shear_recovery_successor.py --check    # freshness, no Git
 """
 from __future__ import annotations
@@ -183,19 +184,31 @@ def shear_recovery_prior(problems: list[str], relative: str, raw: bytes) -> byte
     return prior
 
 
+def bound_bytes() -> bytes:
+    """The earlier bytes from Git; only ``--write`` needs them."""
+
+    return subprocess.run(
+        ["git", "-C", str(ROOT), "show", f"{BASE_COMMIT}:{CARRIER}"], check=True, capture_output=True
+    ).stdout
+
+
 def main(argv: list[str]) -> int:
     live = (ROOT / CARRIER).read_bytes()
+    problems: list[str] = []
+    own = _beam_extreme().beam_extreme_prior(problems, CARRIER, live)
+    if problems:
+        print(f"PROBLEM: {problems[0]}", file=sys.stderr)
+        return 1
     if argv == ["--write"]:
-        prior = subprocess.run(
-            ["git", "-C", str(ROOT), "show", f"{BASE_COMMIT}:{CARRIER}"], check=True, capture_output=True
-        ).stdout
-        OUTPUT.write_bytes(canonical(build(prior, _beam_extreme().beam_extreme_prior([], CARRIER, live))))
+        data = canonical(build(bound_bytes(), own))
+        if ident(data)["sha256"] != RECORD_SHA256:
+            print(f"PROBLEM: not written; after an independent review pin {ident(data)['sha256']}", file=sys.stderr)
+            return 1
+        OUTPUT.write_bytes(data)
     elif argv != ["--check"]:
         print(__doc__, file=sys.stderr)
         return 2
-    problems: list[str] = []
     prior = shear_recovery_prior(problems, CARRIER, live)
-    own = _beam_extreme().beam_extreme_prior([], CARRIER, live)
     if not problems and canonical(build(prior, own)) != OUTPUT.read_bytes():
         problems.append("the record is not the one the live bytes generate")
     for problem in problems:

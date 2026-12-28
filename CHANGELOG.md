@@ -8,18 +8,21 @@
   and the two extreme bending stresses. Before, they were added with their signs at
   one corner of the section, so they could cancel: 20 MPa axial and -20 MPa bending
   gave 0 instead of 40 MPa. The Hill equivalent stress is corrected the same way.
-- The value stays the same or increases. It is exact where one corner of the section
-  has both extreme distances. With the extreme distances given in the section, for round tubes bent in both directions, for T-sections
-  and for other sections without such a corner it can be too high, never too low, for
-  the axial and bending stresses at the middle of the element.
-- Bending is still taken at the middle of the element, so the peak at a fixed end is
-  too low in long elements (one element per cantilever: half).
+- The value stays the same or increases. It is exact for rectangles, boxes and doubly
+  symmetric I-sections, where the axial and bending stresses add up in one of the
+  corners. For round tubes bent in both directions, T-sections and other sections it
+  can be too high. With the extreme distances given in the section it is never too low
+  for the axial and bending stresses at the middle of the element.
+- Bending is still taken at the middle of the element, so a peak at the end of an
+  element is too low where the moment varies (cantilever with a tip load, one element:
+  half).
 - Unchanged, bit for bit: displacements, stiffness, section forces and every stress
   component, and beams with a generalized section or committed fibre stresses.
 - Saved recovery capsules store the beam von Mises and equivalent stress of every case
   instead of rebuilding them. Older files keep the values they were saved with.
-  Models with both shells and beams, whose export was refused for two equal names,
-  can now be saved; the beam values are named `von_mises:beam` there.
+  Models with both shells and beams could not be exported with
+  `stress_execution="certified_library"`, because two fields got the same name. They
+  can now; the beam values are named `von_mises:beam` there.
 
 ### Shear stress of 8- and 6-node shells (results change)
 

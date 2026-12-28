@@ -14,6 +14,12 @@ _spec.loader.exec_module(builder)
 LIVE = (ROOT / builder.CARRIER).read_bytes()
 
 
+def prior_bytes():
+    """The shell shear bytes, rebuilt without Git."""
+    change = json.loads((ROOT / "docs/reference_cases/beam_extreme_stress_successor.json").read_bytes())["change"]
+    return builder.shear._rebuild(LIVE, change["reverse_line_patch"])
+
+
 def prior(raw):
     problems = []
     return builder.beam_extreme_prior(problems, builder.CARRIER, raw), problems
@@ -75,6 +81,20 @@ def test_another_change_with_its_own_matching_record_is_refused(tmp_path, monkey
     path.write_bytes(builder.canonical(builder.build(prior(LIVE)[0], edited)))
     monkeypatch.setattr(builder, "OUTPUT", path)
     assert prior(edited)[1]
+
+
+def test_write_leaves_the_record_alone_when_anything_differs(tmp_path, monkeypatch):
+    """Codex review: a mismatch must be refused before the reviewed record is replaced."""
+    path = tmp_path / "record.json"
+    path.write_bytes(b"reviewed")
+    monkeypatch.setattr(builder, "OUTPUT", path)
+    genuine = prior_bytes()
+    monkeypatch.setattr(builder, "bound_bytes", lambda: genuine)
+    with monkeypatch.context() as patch:
+        patch.setattr(builder, "RECORD_SHA256", "0" * 64)
+        assert builder.main(["--write"]) == 1 and path.read_bytes() == b"reviewed"
+    assert builder.main(["--write"]) == 0
+    assert builder.ident(path.read_bytes())["sha256"] == builder.RECORD_SHA256
 
 
 @pytest.mark.parametrize("change", ["missing", "altered"])

@@ -114,7 +114,9 @@ retain their physical expressions; exact derived parity corrects any version2
 replay differences. The fake zero Hill
 utilisation is not an exported claim: it is never registered as an operation
 and never appears in capsule descriptors.  In mixed shell/beam element sets
-the derived keys split per variant (`von_mises:shell`, `von_mises:beam`);
+exported from the certified element library the keys split per variant
+(`von_mises:shell` derived, `von_mises:beam` stored); the other routes store one
+`von_mises` key for both, with the element ids of its samples.
 `quantity_id` stays the plain quantity name.
 
 ### Alignment rule
