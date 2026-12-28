@@ -204,6 +204,28 @@ def test_the_limit_is_90_degrees_between_normals_in_the_element(degrees, correct
     assert same is not corrected
 
 
+def test_exactly_90_degrees_is_within_the_limit():
+    """Codex review: perpendicular normals whose product rounds to just below zero."""
+    nodes = np.array([(32, -10, -34), (-24, -42, 54), (-16, -34, 62), (40, -2, -26),
+                      (-4, -4, -4), (-20, -38, 58), (4, 4, 4), (36, -6, -30)], float)
+    model, element = element_model(nodes)
+    u = np.zeros((8, 6))
+    u[:, 4] = 1e-3 * Q8[:, 0]**2
+    got = element.compute_stresses(model.mesh, u.ravel(), MAT, natural_points=[(0., 0.)])
+    np.testing.assert_allclose([got[key][0] / 1e6 for key in SHEAR], (12.95, 3.94), atol=.01)
+
+
+def test_a_point_next_to_a_collapsed_corner_keeps_its_shear():
+    """Codex review: the Jacobian there is at the limit of what the output frame accepts."""
+    x, y = Q8.T
+    model, element = element_model(np.column_stack((x * (1 + y) / 2, y, 0 * x)))
+    u = np.zeros((8, 6))
+    u[:, 4] = 1e-3
+    got = element.compute_stresses(
+        model.mesh, u.ravel(), MAT, natural_points=[(-0.8999999999999999, -0.9999999999979998)])
+    np.testing.assert_allclose(np.hypot(*[got[key][0] for key in SHEAR]), 5 / 6 * G * 1e-3, rtol=1e-3)
+
+
 def test_a_point_gives_the_same_shear_alone_and_with_others():
     for nodes in (shape(8, "curved"), bent("sharp"), bent("uneven")):
         model, element = element_model(nodes)

@@ -1706,7 +1706,7 @@ def _jit_surface(
             second[k] += dN_deta[i] * coords[i, k]
     normal = _jit_cross3(first, second)
     length = np.sqrt(normal[0] ** 2 + normal[1] ** 2 + normal[2] ** 2)
-    if length >= _SMALL:
+    if length > 0.0:
         normal = normal / length
     return N, dN_dxi, dN_deta, first, second, normal, length
 
@@ -1739,7 +1739,7 @@ def _jit_stiffness_point_shear(
                 normals[other, 0] * normal[0]
                 + normals[other, 1] * normal[1]
                 + normals[other, 2] * normal[2]
-                < 0.0
+                < -_SMALL  # exactly 90 degrees may round to just below zero
             ):
                 return shear, False
         if row < count:
@@ -1760,7 +1760,7 @@ def _jit_stiffness_point_shear(
     for row in range(points.shape[0]):
         xi, eta = points[row]
         normal, length = _jit_surface(coords, xi, eta)[5:]
-        if length < _SMALL:
+        if length == 0.0:
             continue  # the caller refuses this point when it sets up the local frame
         for station in range(count):
             if nodes == 8:
