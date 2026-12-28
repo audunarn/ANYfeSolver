@@ -60,10 +60,11 @@ def test_this_record_refuses_unrecorded_bytes_on_its_own(monkeypatch):
 
 def test_write_leaves_the_record_alone_when_anything_differs(tmp_path, monkeypatch):
     """Codex review: a mismatch must be refused before the reviewed record is replaced."""
+    genuine, problems = prior((ROOT / builder.CARRIER).read_bytes())  # no Git: CI has no history
+    assert not problems
     path = tmp_path / "record.json"
     path.write_bytes(b"reviewed")
     monkeypatch.setattr(builder, "OUTPUT", path)
-    genuine = builder.bound_bytes()
     monkeypatch.setattr(builder, "bound_bytes", lambda: genuine)
     with monkeypatch.context() as patch:
         patch.setattr(builder, "RECORD_SHA256", "0" * 64)
