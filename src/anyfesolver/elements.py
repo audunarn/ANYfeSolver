@@ -1691,7 +1691,7 @@ def _jit_cross3(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 def _jit_stiffness_point_shear(
     coords: np.ndarray, nodal: np.ndarray, stations: np.ndarray, points: np.ndarray
 ) -> Tuple[np.ndarray, float]:
-    """Kernel of :func:`_stiffness_point_shear`; also returns the smallest divisor met."""
+    """Kernel of :func:`_stiffness_point_shear`; also returns the smallest surface Jacobian."""
 
     nodes = coords.shape[0]
     count = stations.shape[0]
@@ -1740,24 +1740,24 @@ def _jit_stiffness_point_shear(
                     * (1.0 + 3.0 * xi * stations[station, 0])
                     * (1.0 + 3.0 * eta * stations[station, 1])
                 )
-            elif station == 1:
-                weight = 2.0 * (xi - stations[0, 0])
-            elif station == 2:
-                weight = 2.0 * (eta - stations[0, 1])
             else:
-                weight = 1.0 - 2.0 * (xi - stations[0, 0]) - 2.0 * (eta - stations[0, 1])
+                # Linear through the three points: 1 at this one, 0 on the line of the others.
+                a = stations[(station + 1) % 3]
+                b = stations[(station + 2) % 3]
+                c = stations[station]
+                weight = ((a[0] - xi) * (b[1] - eta) - (a[1] - eta) * (b[0] - xi)) / (
+                    (a[0] - c[0]) * (b[1] - c[1]) - (a[1] - c[1]) * (b[0] - c[0])
+                )
             # Smallest rotation that takes the station's normal to this one.
             opening = 1.0
             lift = 0.0
             for k in range(3):
                 opening += normals[station, k] * normal[k]
                 lift += vectors[station, k] * normal[k]
-            smallest = min(smallest, opening)
-            if opening < _SMALL:
-                break
-            shear[row - count] += weight * (
-                vectors[station] - lift / opening * (normals[station] + normal)
-            )
+            turned = vectors[station]
+            if opening > _SMALL:  # with opposite normals the vector already lies in the surface
+                turned = turned - lift / opening * (normals[station] + normal)
+            shear[row - count] += weight * turned
     return shear, smallest
 
 
@@ -1796,7 +1796,7 @@ def _stiffness_point_shear(
         np.array(points, dtype=float),
     )
     if smallest < _SMALL:
-        raise ValueError(f"Shell element {element.element_id} has a near-zero surface Jacobian or folds back on itself")
+        raise ValueError(f"Shell element {element.element_id} has a near-zero surface Jacobian")
     return shear
 
 

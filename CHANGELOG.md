@@ -4,9 +4,9 @@
 
 ### Shear stress of 8- and 6-node shells (results change)
 
-- The transverse shear stress of 8- and 6-node shells is now evaluated at the
-  points where the stiffness integrates shear and interpolated from there to the
-  output points. Before, the raw shear strain was read directly at the output
+- The transverse shear strain of 8- and 6-node shells, from which the shear stress
+  is calculated, is now evaluated at the points where the stiffness integrates shear
+  and interpolated from there to the output points. Before, the raw shear strain was read directly at the output
   points, which in thin plates gave a large false shear that also went into von
   Mises. Transverse shear strains and resultants of generalized sections, and
   requests with `natural_points`, are corrected the same way.

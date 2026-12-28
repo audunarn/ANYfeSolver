@@ -36,7 +36,7 @@ PREDECESSOR = "docs/reference_cases/qualified_q4_planar_batch_successor.json"
 PREDECESSOR_SHA256 = "271C932CC795D5BA3E90E1284E213E5BFA334525C2D671A007CA7C04B72D8082"
 # The reviewed record.  Without this pin a record regenerated from edited bytes would
 # authenticate them.  Change it only together with an independent review.
-RECORD_SHA256 = "358909837BA878058CA208035F3412990D613AA3A4D75ED2B61E7F2D9977BBCE"
+RECORD_SHA256 = "422C112EA6056CE4D32FCB9567107CB16D3C1AC3CBC0B744B4E20918C53E3C58"
 BINDING_DELTA = "docs/reference_cases/e4_pl_source_binding_20261125.json"
 BINDING_DELTA_SHA256 = "CFBA512F71CF589FC8C2E31E7EE12FA7A58E90F6ADDBAA28EA7E52FD7B3B3032"
 SYMBOLS = {
@@ -136,9 +136,10 @@ def build(prior: bytes, live: bytes) -> dict:
 def shear_recovery_prior(problems: list[str], relative: str, raw: bytes) -> bytes:
     """The bytes the earlier chain binds as live for *relative*.
 
-    That is *raw* itself for every file but ``elements.py``.  For ``elements.py``
-    the record must be the pinned one and exactly what these live bytes generate; any mismatch is a
-    problem, never a silent fallback.
+    That is *raw* itself for every file but ``elements.py``.  For ``elements.py`` the
+    record must be the pinned one, *raw* the bytes it records, and the rebuilt bytes
+    the ones the 2026-11-25 record binds; any mismatch is a problem, never a silent
+    fallback.  ``--check`` also regenerates the whole record from the live bytes.
     """
 
     if relative != CARRIER:
@@ -147,10 +148,13 @@ def shear_recovery_prior(problems: list[str], relative: str, raw: bytes) -> byte
         record_raw = OUTPUT.read_bytes()
         if ident(record_raw)["sha256"] != RECORD_SHA256:
             raise ValueError("the record is not the pinned one")
-        prior = _rebuild(raw, json.loads(record_raw)["change"]["reverse_line_patch"])
-        if canonical(build(prior, raw)) != record_raw:
-            raise ValueError("the record is not the one the live bytes generate")
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+        change = json.loads(record_raw)["change"]
+        if ident(raw) != change["current_raw"]:
+            raise ValueError("the live bytes are not the recorded ones")
+        prior = _rebuild(raw, change["reverse_line_patch"])
+        if ident(prior) != bound_identity():
+            raise ValueError("the reverse patch does not rebuild the bound bytes")
+    except (OSError, ValueError) as exc:
         problems.append(f"shell shear recovery successor: {exc}")
         return raw
     return prior
@@ -167,7 +171,9 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     problems: list[str] = []
-    shear_recovery_prior(problems, CARRIER, live)
+    prior = shear_recovery_prior(problems, CARRIER, live)
+    if not problems and canonical(build(prior, live)) != OUTPUT.read_bytes():
+        problems.append("the record is not the one the live bytes generate")
     for problem in problems:
         print(f"PROBLEM: {problem}", file=sys.stderr)
     print(f"record sha256 {ident(OUTPUT.read_bytes())['sha256']}" if OUTPUT.is_file() else "no record")

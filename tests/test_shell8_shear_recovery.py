@@ -159,6 +159,30 @@ def test_values_at_the_stiffness_points_are_not_touched():
     np.testing.assert_allclose(np.column_stack([got[k] for k in SHEAR]), tau, rtol=1e-12)
 
 
+def test_an_element_folded_back_on_itself_is_still_recovered():
+    """Codex review: opposite normals at a stiffness point and an output point are no reason to refuse."""
+    from anyfesolver.assembly import compute_stresses
+    s = 1 / np.sqrt(3)
+    x, y = Q8.T
+    model, element = element_model(np.column_stack((x, (x - s / 2) * y, 4 * (x * (x - s) * y - s * x**2 / 2))))
+    u = np.zeros((8, 6))
+    u[:, 4] = 1e-3
+    got = compute_stresses(model, u.ravel())[1]
+    assert all(np.all(np.isfinite(got[key])) for key in SHEAR)
+    # The strain is a rotation vector turned in the surface: it cannot exceed the rotation much.
+    assert max(abs(got[key]).max() for key in SHEAR) < 3 * 5 / 6 * G * 1e-3
+
+
+def test_triangle_weights_do_not_depend_on_the_order_of_the_points(monkeypatch):
+    model, element = element_model(shape(6, "skew"))
+    u = np.random.default_rng(5).normal(0, 1e-5, 36)
+    before = element.compute_stresses(model.mesh, u, MAT)
+    monkeypatch.setattr(ShellElement, "TRI_GAUSS_POINTS_3", ShellElement.TRI_GAUSS_POINTS_3[[0, 2, 1]])
+    after = element.compute_stresses(model.mesh, u, MAT)
+    for key in SHEAR:
+        np.testing.assert_allclose(after[key], before[key], rtol=1e-9)
+
+
 def clamped_strip(kind, across, thickness, width=.625, load=14.08e3):
     """Long clamped plate strip (cylindrical bending) under pressure, one element long."""
     model = FEModel("strip")
