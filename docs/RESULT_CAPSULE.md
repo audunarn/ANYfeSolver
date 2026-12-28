@@ -98,7 +98,8 @@ parity and stored correction in version2:
 - `shell_von_mises` (max of top/bottom plane-stress von Mises with the shared
   transverse shear),
 - `beam_von_mises` (the signed sum of axial and bending stress; read from older
-  files only. The solver now reports the governing corner of the section, so new
+  files only. The solver now adds the sizes of these stresses, an upper bound over
+  the section that can exceed the actual peak, for example in round tubes, so new
   capsules store beam von Mises and equivalent stress explicitly for every case),
 - `equivalent_stress` (copy of von Mises),
 - Legacy1 may publish shell principal/rank specifications. Version2 stores

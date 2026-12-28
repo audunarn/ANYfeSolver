@@ -8,13 +8,14 @@
   and the two extreme bending stresses. Before, they were added with their signs at
   one corner of the section, so they could cancel: 20 MPa axial and -20 MPa bending
   gave 0 instead of 40 MPa. The Hill equivalent stress is corrected the same way.
-- The value stays the same or increases. It is exact for rectangles, boxes and doubly
-  symmetric I-sections, where the axial and bending stresses add up in one of the
-  corners. For round tubes bent in both directions, T-sections and other sections it
-  can be too high. With the extreme distances given in the section it is never too low
-  for the axial and bending stresses at the middle of the element.
-- Bending is still taken at the middle of the element, so a peak at the end of an
-  element is too low where the moment varies (cantilever with a tip load, one element:
+- The value stays the same or increases. With the extreme distances (`c_y`, `c_z`)
+  given in the section, the axial and bending part is exact at the middle of the
+  element for rectangles, boxes and doubly symmetric I-sections, where these stresses
+  add up in one of the corners. For round tubes bent in both directions, T-sections
+  and other sections it can be too high, never too low. Without the distances they are
+  estimated as before, and so is the bending stress.
+- Bending is still taken at the middle of the element, so the bending stress at the
+  end of an element is too low where the moment varies (cantilever with a tip load, one element:
   half).
 - Unchanged, bit for bit: displacements, stiffness, section forces and every stress
   component, and beams with a generalized section or committed fibre stresses.

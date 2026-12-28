@@ -151,6 +151,35 @@ def test_saved_results_carry_the_beam_values_and_never_the_former_formula():
             np.testing.assert_array_equal(row, [expected[int(key)] for key in capsule["associations"][name]])
 
 
+@pytest.mark.parametrize("execution", ["canonical", "certified_library", "certified_vectorized"])
+@pytest.mark.parametrize("components", [None, ["von_mises", "equivalent_stress"]])
+def test_the_case_with_opposite_signs_governs_for_a_three_node_beam(execution, components):
+    """Codex review: 20 MPa axial with -20 MPa bending is worse than 25 MPa axial alone."""
+    model = FEModel("quadratic")
+    model.add_material("steel", E, .3, density=7850.)
+    for index in range(3):
+        model.add_node(index + 1, .5 * index, 0., 0.)
+    model.add_element(1, QuadraticBeamElement(1, [1, 2, 3], "steel", dict(SECTION)))
+    model.add_boundary_condition(FixedSupport("fixed", [1]))
+    pull, bend = LoadCase("pull"), LoadCase("bend")
+    pull.add_nodal_load(3, [20e6 * SECTION["area"], 0., 0., 0., 0., 0.])
+    bend.add_nodal_load(3, [0., 0., 0., 0., 20e6 * SECTION["Iy"] / SECTION["c_z"], 0.])
+    config = RecoveryConfig(include_stresses=True, include_reactions=False, components=components)
+    cases = [PatternCase("opposite", {"pull": 1., "bend": -1.}), PatternCase("axial", {"pull": 1.25})]
+    with prepare_static_response_evaluator(model, {"pull": pull, "bend": bend}, recovery_config=config,
+                                           envelope_recovery_config=config, stress_execution=execution) as evaluator:
+        capsules = [export_recovery_capsule(evaluator, cases, model_identity="m", mesh_identity="s",
+                                            replay_version=version) for version in (1, 2)]
+        extrema = {item.component: item.maximum for item in evaluator.envelope_result().extrema}
+    for name in ("von_mises", "equivalent_stress"):
+        np.testing.assert_allclose(np.ravel(extrema[name].values), 40e6, rtol=1e-6)
+        assert set(np.ravel(extrema[name].input_indices)) <= {0, 2}  # the two exports repeat the cases
+        for capsule in capsules:
+            stored = capsule["stored"][name]
+            assert list(stored["case_indices"]) == [0, 1]
+            np.testing.assert_allclose(np.ravel(stored["values"]), [40e6, 25e6], rtol=1e-6)
+
+
 def test_a_model_with_shells_and_beams_can_be_saved():
     """The two von Mises variants used to get the same name, which the capsule refuses."""
     model = FEModel("mixed")
