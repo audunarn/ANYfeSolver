@@ -1748,15 +1748,16 @@ def _jit_stiffness_point_shear(
                 weight = ((a[0] - xi) * (b[1] - eta) - (a[1] - eta) * (b[0] - xi)) / (
                     (a[0] - c[0]) * (b[1] - c[1]) - (a[1] - c[1]) * (b[0] - c[0])
                 )
-            # Smallest rotation that takes the station's normal to this one.
-            opening = 1.0
-            lift = 0.0
-            for k in range(3):
-                opening += normals[station, k] * normal[k]
-                lift += vectors[station, k] * normal[k]
+            # Smallest rotation that takes the station's normal to this one: for a vector in
+            # the surface it is a reflection along the sum of the normals, which stays
+            # accurate up to a fold.  With opposite normals (to rounding) the vector already
+            # lies in this surface.
+            both = normals[station] + normal
+            size = both[0] ** 2 + both[1] ** 2 + both[2] ** 2
             turned = vectors[station]
-            if opening > _SMALL:  # with opposite normals the vector already lies in the surface
-                turned = turned - lift / opening * (normals[station] + normal)
+            if size > 1.0e-30:
+                along = turned[0] * both[0] + turned[1] * both[1] + turned[2] * both[2]
+                turned = turned - 2.0 * along / size * both
             shear[row - count] += weight * turned
     return shear, smallest
 

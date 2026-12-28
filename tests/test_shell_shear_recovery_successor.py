@@ -75,3 +75,17 @@ def test_another_change_with_its_own_matching_record_is_refused(tmp_path, monkey
     path.write_bytes(builder.canonical(builder.build(genuine, edited)))
     monkeypatch.setattr(builder, "OUTPUT", path)
     assert prior(edited)[1]
+
+
+@pytest.mark.parametrize("change", ["missing", "altered"])
+@pytest.mark.parametrize("name", ["PREDECESSOR", "BINDING_DELTA"])
+def test_a_missing_or_altered_earlier_record_is_refused(tmp_path, monkeypatch, name, change):
+    """Codex review: the reader must also authenticate the records it is chained to."""
+    raw = (ROOT / builder.CARRIER).read_bytes()
+    relative = getattr(builder, name)
+    altered = tmp_path / "earlier.json"
+    if change == "altered":
+        altered.write_bytes((ROOT / relative).read_bytes() + b" ")
+    monkeypatch.setattr(builder, name, str(altered))
+    assert prior(raw)[1]
+    assert builder.main(["--check"]) == 1

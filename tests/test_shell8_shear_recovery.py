@@ -173,6 +173,25 @@ def test_an_element_folded_back_on_itself_is_still_recovered():
     assert max(abs(got[key]).max() for key in SHEAR) < 3 * 5 / 6 * G * 1e-3
 
 
+@pytest.mark.parametrize("height", [1e-3, 1e-5, 1e-7, 1e-9])
+def test_shear_turns_correctly_close_to_a_fold(height):
+    """Codex review: with normals almost opposite the turn must keep its sign and size."""
+    s = 1 / np.sqrt(3)
+    x, y = Q8.T
+    model, element = element_model(np.column_stack((x, (x - s / 2) * y, height * y)))
+    u = np.zeros((8, 6))
+    u[:, 3:5] = 1e-3 * ((x + s) / (2 * s))[:, None] * (1, s)
+    points = np.array([(0., s)])
+    got = element.compute_stresses(model.mesh, u.ravel(), MAT, natural_points=points)
+    # Only the stiffness point (s, s) carries shear and weight here.
+    raw, frames = raw_shear(element, model, u.ravel(), np.array([(s, s)]))
+    _, out = raw_shear(element, model, u.ravel(), points)
+    start, end = frames[0, :, 2], out[0, :, 2]
+    both = (start + end) / np.linalg.norm(start + end)
+    turned = raw[0] - 2 * (raw[0] @ both) * both
+    np.testing.assert_allclose([got[key][0] for key in SHEAR], 5 / 6 * G * .5 * turned @ out[0, :, :2], rtol=1e-5, atol=1.)
+
+
 def test_triangle_weights_do_not_depend_on_the_order_of_the_points(monkeypatch):
     model, element = element_model(shape(6, "skew"))
     u = np.random.default_rng(5).normal(0, 1e-5, 36)

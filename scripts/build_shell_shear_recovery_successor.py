@@ -36,7 +36,7 @@ PREDECESSOR = "docs/reference_cases/qualified_q4_planar_batch_successor.json"
 PREDECESSOR_SHA256 = "271C932CC795D5BA3E90E1284E213E5BFA334525C2D671A007CA7C04B72D8082"
 # The reviewed record.  Without this pin a record regenerated from edited bytes would
 # authenticate them.  Change it only together with an independent review.
-RECORD_SHA256 = "422C112EA6056CE4D32FCB9567107CB16D3C1AC3CBC0B744B4E20918C53E3C58"
+RECORD_SHA256 = "396827AD7527B6B1546A5B9278EAC5FA01C207E8FF0BA8FED3FBF2DDFFE00F12"
 BINDING_DELTA = "docs/reference_cases/e4_pl_source_binding_20261125.json"
 BINDING_DELTA_SHA256 = "CFBA512F71CF589FC8C2E31E7EE12FA7A58E90F6ADDBAA28EA7E52FD7B3B3032"
 SYMBOLS = {
@@ -148,6 +148,7 @@ def shear_recovery_prior(problems: list[str], relative: str, raw: bytes) -> byte
         record_raw = OUTPUT.read_bytes()
         if ident(record_raw)["sha256"] != RECORD_SHA256:
             raise ValueError("the record is not the pinned one")
+        _pinned(PREDECESSOR, PREDECESSOR_SHA256)
         change = json.loads(record_raw)["change"]
         if ident(raw) != change["current_raw"]:
             raise ValueError("the live bytes are not the recorded ones")
