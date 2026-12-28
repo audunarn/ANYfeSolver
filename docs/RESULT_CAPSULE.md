@@ -97,7 +97,9 @@ parity and stored correction in version2:
 
 - `shell_von_mises` (max of top/bottom plane-stress von Mises with the shared
   transverse shear),
-- `beam_von_mises`,
+- `beam_von_mises` (the signed sum of axial and bending stress; read from older
+  files only. The solver now reports the governing corner of the section, so new
+  capsules store beam von Mises and equivalent stress explicitly for every case),
 - `equivalent_stress` (copy of von Mises),
 - Legacy1 may publish shell principal/rank specifications. Version2 stores
   actual principal ranks explicitly because portable spectral bit equality
@@ -106,7 +108,8 @@ parity and stored correction in version2:
 The formulas live in `anyfesolver_results.formulas` and are shared with the
 solver (`prepared_static_measures` and the von Mises helpers in
 `prepared_static_recovery` delegate to them), so in-solver recovery and
-offline reconstruction share these reviewed helpers. Canonical element variants
+offline reconstruction share these reviewed helpers. Beam von Mises is the exception:
+the solver has its own formula and stores the values. Canonical element variants
 retain their physical expressions; exact derived parity corrects any version2
 replay differences. The fake zero Hill
 utilisation is not an exported claim: it is never registered as an operation

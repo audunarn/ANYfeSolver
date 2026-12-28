@@ -51,9 +51,11 @@ def shell_surface_von_mises(record: Mapping[str, Any]) -> Any:
 
 
 def beam_von_mises(record: Mapping[str, Any]) -> Any:
-    """Reviewed beam von Mises from canonical section fields.
+    """Beam von Mises with the signed sum of axial and bending stress.
 
-    Source: ``elements.BeamElement.compute_stresses`` elastic path.
+    Kept unchanged for the files that name this operation.  The signs can cancel,
+    so the solver now reports the governing corner of the section instead and
+    stores those values explicitly.
     """
     sigma_x = (
         record["axial_stress"]

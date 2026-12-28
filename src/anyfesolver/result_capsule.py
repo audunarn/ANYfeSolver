@@ -677,6 +677,9 @@ def _library_basis(evaluator: PreparedStaticResponseEvaluator) -> Optional[dict]
     for entry in native.values():
         names=frozenset(name for name,_shape,_flag in entry[1])
         unsafe_derived.update((name,_variant_for(name,names)) for name in entry[3])
+    # Readers rebuild ``beam_von_mises`` as the signed sum it was before the beam
+    # stress governed over the section, so beam values are stored, never derived.
+    unsafe_derived.add(('von_mises','beam'))
     layouts: Dict[str, _Layout] = {}
     columns: Dict[str, List[np.ndarray]] = {}
     shapes: Dict[str, Dict[int, List[int]]] = {}

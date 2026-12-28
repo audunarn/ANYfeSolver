@@ -1265,7 +1265,7 @@ def _bind_exact_beam_batch() -> Any:
         tau_y = G12 * ky * gamma_xy
         tau_z = G13 * kz * gamma_xz
         tau_torsion = GJ * (rx2 - rx1) / L / wt
-        sigma_x = sigma_axial + sigma_bending_y + sigma_bending_z
+        sigma_x = np_abs(sigma_axial) + np_abs(sigma_bending_y) + np_abs(sigma_bending_z)
         # ``**2`` on the np.float64 scalars of the scalar code.
         squared = [
             np_array([value**2 for value in values], dtype=float64_dtype)

@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -66,11 +67,16 @@ def test_a_missing_record_is_refused(tmp_path, monkeypatch):
 
 def test_another_change_with_its_own_matching_record_is_refused(tmp_path, monkeypatch):
     """Codex review: a record regenerated from edited mechanics must not authenticate them."""
-    raw = (ROOT / builder.CARRIER).read_bytes()
-    line = b"            sigma_m = Q_local @ membrane_strain"
+    live = (ROOT / builder.CARRIER).read_bytes()
+    raw = builder._beam_extreme().beam_extreme_prior([], builder.CARRIER, live)
+    line, wrong = b"sigma_m = Q_local @ membrane_strain", b"sigma_m = 2.0 * Q_local @ membrane_strain"
     assert raw.count(line) == 1
-    edited = raw.replace(line, b"            sigma_m = 2.0 * Q_local @ membrane_strain")
-    genuine, _ = prior(raw)
+    edited = raw.replace(line, wrong)
+    genuine, _ = prior(live)
+    # Past the beam record, so that this record's own pin has to refuse it.
+    monkeypatch.setattr(builder, "_beam_extreme", lambda: SimpleNamespace(
+        beam_extreme_prior=lambda problems, relative, data: data))
+    assert not prior(raw)[1]
     path = tmp_path / "record.json"
     path.write_bytes(builder.canonical(builder.build(genuine, edited)))
     monkeypatch.setattr(builder, "OUTPUT", path)
