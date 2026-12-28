@@ -34,6 +34,9 @@ CARRIER = "src/anyfesolver/elements.py"  # -text: raw bytes are the same on ever
 BASE_COMMIT = "633294dd9cf223f1467a2d844f00ba5f6797d770"
 PREDECESSOR = "docs/reference_cases/qualified_q4_planar_batch_successor.json"
 PREDECESSOR_SHA256 = "271C932CC795D5BA3E90E1284E213E5BFA334525C2D671A007CA7C04B72D8082"
+# The reviewed record.  Without this pin a record regenerated from edited bytes would
+# authenticate them.  Change it only together with an independent review.
+RECORD_SHA256 = "358909837BA878058CA208035F3412990D613AA3A4D75ED2B61E7F2D9977BBCE"
 BINDING_DELTA = "docs/reference_cases/e4_pl_source_binding_20261125.json"
 BINDING_DELTA_SHA256 = "CFBA512F71CF589FC8C2E31E7EE12FA7A58E90F6ADDBAA28EA7E52FD7B3B3032"
 SYMBOLS = {
@@ -134,7 +137,7 @@ def shear_recovery_prior(problems: list[str], relative: str, raw: bytes) -> byte
     """The bytes the earlier chain binds as live for *relative*.
 
     That is *raw* itself for every file but ``elements.py``.  For ``elements.py``
-    the record must be exactly the one these live bytes generate; any mismatch is a
+    the record must be the pinned one and exactly what these live bytes generate; any mismatch is a
     problem, never a silent fallback.
     """
 
@@ -142,6 +145,8 @@ def shear_recovery_prior(problems: list[str], relative: str, raw: bytes) -> byte
         return raw
     try:
         record_raw = OUTPUT.read_bytes()
+        if ident(record_raw)["sha256"] != RECORD_SHA256:
+            raise ValueError("the record is not the pinned one")
         prior = _rebuild(raw, json.loads(record_raw)["change"]["reverse_line_patch"])
         if canonical(build(prior, raw)) != record_raw:
             raise ValueError("the record is not the one the live bytes generate")

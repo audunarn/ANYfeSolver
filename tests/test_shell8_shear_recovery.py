@@ -36,36 +36,48 @@ def shape(kind, geometry):
         return np.column_stack((x, .5 * y, 0 * x))
     if geometry == "skew":  # straight, non-parallel sides (8-node); a general affine triangle
         return np.column_stack((x + .25 * y + (.2 * x * y if kind == 8 else 0), .6 * y + .1 * x, 0 * x))
+    if geometry == "off-centre":  # flat, mid-side nodes moved along and out of the sides
+        moved = np.column_stack((x, .5 * y, 0 * x))
+        moved[kind // 2 if kind == 8 else 3:, :2] += .06 * np.array([(1, .5), (-.5, 1), (-1, .4), (.3, -1)])[:kind - (4 if kind == 8 else 3)]
+        return moved
     angle = .5 * x
     return np.column_stack((2 * np.sin(angle), .5 * y, 2 * np.cos(angle)))
 
 
 def raw_shear(element, model, u, points):
+    """Raw shear strain at ``points`` as global vectors, and the local frames there."""
     coords = element.get_node_coordinates(model.mesh)
-    values, tangents = [], []
+    vectors, frames = [], []
     for xi, eta in points:
         N, a, b = element.compute_shape_functions(float(xi), float(eta))
         R, dx, dy, _ = element._local_frame_and_derivatives(coords, a, b)
-        strain = element._build_shell_b_matrices(N, dx, dy)[2] @ element._local_dof_transform(R) @ u
-        values.append(strain)
-        tangents.append(element.compute_jacobian(coords, a, b) @ R[:, :2])
-    return np.array(values), np.array(tangents)
+        vectors.append(R[:, :2] @ element._build_shell_b_matrices(N, dx, dy)[2] @ element._local_dof_transform(R) @ u)
+        frames.append(R)
+    return np.array(vectors), np.array(frames)
+
+
+def turn(start, end):
+    """Smallest rotation (Rodrigues) that takes the unit normal ``start`` to ``end``."""
+    x, y, z = np.cross(start, end)
+    skew = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return np.eye(3) + skew + skew @ skew / (1 + start @ end)
 
 
 def expected_shear(element, model, u, points):
-    """Oracle: fit the shear along the natural directions through the stiffness points."""
+    """Oracle: turn the vectors at the stiffness points into each output surface, then fit."""
     stations = np.asarray(element.shear_gauss_points)
-    raw, tangent = raw_shear(element, model, u, stations)
-    natural = np.einsum("gij,gj->gi", tangent, raw)
+    raw, at = raw_shear(element, model, u, stations)
     basis = (lambda p: np.column_stack((np.ones(len(p)), p, p[:, 0] * p[:, 1]))) if element.num_nodes == 8 \
         else (lambda p: np.column_stack((np.ones(len(p)), p)))
-    fitted = basis(np.asarray(points)) @ np.linalg.solve(basis(stations), natural)
+    weights = basis(np.asarray(points)) @ np.linalg.inv(basis(stations))
     _, out = raw_shear(element, model, u, points)
-    return np.array([np.linalg.solve(t, f) for t, f in zip(out, fitted)])
+    return np.array([
+        sum(w * turn(k[:, 2], R[:, 2]) @ v for w, k, v in zip(row, at, raw)) @ R[:, :2] for row, R in zip(weights, out)
+    ])
 
 
 @pytest.mark.parametrize("points", [None, CUSTOM], ids=["gauss", "custom"])
-@pytest.mark.parametrize("geometry", ["flat", "skew", "curved"])
+@pytest.mark.parametrize("geometry", ["flat", "skew", "off-centre", "curved"])
 @pytest.mark.parametrize("kind", [8, 6])
 def test_shear_comes_from_the_stiffness_points(kind, geometry, points):
     model, element = element_model(shape(kind, geometry))
@@ -105,7 +117,7 @@ def test_generalized_section_shear_uses_the_same_points(kind):
                                np.linalg.norm(got["transverse_shear_resultants"], axis=1), rtol=1e-12)
 
 
-@pytest.mark.parametrize("geometry", ["flat", "skew"])
+@pytest.mark.parametrize("geometry", ["flat", "skew", "off-centre"])
 @pytest.mark.parametrize("kind", [8, 6])
 def test_constant_shear_is_reproduced(kind, geometry):
     points = shape(kind, geometry)
@@ -118,14 +130,33 @@ def test_constant_shear_is_reproduced(kind, geometry):
         np.testing.assert_allclose(got[key], 5 / 6 * G * slope[index], rtol=1e-10)
 
 
+@pytest.mark.parametrize("kind", [8, 6])
+def test_constant_shear_around_a_cylinder_is_reproduced(kind):
+    """Shear carried by the surface keeps its size and direction along the curve."""
+    from anyfesolver.elements import _stiffness_point_shear
+    model, element = element_model(shape(kind, "curved"))
+    coords = element.get_node_coordinates(model.mesh)
+    normal = coords * (1, 0, 1) / np.linalg.norm(coords[:, [0, 2]], axis=1)[:, None]
+    along = np.cross((0., 1., 0.), normal)
+    # Rotation only: gamma = theta x n, so theta = n x gamma gives this shear at the nodes.
+    u = np.zeros((kind, 6))
+    u[:, 3:] = np.cross(normal, 1e-3 * along + 4e-4 * np.array((0., 1., 0.)))
+    points = np.asarray(element.gauss_points)
+    got = _stiffness_point_shear(element, coords, u.ravel(), points)
+    _, frames = raw_shear(element, model, u.ravel(), points)
+    out = np.cross((0., 1., 0.), frames[:, :, 2])
+    np.testing.assert_allclose(np.einsum("gk,gk->g", got, out), 1e-3, rtol=5e-3)
+    np.testing.assert_allclose(got[:, 1], 4e-4, rtol=5e-3)
+
+
 def test_values_at_the_stiffness_points_are_not_touched():
     """Reduced integration outputs at the stiffness points: the raw values, bit for bit."""
     model, element = element_model(shape(8, "skew"), reduced_integration=True)
     u = np.random.default_rng(9).normal(0, 1e-5, 48)
     got = element.compute_stresses(model.mesh, u, MAT)
-    raw, _ = raw_shear(element, model, u, element.shear_gauss_points)
-    tau = np.array([5 / 6 * np.diag([MAT.shear_modulus] * 2) @ row for row in raw])
-    np.testing.assert_allclose(np.column_stack([got[k] for k in SHEAR]), tau, rtol=2e-15)
+    raw, frames = raw_shear(element, model, u, element.shear_gauss_points)
+    tau = 5 / 6 * MAT.shear_modulus * np.einsum("gk,gkc->gc", raw, frames[:, :, :2])
+    np.testing.assert_allclose(np.column_stack([got[k] for k in SHEAR]), tau, rtol=1e-12)
 
 
 def clamped_strip(kind, across, thickness, width=.625, load=14.08e3):

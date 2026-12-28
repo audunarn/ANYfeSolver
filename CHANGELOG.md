@@ -18,7 +18,8 @@
 - Six-node triangles improve but keep a shear error of their own on coarse meshes
   (4 across: 20.5 to 5.6 MPa).
 - Unchanged, bit for bit: displacements, stiffness, membrane and bending
-  stresses, 8-node shells with reduced integration, and all 3- and 4-node shells.
+  stresses, the default output of 8-node shells with reduced integration, and all
+  3- and 4-node shells.
 
 ### Continuous integration
 

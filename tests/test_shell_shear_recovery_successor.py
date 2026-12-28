@@ -62,3 +62,16 @@ def test_a_mutated_record_is_refused(tmp_path, monkeypatch, where, value):
 def test_a_missing_record_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(builder, "OUTPUT", tmp_path / "missing.json")
     assert prior((ROOT / builder.CARRIER).read_bytes())[1]
+
+
+def test_another_change_with_its_own_matching_record_is_refused(tmp_path, monkeypatch):
+    """Codex review: a record regenerated from edited mechanics must not authenticate them."""
+    raw = (ROOT / builder.CARRIER).read_bytes()
+    line = b"            sigma_m = Q_local @ membrane_strain"
+    assert raw.count(line) == 1
+    edited = raw.replace(line, b"            sigma_m = 2.0 * Q_local @ membrane_strain")
+    genuine, _ = prior(raw)
+    path = tmp_path / "record.json"
+    path.write_bytes(builder.canonical(builder.build(genuine, edited)))
+    monkeypatch.setattr(builder, "OUTPUT", path)
+    assert prior(edited)[1]

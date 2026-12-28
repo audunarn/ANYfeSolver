@@ -1691,11 +1691,12 @@ def _jit_cross3(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 def _jit_stiffness_point_shear(
     coords: np.ndarray, nodal: np.ndarray, stations: np.ndarray, points: np.ndarray
 ) -> Tuple[np.ndarray, float]:
-    """Kernel of :func:`_stiffness_point_shear`; also returns the smallest surface Jacobian."""
+    """Kernel of :func:`_stiffness_point_shear`; also returns the smallest divisor met."""
 
     nodes = coords.shape[0]
     count = stations.shape[0]
-    along = np.zeros((count, 2))
+    normals = np.zeros((count, 3))
+    vectors = np.zeros((count, 3))
     shear = np.zeros((points.shape[0], 3))
     smallest = np.inf
     for row in range(count + points.shape[0]):
@@ -1717,20 +1718,21 @@ def _jit_stiffness_point_shear(
             break
         normal = normal / length
         if row < count:
+            # Surface gradient of the deflection along the normal, plus theta x n.
             rotation = np.zeros(3)
+            slope_first = 0.0
+            slope_second = 0.0
             for i in range(nodes):
                 for k in range(3):
                     rotation[k] += N[i] * nodal[i, 3 + k]
-            turned = _jit_cross3(rotation, normal)
-            for k in range(3):
-                along[row, 0] += first[k] * turned[k]
-                along[row, 1] += second[k] * turned[k]
-                for i in range(nodes):
-                    along[row, 0] += dN_dxi[i] * nodal[i, k] * normal[k]
-                    along[row, 1] += dN_deta[i] * nodal[i, k] * normal[k]
+                    slope_first += dN_dxi[i] * nodal[i, k] * normal[k]
+                    slope_second += dN_deta[i] * nodal[i, k] * normal[k]
+            normals[row] = normal
+            vectors[row] = (
+                slope_first * _jit_cross3(second, normal)
+                + slope_second * _jit_cross3(normal, first)
+            ) / length + _jit_cross3(rotation, normal)
             continue
-        along_first = 0.0
-        along_second = 0.0
         for station in range(count):
             if nodes == 8:
                 weight = (
@@ -1744,12 +1746,18 @@ def _jit_stiffness_point_shear(
                 weight = 2.0 * (eta - stations[0, 1])
             else:
                 weight = 1.0 - 2.0 * (xi - stations[0, 0]) - 2.0 * (eta - stations[0, 1])
-            along_first += weight * along[station, 0]
-            along_second += weight * along[station, 1]
-        # The surface vector with these components along the two tangents.
-        shear[row - count] = (
-            along_first * _jit_cross3(second, normal) + along_second * _jit_cross3(normal, first)
-        ) / length
+            # Smallest rotation that takes the station's normal to this one.
+            opening = 1.0
+            lift = 0.0
+            for k in range(3):
+                opening += normals[station, k] * normal[k]
+                lift += vectors[station, k] * normal[k]
+            smallest = min(smallest, opening)
+            if opening < _SMALL:
+                break
+            shear[row - count] += weight * (
+                vectors[station] - lift / opening * (normals[station] + normal)
+            )
     return shear, smallest
 
 
@@ -1765,9 +1773,10 @@ def _stiffness_point_shear(
     The raw shear strain at any other point contains strain the solution never
     resisted, which in thin plates is far larger than the real shear.  The shear
     is therefore evaluated at the stiffness points and interpolated to
-    ``points``.  It is interpolated along the natural directions, which follow
-    the surface, so distorted and curved elements need no common local frame:
-    along a tangent ``t`` the shear strain is ``dw . n + t . (theta x n)``.
+    ``points``.  The shear strain is a vector in the surface, so it is interpolated
+    as one, after the smallest rotation that takes the normal at the stiffness
+    point to the normal at the output point.  A uniform shear stays uniform in any
+    flat element, however distorted, and follows the surface of a curved one.
 
     Returns the shear strain at ``points`` as global vectors in the surface (their
     components along local axes are the local shear strains), or ``None`` when the
@@ -1787,7 +1796,7 @@ def _stiffness_point_shear(
         np.array(points, dtype=float),
     )
     if smallest < _SMALL:
-        raise ValueError(f"Shell element {element.element_id} has a near-zero surface Jacobian")
+        raise ValueError(f"Shell element {element.element_id} has a near-zero surface Jacobian or folds back on itself")
     return shear
 
 
