@@ -20,6 +20,7 @@
 - Limit: a 6- or 8-node element keeps the calculation it had, including any false
   shear, when two of its surface normals are more than 90 degrees apart. The normals
   are compared at the nodes, the stiffness points and the standard output points.
+  The same holds when the element is collapsed at a stiffness point.
   Five or more equal elements around a full circle stay below that. In an element
   within the limit, a requested `natural_points` entry slightly past 90 degrees from
   a stiffness point gets a bounded approximation.

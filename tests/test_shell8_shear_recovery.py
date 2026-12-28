@@ -226,6 +226,28 @@ def test_a_point_next_to_a_collapsed_corner_keeps_its_shear():
     np.testing.assert_allclose(np.hypot(*[got[key][0] for key in SHEAR]), 5 / 6 * G * 1e-3, rtol=1e-3)
 
 
+@pytest.mark.parametrize("size", [1e-6, 1e-3, 1.])
+def test_an_inverted_corner_is_past_the_limit_at_any_size(size):
+    """Codex review: the Jacobian must be judged against the element, not a fixed number."""
+    x, y = Q8.T
+    model, element = element_model(size * np.column_stack((2 * x * (.85 + y), 3 * y, 0 * x)))
+    u = np.zeros((8, 6))
+    u[:, 4] = 1e-3 * x**2
+    got = element.compute_stresses(model.mesh, u.ravel(), MAT, natural_points=[(0., 0.)])
+    np.testing.assert_allclose([got[key][0] for key in SHEAR], 0., atol=1.)
+
+
+@pytest.mark.parametrize("size", [1e-3, 1.])
+@pytest.mark.parametrize("origin", [(0., 0., 0.), (431.7, -977.1, 53.3)])
+def test_a_collapsed_side_is_within_the_limit_wherever_it_lies(size, origin):
+    x, y = Q8.T
+    model, element = element_model(size * np.column_stack((x * (1 + y) / 2, y, 0 * x)) + origin)
+    u = np.zeros((8, 6))
+    u[:, 4] = 1e-3 * x**2
+    got = element.compute_stresses(model.mesh, u.ravel(), MAT, natural_points=[(0., 0.)])
+    np.testing.assert_allclose(np.hypot(*[got[key][0] for key in SHEAR]), 5 / 6 * G * 1e-3 / 3, rtol=1e-6)
+
+
 def test_a_point_gives_the_same_shear_alone_and_with_others():
     for nodes in (shape(8, "curved"), bent("sharp"), bent("uneven")):
         model, element = element_model(nodes)

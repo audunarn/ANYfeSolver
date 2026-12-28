@@ -1726,12 +1726,15 @@ def _jit_stiffness_point_shear(
     normals = np.zeros((count + samples.shape[0], 3))
     vectors = np.zeros((count, 3))
     shear = np.zeros((points.shape[0], 3))
+    largest = 0.0
     for row in range(normals.shape[0]):
         xi, eta = stations[row] if row < count else samples[row - count]
         N, dN_dxi, dN_deta, first, second, normal, length = _jit_surface(coords, xi, eta)
-        if length < _SMALL:
-            if row < count:
+        if row < count:
+            if length < _SMALL:
                 return shear, False
+            largest = max(largest, length)
+        elif length < 1.0e-9 * largest:
             continue  # a side collapsed to a point has no normal there
         normals[row] = normal
         for other in range(row):
@@ -1829,7 +1832,7 @@ def _stiffness_point_shear(
     if np.array_equal(points, stations):
         return None
     shear, within = _jit_stiffness_point_shear(
-        np.array(coords, dtype=float),
+        np.array(coords - coords[0], dtype=float),
         np.array(u_elem_global, dtype=float).reshape(-1, 6),
         np.array(stations, dtype=float),
         np.array(points, dtype=float),
