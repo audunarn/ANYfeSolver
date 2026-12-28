@@ -1737,8 +1737,8 @@ def _jit_stiffness_point_shear(
             if nodes == 8:
                 weight = (
                     0.25
-                    * (1.0 + 3.0 * xi * stations[station, 0])
-                    * (1.0 + 3.0 * eta * stations[station, 1])
+                    * (1.0 + xi / stations[station, 0])
+                    * (1.0 + eta / stations[station, 1])
                 )
             else:
                 # Linear through the three points: 1 at this one, 0 on the line of the others.
@@ -1748,16 +1748,16 @@ def _jit_stiffness_point_shear(
                 weight = ((a[0] - xi) * (b[1] - eta) - (a[1] - eta) * (b[0] - xi)) / (
                     (a[0] - c[0]) * (b[1] - c[1]) - (a[1] - c[1]) * (b[0] - c[0])
                 )
-            # Smallest rotation that takes the station's normal to this one: for a vector in
-            # the surface it is a reflection along the sum of the normals, which stays
-            # accurate up to a fold.  With opposite normals (to rounding) the vector already
-            # lies in this surface.
-            both = normals[station] + normal
-            size = both[0] ** 2 + both[1] ** 2 + both[2] ** 2
-            turned = vectors[station]
-            if size > 1.0e-30:
-                along = turned[0] * both[0] + turned[1] * both[1] + turned[2] * both[2]
-                turned = turned - 2.0 * along / size * both
+            # Smallest rotation that takes the station's normal to this one.  It is exact
+            # up to 90 degrees.  Past that, inside an element folded back on itself, the
+            # direction of the turn becomes undetermined, so the correction is held back:
+            # it fades out towards opposite normals and nothing jumps.
+            lift = 0.0
+            opening = 1.0
+            for k in range(3):
+                lift += vectors[station, k] * normal[k]
+                opening += normals[station, k] * normal[k]
+            turned = vectors[station] - lift / max(opening, 1.0) * (normals[station] + normal)
             shear[row - count] += weight * turned
     return shear, smallest
 

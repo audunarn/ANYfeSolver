@@ -6,9 +6,9 @@
 
 - The transverse shear strain of 8- and 6-node shells, from which the shear stress
   is calculated, is now evaluated at the points where the stiffness integrates shear
-  and interpolated from there to the output points. Before, the raw shear strain was read directly at the output
-  points, which in thin plates gave a large false shear that also went into von
-  Mises. Transverse shear strains and resultants of generalized sections, and
+  and interpolated from there to the output points. Before, the raw shear strain
+  was read directly at the output points, which in thin plates gave a large false
+  shear that also went into von Mises. Transverse shear strains and resultants of generalized sections, and
   requests with `natural_points`, are corrected the same way.
 - Example: clamped 6 mm plate strip, 625 mm wide, 14.08 kPa; by hand 0.73 MPa
   shear and 67.9 MPa von Mises. With 2 / 4 / 8 / 16 eight-node elements across,
