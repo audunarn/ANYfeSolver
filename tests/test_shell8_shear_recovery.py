@@ -194,13 +194,14 @@ def test_shear_across_a_fold_does_not_jump():
             np.testing.assert_allclose(fold_shear(height, origin), there, rtol=1e-5)
 
 
-def test_quadrilateral_weights_follow_the_points_of_the_stiffness():
+@pytest.mark.parametrize("low, high", [(-.5, .5), (-.25, .75), (0., .75)])
+def test_quadrilateral_weights_follow_the_points_of_the_stiffness(low, high):
     model, element = element_model(shape(8, "flat"))
-    element.GAUSS_POINTS_2x2 = .5 * np.array([(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)])
+    element.GAUSS_POINTS_2x2 = np.array([(low, -.5), (high, -.5), (high, .5), (low, .5)])
     u = np.zeros((8, 6))
     u[:, 4] = 1e-3 * Q8[:, 0]
     every = element.compute_stresses(model.mesh, u.ravel(), MAT, natural_points=element.GAUSS_POINTS_2x2)
-    single = element.compute_stresses(model.mesh, u.ravel(), MAT, natural_points=[(.5, .5)])
+    single = element.compute_stresses(model.mesh, u.ravel(), MAT, natural_points=[(high, .5)])
     for key in SHEAR:
         np.testing.assert_allclose(single[key][0], every[key][2], rtol=1e-12, atol=1e-6)
 

@@ -1735,11 +1735,11 @@ def _jit_stiffness_point_shear(
             continue
         for station in range(count):
             if nodes == 8:
-                weight = (
-                    0.25
-                    * (1.0 + xi / stations[station, 0])
-                    * (1.0 + eta / stations[station, 1])
-                )
+                # Bilinear on the 2 x 2 rule: each coordinate has two values, used twice.
+                a = stations[station]
+                b0 = stations[:, 0].sum() / 2.0 - a[0]
+                b1 = stations[:, 1].sum() / 2.0 - a[1]
+                weight = (xi - b0) / (a[0] - b0) * (eta - b1) / (a[1] - b1)
             else:
                 # Linear through the three points: 1 at this one, 0 on the line of the others.
                 a = stations[(station + 1) % 3]
