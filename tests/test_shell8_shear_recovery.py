@@ -173,6 +173,20 @@ def test_an_element_folded_back_on_itself_is_still_recovered():
     assert max(abs(got[key]).max() for key in SHEAR) < 3 * 5 / 6 * G * 1e-3
 
 
+@pytest.mark.parametrize("kind", [8, 6])
+@pytest.mark.parametrize("height", [.2, 1., 2.])
+def test_constant_shear_on_a_strongly_curved_element(kind, height):
+    """Codex review: normals up to 150 degrees apart, one element for almost half a circle."""
+    flat = shape(kind, "flat")[:, :2]
+    x = flat[:, 0] - (flat[:, 0].max() + flat[:, 0].min()) / 2
+    model, element = element_model(np.column_stack((x, flat[:, 1], height * x**2)))
+    u = np.zeros((kind, 6))
+    u[:, 4] = 1e-3
+    got = element.compute_stresses(model.mesh, u.ravel(), MAT)
+    size = np.hypot(got["shear_xz"], got["shear_yz"])
+    np.testing.assert_allclose(size, 5 / 6 * G * 1e-3, rtol=1e-9)
+
+
 def fold_shear(height, origin=0.):
     """Shear at an output point whose normal is almost opposite the one at the stiffness point."""
     s = 1 / np.sqrt(3)

@@ -1688,6 +1688,19 @@ def _jit_cross3(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 @njit
+def _jit_turn(vector: np.ndarray, start: np.ndarray, end: np.ndarray) -> np.ndarray:
+    """Turn a vector normal to ``start`` by the smallest rotation from ``start`` to ``end``.
+
+    Exact up to 90 degrees.  Towards opposite normals the direction of the turn becomes
+    undetermined, so the correction is held back there: it fades out and nothing jumps.
+    """
+
+    lift = vector[0] * end[0] + vector[1] * end[1] + vector[2] * end[2]
+    opening = 1.0 + start[0] * end[0] + start[1] * end[1] + start[2] * end[2]
+    return vector - lift / max(opening, 1.0) * (start + end)
+
+
+@njit
 def _jit_stiffness_point_shear(
     coords: np.ndarray, nodal: np.ndarray, stations: np.ndarray, points: np.ndarray
 ) -> Tuple[np.ndarray, float]:
@@ -1695,12 +1708,18 @@ def _jit_stiffness_point_shear(
 
     nodes = coords.shape[0]
     count = stations.shape[0]
-    normals = np.zeros((count, 3))
+    centre = np.zeros(3)
     vectors = np.zeros((count, 3))
     shear = np.zeros((points.shape[0], 3))
     smallest = np.inf
-    for row in range(count + points.shape[0]):
-        xi, eta = stations[row] if row < count else points[row - count]
+    # The centre first, then the stiffness points, then the output points.
+    for row in range(-1, count + points.shape[0]):
+        if row < 0:
+            xi = eta = 0.0 if nodes == 8 else 1.0 / 3.0
+        elif row < count:
+            xi, eta = stations[row]
+        else:
+            xi, eta = points[row - count]
         if nodes == 8:
             N, dN_dxi, dN_deta = _jit_compute_8node_shape_functions(xi, eta)
         else:
@@ -1713,10 +1732,16 @@ def _jit_stiffness_point_shear(
                 second[k] += dN_deta[i] * coords[i, k]
         normal = _jit_cross3(first, second)
         length = np.sqrt(normal[0] ** 2 + normal[1] ** 2 + normal[2] ** 2)
+        if row < 0:
+            if length >= _SMALL:
+                centre = normal / length
+            continue
         smallest = min(smallest, length)
         if length < _SMALL:
             break
         normal = normal / length
+        if row == 0 and not np.any(centre):
+            centre = normal  # collapsed at the centre: any normal of the surface serves
         if row < count:
             # Surface gradient of the deflection along the normal, plus theta x n.
             rotation = np.zeros(3)
@@ -1727,12 +1752,13 @@ def _jit_stiffness_point_shear(
                     rotation[k] += N[i] * nodal[i, 3 + k]
                     slope_first += dN_dxi[i] * nodal[i, k] * normal[k]
                     slope_second += dN_deta[i] * nodal[i, k] * normal[k]
-            normals[row] = normal
-            vectors[row] = (
+            vector = (
                 slope_first * _jit_cross3(second, normal)
                 + slope_second * _jit_cross3(normal, first)
             ) / length + _jit_cross3(rotation, normal)
+            vectors[row] = _jit_turn(vector, normal, centre)
             continue
+        value = np.zeros(3)
         for station in range(count):
             if nodes == 8:
                 # Bilinear on the 2 x 2 rule: each coordinate has two values, used twice.
@@ -1748,17 +1774,8 @@ def _jit_stiffness_point_shear(
                 weight = ((a[0] - xi) * (b[1] - eta) - (a[1] - eta) * (b[0] - xi)) / (
                     (a[0] - c[0]) * (b[1] - c[1]) - (a[1] - c[1]) * (b[0] - c[0])
                 )
-            # Smallest rotation that takes the station's normal to this one.  It is exact
-            # up to 90 degrees.  Past that, inside an element folded back on itself, the
-            # direction of the turn becomes undetermined, so the correction is held back:
-            # it fades out towards opposite normals and nothing jumps.
-            lift = 0.0
-            opening = 1.0
-            for k in range(3):
-                lift += vectors[station, k] * normal[k]
-                opening += normals[station, k] * normal[k]
-            turned = vectors[station] - lift / max(opening, 1.0) * (normals[station] + normal)
-            shear[row - count] += weight * turned
+            value += weight * vectors[station]
+        shear[row - count] = _jit_turn(value, centre, normal)
     return shear, smallest
 
 
@@ -1775,8 +1792,8 @@ def _stiffness_point_shear(
     resisted, which in thin plates is far larger than the real shear.  The shear
     is therefore evaluated at the stiffness points and interpolated to
     ``points``.  The shear strain is a vector in the surface, so it is interpolated
-    as one, after the smallest rotation that takes the normal at the stiffness
-    point to the normal at the output point.  A uniform shear stays uniform in any
+    as one in the tangent plane at the element centre, turned there and out again by
+    the smallest rotation between the normals.  A uniform shear stays uniform in any
     flat element, however distorted, and follows the surface of a curved one.
 
     Returns the shear strain at ``points`` as global vectors in the surface (their
