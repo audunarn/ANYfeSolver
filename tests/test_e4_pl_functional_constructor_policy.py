@@ -83,6 +83,9 @@ def test_functional_lane_direct_shell_calls_are_non_q4_or_explicit_refusal() -> 
         {
             # Added recovery test exercises Q8, never legacy Q4.
             ("tests/test_recovery_shell_frames.py", "model8"): 1,
+            # Shear recovery of the 6- and 8-node shells only.
+            ("tests/test_shell8_shear_recovery.py", "element_model"): 1,
+            ("tests/test_shell8_shear_recovery.py", "clamped_strip"): 1,
             ("tests/test_fe_solver_contact.py", "_q8_panel"): 1,
             ("tests/test_fe_solver_contact.py", "_tri_panel"): 1,
             (

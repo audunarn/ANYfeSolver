@@ -138,6 +138,15 @@ def reverse_patch(current: bytes, prior: bytes) -> list:
     return [[i1, i2, pri[j1:j2]] for tag, i1, i2, j1, j2 in matcher.get_opcodes() if tag != "equal"]
 
 
+def _shear_recovery():
+    spec = importlib.util.spec_from_file_location(
+        "_planar_batch_shear_recovery", ROOT / "scripts" / "build_shell_shear_recovery_successor.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def planar_batch_prior(problems: list[str], relative: str, raw: bytes) -> bytes:
     """The bytes the guard cadence successor binds as live for *relative*:
     *raw*, or for a file this record changes, the prior bytes rebuilt through
@@ -150,9 +159,11 @@ def planar_batch_prior(problems: list[str], relative: str, raw: bytes) -> bytes:
     reproduces the bytes the earlier chain binds (``prior_raw`` /
     ``prior_lf``).  Any mismatch is a problem, never a silent fallback.  Files
     it does not bind are returned as given; without the record the bytes are
-    returned unchanged.
+    returned unchanged.  The working-tree bytes are first walked back through
+    this record's own single successor (shell shear recovery, ``elements.py``).
     """
 
+    raw = _shear_recovery().shear_recovery_prior(problems, relative, raw)
     if not OUTPUT.is_file():
         return raw
     record_raw = OUTPUT.read_bytes()
@@ -383,7 +394,10 @@ def build(evidence: dict) -> dict:
         prior = git("show", f"{base_commit}:{path}")
         if ident(lf(prior) if portable else prior) != identity:
             raise SystemExit(f"{path}: base bytes are not the chain-bound bytes")
-        live = (ROOT / path).read_bytes()
+        problems: list[str] = []
+        live = _shear_recovery().shear_recovery_prior(problems, path, (ROOT / path).read_bytes())
+        if problems:
+            raise SystemExit("; ".join(problems))
         if (lf(live) if portable else live) != (lf(prior) if portable else prior):
             changed[path] = portable
     for path, blob in sorted(other_bound.items()):

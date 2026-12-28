@@ -1680,6 +1680,117 @@ def _integrate_nonlinear_tangent_components(
     return material, geometric
 
 
+@njit
+def _jit_cross3(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return np.array(
+        [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    )
+
+
+@njit
+def _jit_stiffness_point_shear(
+    coords: np.ndarray, nodal: np.ndarray, stations: np.ndarray, points: np.ndarray
+) -> Tuple[np.ndarray, float]:
+    """Kernel of :func:`_stiffness_point_shear`; also returns the smallest surface Jacobian."""
+
+    nodes = coords.shape[0]
+    count = stations.shape[0]
+    along = np.zeros((count, 2))
+    shear = np.zeros((points.shape[0], 3))
+    smallest = np.inf
+    for row in range(count + points.shape[0]):
+        xi, eta = stations[row] if row < count else points[row - count]
+        if nodes == 8:
+            N, dN_dxi, dN_deta = _jit_compute_8node_shape_functions(xi, eta)
+        else:
+            N, dN_dxi, dN_deta = _jit_compute_6node_shape_functions(xi, eta)
+        first = np.zeros(3)
+        second = np.zeros(3)
+        for i in range(nodes):
+            for k in range(3):
+                first[k] += dN_dxi[i] * coords[i, k]
+                second[k] += dN_deta[i] * coords[i, k]
+        normal = _jit_cross3(first, second)
+        length = np.sqrt(normal[0] ** 2 + normal[1] ** 2 + normal[2] ** 2)
+        smallest = min(smallest, length)
+        if length < _SMALL:
+            break
+        normal = normal / length
+        if row < count:
+            rotation = np.zeros(3)
+            for i in range(nodes):
+                for k in range(3):
+                    rotation[k] += N[i] * nodal[i, 3 + k]
+            turned = _jit_cross3(rotation, normal)
+            for k in range(3):
+                along[row, 0] += first[k] * turned[k]
+                along[row, 1] += second[k] * turned[k]
+                for i in range(nodes):
+                    along[row, 0] += dN_dxi[i] * nodal[i, k] * normal[k]
+                    along[row, 1] += dN_deta[i] * nodal[i, k] * normal[k]
+            continue
+        along_first = 0.0
+        along_second = 0.0
+        for station in range(count):
+            if nodes == 8:
+                weight = (
+                    0.25
+                    * (1.0 + 3.0 * xi * stations[station, 0])
+                    * (1.0 + 3.0 * eta * stations[station, 1])
+                )
+            elif station == 1:
+                weight = 2.0 * (xi - stations[0, 0])
+            elif station == 2:
+                weight = 2.0 * (eta - stations[0, 1])
+            else:
+                weight = 1.0 - 2.0 * (xi - stations[0, 0]) - 2.0 * (eta - stations[0, 1])
+            along_first += weight * along[station, 0]
+            along_second += weight * along[station, 1]
+        # The surface vector with these components along the two tangents.
+        shear[row - count] = (
+            along_first * _jit_cross3(second, normal) + along_second * _jit_cross3(normal, first)
+        ) / length
+    return shear, smallest
+
+
+def _stiffness_point_shear(
+    element: "ShellElement",
+    coords: np.ndarray,
+    u_elem_global: np.ndarray,
+    points: np.ndarray,
+) -> Optional[np.ndarray]:
+    """Transverse shear of a 6- or 8-node shell, read where the stiffness reads it.
+
+    The stiffness integrates transverse shear at ``shear_gauss_points`` only.
+    The raw shear strain at any other point contains strain the solution never
+    resisted, which in thin plates is far larger than the real shear.  The shear
+    is therefore evaluated at the stiffness points and interpolated to
+    ``points``.  It is interpolated along the natural directions, which follow
+    the surface, so distorted and curved elements need no common local frame:
+    along a tangent ``t`` the shear strain is ``dw . n + t . (theta x n)``.
+
+    Returns the shear strain at ``points`` as global vectors in the surface (their
+    components along local axes are the local shear strains), or ``None`` when the
+    raw strain is the right one: 3- and 4-node shells have their own assumed shear,
+    and at the stiffness points themselves nothing changes.
+    """
+
+    if not (element._is_6node or element._is_8node):
+        return None
+    stations = element.shear_gauss_points
+    if np.array_equal(points, stations):
+        return None
+    shear, smallest = _jit_stiffness_point_shear(
+        np.array(coords, dtype=float),
+        np.array(u_elem_global, dtype=float).reshape(-1, 6),
+        np.array(stations, dtype=float),
+        np.array(points, dtype=float),
+    )
+    if smallest < _SMALL:
+        raise ValueError(f"Shell element {element.element_id} has a near-zero surface Jacobian")
+    return shear
+
+
 class ShellElement(Element):
     """3/6-node triangular and 4/8-node quadrilateral Mindlin-Reissner shell element."""
 
@@ -3357,6 +3468,9 @@ class ShellElement(Element):
             center_section = self._generalized_section_in_frame(R_center)
             tri3_B_s, _ = self._tri3_assumed_shear_b_matrix(coords, R_center)
             tri3_u_local = self._local_dof_transform(R_center) @ u_elem_global
+        stiffness_shear = _stiffness_point_shear(
+            self, coords, u_elem_global, self.gauss_points
+        )
 
         for index, (xi, eta) in enumerate(self.gauss_points):
             N, dN_dxi, dN_deta = self.compute_shape_functions(
@@ -3387,8 +3501,11 @@ class ShellElement(Element):
             elif self._is_3node:
                 shear_strain = tri3_B_s @ tri3_u_local
                 shear_section = center_section
-            else:
+            elif stiffness_shear is None:
                 shear_strain = B_s @ u_local
+                shear_section = section
+            else:
+                shear_strain = stiffness_shear[index] @ R[:, :2]
                 shear_section = section
             assert shear_section is not None
 
@@ -3549,6 +3666,7 @@ class ShellElement(Element):
         from .recovery_shell_frames import native_recovery_frames
 
         frames = native_recovery_frames(self, coords, recovery_points, material)
+        stiffness_shear = _stiffness_point_shear(self, coords, u_elem_global, recovery_points)
         for idx, (xi, eta) in enumerate(recovery_points):
             if frames is None:
                 N, dN_dxi, dN_deta = self.compute_shape_functions(float(xi), float(eta))
@@ -3569,8 +3687,10 @@ class ShellElement(Element):
                 shear_strain = B_s_mitc @ mitc_u_local
             elif self._is_3node:
                 shear_strain = tri3_B_s @ tri3_u_local
-            else:
+            elif stiffness_shear is None:
                 shear_strain = B_s @ u_local
+            else:
+                shear_strain = stiffness_shear[idx] @ R[:, :2]
 
             sigma_m = Q_local @ membrane_strain
             moments = (h**3 / 12.0 * Q_local) @ curvature
