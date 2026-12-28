@@ -36,11 +36,18 @@ PREDECESSOR = "docs/reference_cases/qualified_q4_planar_batch_successor.json"
 PREDECESSOR_SHA256 = "271C932CC795D5BA3E90E1284E213E5BFA334525C2D671A007CA7C04B72D8082"
 # The reviewed record.  Without this pin a record regenerated from edited bytes would
 # authenticate them.  Change it only together with an independent review.
-RECORD_SHA256 = "A768B0236156095368BF9192D7E771B46C05B0E392195D821BC5645BDB4A07FD"
+RECORD_SHA256 = "369A81D6C54D38FA8446BD707D9C298D8DA0D43A77E82666320A614CA4A5DFA6"
 BINDING_DELTA = "docs/reference_cases/e4_pl_source_binding_20261125.json"
 BINDING_DELTA_SHA256 = "CFBA512F71CF589FC8C2E31E7EE12FA7A58E90F6ADDBAA28EA7E52FD7B3B3032"
 SYMBOLS = {
-    "added": ["_jit_cross3", "_jit_stiffness_point_shear", "_jit_turn", "_stiffness_point_shear"],
+    "added": [
+        "_NODES_6",
+        "_NODES_8",
+        "_jit_cross3",
+        "_jit_stiffness_point_shear",
+        "_jit_surface",
+        "_stiffness_point_shear",
+    ],
     "changed": [
         "ShellElement",
         "ShellElement._compute_generalized_section_results",

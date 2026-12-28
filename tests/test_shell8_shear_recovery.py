@@ -159,24 +159,67 @@ def test_values_at_the_stiffness_points_are_not_touched():
     np.testing.assert_allclose(np.column_stack([got[k] for k in SHEAR]), tau, rtol=1e-12)
 
 
-def test_an_element_folded_back_on_itself_is_still_recovered():
-    """Codex review: opposite normals at a stiffness point and an output point are no reason to refuse."""
-    from anyfesolver.assembly import compute_stresses
+def bent(name):
+    """Eight-node elements whose normals turn more than 90 degrees inside the element."""
     s = 1 / np.sqrt(3)
     x, y = Q8.T
-    model, element = element_model(np.column_stack((x, (x - s / 2) * y, 4 * (x * (x - s) * y - s * x**2 / 2))))
-    u = np.zeros((8, 6))
-    u[:, 4] = 1e-3
-    got = compute_stresses(model, u.ravel())[1]
+    return np.column_stack((x, *{
+        "folded": ((x - s / 2) * y, 4 * (x * (x - s) * y - s * x**2 / 2)),
+        "folded flat": ((x - s / 2) * y, 1e-7 * y),
+        "opposite": (x * y, (6 * x**2 - 1) * y - 1.5 * x**2),
+        "half circle": (y, 2 * x**2),
+        "uneven": (y, 2 * x**2 - 2 * x),
+        "sharp": (y, 8 * (x - .4)**2),
+    }[name]))
+
+
+@pytest.mark.parametrize("points", [None, [(.25, -.4)]], ids=["default", "custom"])
+@pytest.mark.parametrize("name", ["folded", "folded flat", "opposite", "half circle", "uneven", "sharp"])
+def test_an_element_bent_more_than_90_degrees_is_calculated_as_before(name, points):
+    """Owner decision 2026-12-28: there the raw shear at the output points is kept."""
+    model, element = element_model(bent(name))
+    u = np.random.default_rng(3).normal(0, 1e-5, 48)
+    got = element.compute_stresses(model.mesh, u, MAT, **({} if points is None else {"natural_points": points}))
+    raw, frames = raw_shear(element, model, u, element.gauss_points if points is None else points)
+    want = 5 / 6 * G * np.einsum("gk,gkc->gc", raw, frames[:, :, :2])
+    np.testing.assert_allclose(np.column_stack([got[key] for key in SHEAR]), want, rtol=1e-9, atol=1e-3)
+
+
+def test_a_folded_element_is_not_left_out_of_the_results():
+    from anyfesolver.assembly import compute_stresses
+    model, _ = element_model(bent("folded"))
+    got = compute_stresses(model, np.full(48, 1e-5))[1]
     assert all(np.all(np.isfinite(got[key])) for key in SHEAR)
-    # The strain is a rotation vector turned in the surface: it cannot exceed the rotation much.
-    assert max(abs(got[key]).max() for key in SHEAR) < 3 * 5 / 6 * G * 1e-3
+
+
+@pytest.mark.parametrize("degrees, corrected", [(60, True), (88, True), (92, False)])
+def test_the_limit_is_90_degrees_between_normals_in_the_element(degrees, corrected):
+    """The parabola z = h x**2 turns by 2 atan(2 h) from side to side."""
+    x, y = Q8.T
+    model, element = element_model(np.column_stack((x, y, np.tan(np.radians(degrees / 2)) / 2 * x**2)))
+    u = np.random.default_rng(4).normal(0, 1e-5, 48)
+    got = element.compute_stresses(model.mesh, u, MAT)
+    raw, frames = raw_shear(element, model, u, element.gauss_points)
+    same = np.allclose(got["shear_xz"], 5 / 6 * G * np.einsum("gk,gk->g", raw, frames[:, :, 0]), rtol=1e-6)
+    assert same is not corrected
+
+
+def test_a_point_gives_the_same_shear_alone_and_with_others():
+    for nodes in (shape(8, "curved"), bent("sharp"), bent("uneven")):
+        model, element = element_model(nodes)
+        u = np.random.default_rng(6).normal(0, 1e-5, 48)
+        stations = np.asarray(element.shear_gauss_points)
+        every = element.compute_stresses(model.mesh, u, MAT, natural_points=stations)
+        for index, point in enumerate(stations):
+            alone = element.compute_stresses(model.mesh, u, MAT, natural_points=[point])
+            for key in SHEAR:
+                np.testing.assert_allclose(alone[key][0], every[key][index], rtol=1e-9, atol=1e-3)
 
 
 @pytest.mark.parametrize("kind", [8, 6])
 @pytest.mark.parametrize("height", [.2, 1., 2.])
 def test_constant_shear_on_a_strongly_curved_element(kind, height):
-    """Codex review: normals up to 150 degrees apart, one element for almost half a circle."""
+    """Uniform shear stays uniform on both sides of the 90 degree limit."""
     flat = shape(kind, "flat")[:, :2]
     x = flat[:, 0] - (flat[:, 0].max() + flat[:, 0].min()) / 2
     model, element = element_model(np.column_stack((x, flat[:, 1], height * x**2)))
@@ -185,27 +228,6 @@ def test_constant_shear_on_a_strongly_curved_element(kind, height):
     got = element.compute_stresses(model.mesh, u.ravel(), MAT)
     size = np.hypot(got["shear_xz"], got["shear_yz"])
     np.testing.assert_allclose(size, 5 / 6 * G * 1e-3, rtol=1e-9)
-
-
-def fold_shear(height, origin=0.):
-    """Shear at an output point whose normal is almost opposite the one at the stiffness point."""
-    s = 1 / np.sqrt(3)
-    x, y = Q8.T
-    nodes = np.column_stack((x, x * y, (6 * x**2 - 1) * y - 1.5 * x**2 + height * y)) + (0, 0, origin)
-    model, element = element_model(nodes)
-    u = np.zeros((8, 6))
-    u[:, 3:] = 1e-3 * ((x + s) * (y + s) / (4 * s**2))[:, None] * (1, s, 4 - 3 * s)
-    got = element.compute_stresses(model.mesh, u.ravel(), MAT, natural_points=[(-s / 2, .5 - s)])
-    return np.array([got[key][0] for key in SHEAR])
-
-
-def test_shear_across_a_fold_does_not_jump():
-    """Codex review: a turn of 180 degrees has no direction, so rounding must not pick one."""
-    there = fold_shear(0.)
-    assert np.abs(there).max() > 1e6
-    for origin in (0., 100., -37.):
-        for height in (0., 1e-7, -1e-7, 1e-12):
-            np.testing.assert_allclose(fold_shear(height, origin), there, rtol=1e-5)
 
 
 @pytest.mark.parametrize("low, high", [(-.5, .5), (-.25, .75), (0., .75)])

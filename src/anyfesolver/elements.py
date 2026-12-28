@@ -1688,60 +1688,60 @@ def _jit_cross3(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 @njit
-def _jit_turn(vector: np.ndarray, start: np.ndarray, end: np.ndarray) -> np.ndarray:
-    """Turn a vector normal to ``start`` by the smallest rotation from ``start`` to ``end``.
+def _jit_surface(
+    coords: np.ndarray, xi: float, eta: float
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
+    """Shape functions, tangents, unit normal and Jacobian of a 6- or 8-node surface."""
 
-    Exact up to 90 degrees.  Towards opposite normals the direction of the turn becomes
-    undetermined, so the correction is held back there: it fades out and nothing jumps.
-    """
-
-    lift = vector[0] * end[0] + vector[1] * end[1] + vector[2] * end[2]
-    opening = 1.0 + start[0] * end[0] + start[1] * end[1] + start[2] * end[2]
-    return vector - lift / max(opening, 1.0) * (start + end)
+    nodes = coords.shape[0]
+    if nodes == 8:
+        N, dN_dxi, dN_deta = _jit_compute_8node_shape_functions(xi, eta)
+    else:
+        N, dN_dxi, dN_deta = _jit_compute_6node_shape_functions(xi, eta)
+    first = np.zeros(3)
+    second = np.zeros(3)
+    for i in range(nodes):
+        for k in range(3):
+            first[k] += dN_dxi[i] * coords[i, k]
+            second[k] += dN_deta[i] * coords[i, k]
+    normal = _jit_cross3(first, second)
+    length = np.sqrt(normal[0] ** 2 + normal[1] ** 2 + normal[2] ** 2)
+    if length >= _SMALL:
+        normal = normal / length
+    return N, dN_dxi, dN_deta, first, second, normal, length
 
 
 @njit
 def _jit_stiffness_point_shear(
-    coords: np.ndarray, nodal: np.ndarray, stations: np.ndarray, points: np.ndarray
-) -> Tuple[np.ndarray, float]:
-    """Kernel of :func:`_stiffness_point_shear`; also returns the smallest surface Jacobian."""
+    coords: np.ndarray,
+    nodal: np.ndarray,
+    stations: np.ndarray,
+    points: np.ndarray,
+    samples: np.ndarray,
+) -> Tuple[np.ndarray, bool]:
+    """Kernel of :func:`_stiffness_point_shear`; also whether the element is within its limit."""
 
     nodes = coords.shape[0]
     count = stations.shape[0]
-    centre = np.zeros(3)
+    normals = np.zeros((count + samples.shape[0], 3))
     vectors = np.zeros((count, 3))
     shear = np.zeros((points.shape[0], 3))
-    smallest = np.inf
-    # The centre first, then the stiffness points, then the output points.
-    for row in range(-1, count + points.shape[0]):
-        if row < 0:
-            xi = eta = 0.0 if nodes == 8 else 1.0 / 3.0
-        elif row < count:
-            xi, eta = stations[row]
-        else:
-            xi, eta = points[row - count]
-        if nodes == 8:
-            N, dN_dxi, dN_deta = _jit_compute_8node_shape_functions(xi, eta)
-        else:
-            N, dN_dxi, dN_deta = _jit_compute_6node_shape_functions(xi, eta)
-        first = np.zeros(3)
-        second = np.zeros(3)
-        for i in range(nodes):
-            for k in range(3):
-                first[k] += dN_dxi[i] * coords[i, k]
-                second[k] += dN_deta[i] * coords[i, k]
-        normal = _jit_cross3(first, second)
-        length = np.sqrt(normal[0] ** 2 + normal[1] ** 2 + normal[2] ** 2)
-        if row < 0:
-            if length >= _SMALL:
-                centre = normal / length
-            continue
-        smallest = min(smallest, length)
+    for row in range(normals.shape[0]):
+        xi, eta = stations[row] if row < count else samples[row - count]
+        N, dN_dxi, dN_deta, first, second, normal, length = _jit_surface(coords, xi, eta)
         if length < _SMALL:
-            break
-        normal = normal / length
-        if row == 0 and not np.any(centre):
-            centre = normal  # collapsed at the centre: any normal of the surface serves
+            if row < count:
+                return shear, False
+            continue  # a side collapsed to a point has no normal there
+        normals[row] = normal
+        for other in range(row):
+            if (
+                normals[other, 0] * normal[0]
+                + normals[other, 1] * normal[1]
+                + normals[other, 2] * normal[2]
+                < 0.0
+            ):
+                return shear, False
         if row < count:
             # Surface gradient of the deflection along the normal, plus theta x n.
             rotation = np.zeros(3)
@@ -1752,13 +1752,16 @@ def _jit_stiffness_point_shear(
                     rotation[k] += N[i] * nodal[i, 3 + k]
                     slope_first += dN_dxi[i] * nodal[i, k] * normal[k]
                     slope_second += dN_deta[i] * nodal[i, k] * normal[k]
-            vector = (
+            vectors[row] = (
                 slope_first * _jit_cross3(second, normal)
                 + slope_second * _jit_cross3(normal, first)
             ) / length + _jit_cross3(rotation, normal)
-            vectors[row] = _jit_turn(vector, normal, centre)
-            continue
-        value = np.zeros(3)
+
+    for row in range(points.shape[0]):
+        xi, eta = points[row]
+        normal, length = _jit_surface(coords, xi, eta)[5:]
+        if length < _SMALL:
+            continue  # the caller refuses this point when it sets up the local frame
         for station in range(count):
             if nodes == 8:
                 # Bilinear on the 2 x 2 rule: each coordinate has two values, used twice.
@@ -1774,9 +1777,23 @@ def _jit_stiffness_point_shear(
                 weight = ((a[0] - xi) * (b[1] - eta) - (a[1] - eta) * (b[0] - xi)) / (
                     (a[0] - c[0]) * (b[1] - c[1]) - (a[1] - c[1]) * (b[0] - c[0])
                 )
-            value += weight * vectors[station]
-        shear[row - count] = _jit_turn(value, centre, normal)
-    return shear, smallest
+            # Smallest rotation that takes the station's normal to this one, exact up to
+            # 90 degrees; a requested point just past that is bounded and does not jump.
+            lift = 0.0
+            opening = 1.0
+            for k in range(3):
+                lift += vectors[station, k] * normal[k]
+                opening += normals[station, k] * normal[k]
+            shear[row] += weight * (
+                vectors[station] - lift / max(opening, 1.0) * (normals[station] + normal)
+            )
+    return shear, True
+
+
+_NODES_8 = _immutable_float64_array(
+    [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [1, 0], [0, 1], [-1, 0]]
+)
+_NODES_6 = _immutable_float64_array([[0, 0], [1, 0], [0, 1], [0.5, 0], [0.5, 0.5], [0, 0.5]])
 
 
 def _stiffness_point_shear(
@@ -1792,13 +1809,17 @@ def _stiffness_point_shear(
     resisted, which in thin plates is far larger than the real shear.  The shear
     is therefore evaluated at the stiffness points and interpolated to
     ``points``.  The shear strain is a vector in the surface, so it is interpolated
-    as one in the tangent plane at the element centre, turned there and out again by
-    the smallest rotation between the normals.  A uniform shear stays uniform in any
+    as one, after the smallest rotation that takes the normal at the stiffness
+    point to the normal at the output point.  A uniform shear stays uniform in any
     flat element, however distorted, and follows the surface of a curved one.
+
+    Past 90 degrees that rotation is not reliable, so an element is left as it was
+    (``None``) when two of its normals, at the nodes, stiffness points and standard
+    output points, are further apart than that.
 
     Returns the shear strain at ``points`` as global vectors in the surface (their
     components along local axes are the local shear strains), or ``None`` when the
-    raw strain is the right one: 3- and 4-node shells have their own assumed shear,
+    raw strain is used: 3- and 4-node shells have their own assumed shear,
     and at the stiffness points themselves nothing changes.
     """
 
@@ -1807,15 +1828,14 @@ def _stiffness_point_shear(
     stations = element.shear_gauss_points
     if np.array_equal(points, stations):
         return None
-    shear, smallest = _jit_stiffness_point_shear(
+    shear, within = _jit_stiffness_point_shear(
         np.array(coords, dtype=float),
         np.array(u_elem_global, dtype=float).reshape(-1, 6),
         np.array(stations, dtype=float),
         np.array(points, dtype=float),
+        np.concatenate((_NODES_8 if element._is_8node else _NODES_6, element.gauss_points)),
     )
-    if smallest < _SMALL:
-        raise ValueError(f"Shell element {element.element_id} has a near-zero surface Jacobian")
-    return shear
+    return shear if within else None
 
 
 class ShellElement(Element):

@@ -17,6 +17,9 @@
   in von Mises is below 0.3 MPa from 4 elements across.
 - Six-node triangles improve but keep a shear error of their own on coarse meshes
   (4 across: 20.5 to 5.6 MPa).
+- Limit: a 6- or 8-node element whose surface normals are more than 90 degrees apart
+  inside the element keeps the calculation it had, including any false shear. Five
+  or more equal elements around a full circle stay below that.
 - Unchanged, bit for bit: displacements, stiffness, membrane and bending
   stresses, the default output of 8-node shells with reduced integration, and all
   3- and 4-node shells.
