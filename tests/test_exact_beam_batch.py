@@ -297,6 +297,51 @@ def test_hostile_replacement_before_call_takes_scalar_loop(
     assert batched == scalar
 
 
+def _methods_of_the_scalar_recovery() -> list[str]:
+    """Every method ``BeamElement.compute_stresses`` calls on a 2-node element.
+
+    The shape functions serve only 3-node beams with a generalized section.
+    """
+
+    import ast
+    import inspect
+    import textwrap
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(BeamElement.compute_stresses)))
+    return sorted({
+        node.func.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name) and node.func.value.id == "self"
+    } - {"compute_shape_functions"})
+
+
+@pytest.mark.parametrize("where", ["class", "instance"])
+@pytest.mark.parametrize("name", _methods_of_the_scalar_recovery())
+def test_replacing_any_method_of_the_scalar_recovery_is_noticed(
+    monkeypatch: pytest.MonkeyPatch, name: str, where: str
+) -> None:
+    """Codex review: the guards still watched a method under its former name."""
+
+    model, _load_case = _random_model(count=20)
+    u = np.linspace(-1.0e-3, 1.0e-3, model.mesh.dof_manager.total_dofs)
+    element = model.mesh.elements[5]
+    original = getattr(BeamElement, name)
+    if where == "class":
+        monkeypatch.setattr(BeamElement, name, lambda self, *args: original(self, *args))
+    else:
+        setattr(element, name, lambda *args: original(element, *args))
+
+    def run() -> Any:
+        return _outcome(lambda: _stress_signature(compute_stresses(model, u)))
+
+    before = _batches()
+    batched = run()
+    assert _batches() == before
+    with _scalar_only():
+        assert run() == batched
+
+
 def test_instance_attribute_shadowing_a_method_takes_scalar_loop() -> None:
     model, _load_case = _random_model(count=20)
     element = model.mesh.elements[5]

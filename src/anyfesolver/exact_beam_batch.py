@@ -250,7 +250,7 @@ def _bind_exact_beam_batch() -> Any:
                 "_fiber_distances",
                 "_torsion_section_modulus",
                 "_end_displacements",
-                "_end_bending_moments",
+                "_end_moments_and_shear",
                 "compute_stresses",
             ),
         ),
@@ -1263,10 +1263,8 @@ def _bind_exact_beam_batch() -> Any:
         sigma_bending_z = M_z * c_y / scalar_max(iz, small)
         gamma_xy = (v2 - v1) / L - 0.5 * (rz1 + rz2)
         gamma_xz = (w2 - w1) / L + 0.5 * (ry1 + ry2)
-        tau_y = G12 * ky * gamma_xy
-        tau_z = G13 * kz * gamma_xz
         tau_torsion = GJ * (rx2 - rx1) / L / wt
-        # _end_bending_moments; L**2 on the Python float L of the scalar code
+        # _end_moments_and_shear; L**2 on the Python float L of the scalar code
         EIy = E * iy
         EIz = E * iz
         length_2 = np_array([value**2 for value in L.tolist()], dtype=float64_dtype)
@@ -1274,6 +1272,9 @@ def _bind_exact_beam_batch() -> Any:
         phi_v = 12.0 * EIz / scalar_max(G12 * area * ky * length_2, small)
         half_y = 6.0 * EIy / (L * (1.0 + phi_w)) * gamma_xz
         half_z = 6.0 * EIz / (L * (1.0 + phi_v)) * gamma_xy
+        lever = 0.5 * L * np_where(area > 0.0, area, small)
+        tau_y = half_z / lever
+        tau_z = half_y / lever
         sigma_y_end1 = (M_y - half_y) * c_z / scalar_max(iy, small)
         sigma_y_end2 = (M_y + half_y) * c_z / scalar_max(iy, small)
         sigma_z_end1 = (M_z + half_z) * c_y / scalar_max(iz, small)
