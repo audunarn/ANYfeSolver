@@ -4046,14 +4046,18 @@ class BeamElement(Element):
         end=self._local_linear_stiffness(length,material)@local
         rotation=_beam_rotation_matrix((coords[-1]-coords[0])/length,self._orientation)
         output=[]
+        # A cut at the middle node of three gives the forces just before that node; the
+        # allowance covers the rounding of the coordinates only.
+        middle=np.inf
+        if len(coords)==3:
+            middle=float(np.dot(coords[1]-coords[0],rotation[:,0]))+8*np.finfo(float).eps*(length+float(np.abs(coords).max()))
         for station in stations:
             distance=float(np.dot(station-coords[0],rotation[:,0]))
             if distance < -1e-6 or distance>length+1e-6 or np.linalg.norm(station-(coords[0]+distance*rotation[:,0]))>1e-6:
                 raise ValueError('beam result station is not on physical centroid line')
             force=-end[:3]
             moment=-end[3:6]+np.cross([distance,0,0],end[:3])
-            # Past the node in the middle; a cut at that node is the one before it.
-            if len(coords)==3 and distance>(.5+1e-9)*length:
+            if distance>middle:
                 force=force-end[6:9]
                 moment=moment-end[9:12]+np.cross([distance-.5*length,0,0],end[6:9])
             output.append(np.r_[rotation@force,rotation@moment])
@@ -5218,7 +5222,7 @@ class QuadraticBeamElement(BeamElement):
         end_z3 = bend_z * (rz1 - 8.0 * rz2 + 7.0 * rz3) - GA_y * (
             (v1 - 4.0 * v2 + 3.0 * v3) / 6.0 - L * (-rz1 + 2.0 * rz2 + 4.0 * rz3) / 30.0
         )
-        return -end_y1, end_y3, -end_z1, end_z3
+        return np.float64(-end_y1), np.float64(end_y3), np.float64(-end_z1), np.float64(end_z3)
 
     def _compute_generalized_von_karman_response_quadratic(
         self,

@@ -15,6 +15,9 @@
   the wall, with one element too (before: half of it). A beam fixed at both ends under a
   uniform load reaches 75 % of the bending stress at the wall with two 2-node elements
   and 94 % with four (before: 0 % and 37 %).
+- In the prepared load-case routes `certified_library` and `certified_vectorized` the
+  former fields can change in the last one or two digits of the stored number, because
+  the matrix products they come from have more rows now.
 - The moments of a load given on the element itself (`element_loads`) are not taken off
   the end moments. Gravity and nodal loads need no correction.
 - Beams with a generalized section or committed fibre stresses are unchanged, and have
@@ -23,6 +26,7 @@
   A cut at the middle node gives the forces just before that node.
 - Checkpoints of the experimental mixed beam and shell reference problems
   (`_ge_beam3_g3b_*`) saved before are refused, because their beam results lack the new fields.
+  `docs/GE_BEAM3_G3B_OWNER_CORRECTIONS.md` describes the former version of their schema.
 - Saved recovery capsules hold the four extra fields. Older files read as before.
 
 ### Equivalent stress of beams (results change)

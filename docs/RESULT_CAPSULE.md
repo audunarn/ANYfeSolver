@@ -264,7 +264,8 @@ explicit unavailable reason; nothing is inferred from sample counts.
   generalized-section quadratic beam samples its own Gauss table in source
   order, the generalized-section beam2 samples its fixed interpolation
   stations (-1, 0, 1)) and `element_section_scalar` (ordinary beam2/beam3:
-  one scalar section envelope per element; the source exposes no native
+  one scalar section envelope per element, and one value at the first and at the
+  last node in the fields ending in `_end1` and `_end2`; the source exposes no native
   station coordinates, so the reason is explicit — a centroid is never
   invented).
 - `element_bindings`: element id -> `{element_type, frame,

@@ -111,6 +111,7 @@ def test_the_end_stresses_are_the_element_end_forces(kind, offsets, seed):
             np.testing.assert_allclose(mean, middle, rtol=1e-9, atol=1e-6 * np.abs(expected).max())
     np.testing.assert_allclose(record["von_mises"], governing(record), rtol=1e-12)
     assert record["equivalent_stress"] == record["von_mises"]
+    assert {type(record[name]) for name in ENDS} == {type(record["bending_stress_y"])}
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -234,6 +235,20 @@ def test_the_cut_at_a_loaded_middle_node_keeps_its_side(chord):
         model.mesh, u, model.get_material("steel"), points)[:, :3] @ chord
     assert before > 0 > behind
     np.testing.assert_allclose(at, before, rtol=1e-9)
+
+
+@pytest.mark.parametrize("node,cut,sign", [(1., 1., 1), (1., 1.000000001, -1), (1., .999999999, 1),
+                                           (1.00000001, 1.00000001, 1), (1.00000001, 1.00000002, -1), (.99999999, 1., -1)])
+@pytest.mark.parametrize("shift", [0., 1e4])
+def test_the_cut_side_follows_the_real_place_of_the_middle_node(node, cut, sign, shift):
+    """Codex review: a cut a nanometre behind the node, and a middle node a little off the middle."""
+    model, _last = beam_model(QuadraticBeamElement, 1, (shift, 0., 0.), (shift + 2., 0., 0.))
+    model.mesh.nodes[2].x = shift + node
+    u = np.zeros(18)
+    u[6] = .002
+    force = model.mesh.elements[1].recover_linear_section_forces(
+        model.mesh, u, model.get_material("steel"), [[shift + cut, 0., 0.]])[0, 0]
+    np.testing.assert_allclose(force, sign * 560e3, rtol=1e-6)
 
 
 @pytest.mark.parametrize("seed", range(6))

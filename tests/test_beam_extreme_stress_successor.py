@@ -54,10 +54,14 @@ def test_the_whole_chain_accepts_the_file_and_nothing_else():
     assert prior(FILE + b"# drift\n")[1]
 
 
-def test_the_earlier_chain_refuses_unrecorded_bytes_through_this_record():
+def test_the_earlier_chain_refuses_unrecorded_bytes_through_this_record(monkeypatch):
+    """With the newer beam end record skipped, this record itself has to refuse."""
+    monkeypatch.setattr(builder.shear, "_beam_extreme", lambda: builder)
     problems = []
+    builder.shear.shear_recovery_prior(problems, builder.CARRIER, LIVE)
+    assert not problems
     builder.shear.shear_recovery_prior(problems, builder.CARRIER, LIVE + b"# drift\n")
-    assert problems
+    assert len(problems) == 1 and problems[0].startswith("beam extreme stress successor:")
 
 
 @pytest.mark.parametrize("raw", [LIVE + b"# drift\n", LIVE.replace(b"\r\n", b"\n")], ids=["content", "eol"])
