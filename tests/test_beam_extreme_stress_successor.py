@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,7 +12,16 @@ _spec = importlib.util.spec_from_file_location(
 )
 builder = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(builder)
-LIVE = (ROOT / builder.CARRIER).read_bytes()
+FILE = (ROOT / builder.CARRIER).read_bytes()
+LIVE = builder._beam_end().beam_end_prior([], builder.CARRIER, FILE)  # the bytes this record binds as live
+
+
+@pytest.fixture(autouse=True)
+def own_checks_only(request, monkeypatch):
+    """Skip the beam end record, so that the checks of this record have to refuse."""
+    if request.node.name != "test_the_whole_chain_accepts_the_file_and_nothing_else":
+        monkeypatch.setattr(builder, "_beam_end", lambda: SimpleNamespace(
+            beam_end_prior=lambda problems, relative, data: LIVE if data == FILE else data))
 
 
 def prior_bytes():
@@ -37,10 +47,21 @@ def test_other_files_pass_through_untouched():
     assert not problems
 
 
-def test_the_earlier_chain_refuses_unrecorded_bytes_through_this_record():
+def test_the_whole_chain_accepts_the_file_and_nothing_else():
+    data, problems = prior(FILE)
+    assert not problems and builder.ident(data) == builder.bound_identity()
+    assert builder.main(["--check"]) == 0
+    assert prior(FILE + b"# drift\n")[1]
+
+
+def test_the_earlier_chain_refuses_unrecorded_bytes_through_this_record(monkeypatch):
+    """With the newer beam end record skipped, this record itself has to refuse."""
+    monkeypatch.setattr(builder.shear, "_beam_extreme", lambda: builder)
     problems = []
+    builder.shear.shear_recovery_prior(problems, builder.CARRIER, LIVE)
+    assert not problems
     builder.shear.shear_recovery_prior(problems, builder.CARRIER, LIVE + b"# drift\n")
-    assert problems
+    assert len(problems) == 1 and problems[0].startswith("beam extreme stress successor:")
 
 
 @pytest.mark.parametrize("raw", [LIVE + b"# drift\n", LIVE.replace(b"\r\n", b"\n")], ids=["content", "eol"])

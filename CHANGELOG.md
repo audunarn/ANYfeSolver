@@ -2,6 +2,34 @@
 
 ## 0.5.1 - release candidate
 
+### Bending stress at the ends of beams (results change)
+
+- 2- and 3-node beams now report their bending stresses at both ends as well:
+  `bending_stress_y_end1`, `bending_stress_y_end2`, `bending_stress_z_end1` and
+  `bending_stress_z_end2`, end 1 being the first node of the element. They come from the
+  element's own end forces. `bending_stress_y` and `bending_stress_z` stay the values
+  at the middle, bit for bit, as do displacements, stiffness and the other components.
+- The von Mises and Hill equivalent stress of these beams are the worst of the two ends
+  and the middle, so they stay the same or increase (apart from the rounding of the
+  prepared routes below).
+- The largest reported bending stress of a cantilever with a tip load is now the one at
+  the wall, with one element too (before: half of it). A beam fixed at both ends under a
+  uniform load reaches 75 % of the bending stress at the wall with two 2-node elements
+  and 94 % with four (before: 0 % and 37 %).
+- In the prepared load-case routes `certified_library` and `certified_vectorized` the
+  former fields can change in the last one or two digits of the stored number, because
+  the matrix products they come from have more rows now.
+- The moments of a load given on the element itself (`element_loads`) are not taken off
+  the end moments. Gravity and nodal loads need no correction.
+- Beams with a generalized section or committed fibre stresses are unchanged, and have
+  no end values.
+- `recover_linear_section_forces` failed for 3-node beams with a size mismatch; it works now.
+  A cut at the middle node gives the forces just before that node.
+- Checkpoints of the experimental mixed beam and shell reference problems
+  (`_ge_beam3_g3b_*`) saved before are refused, because their beam results lack the new fields.
+  `docs/GE_BEAM3_G3B_OWNER_CORRECTIONS.md` describes the former version of their schema.
+- Saved recovery capsules hold the four extra fields. Older files read as before.
+
 ### Equivalent stress of beams (results change)
 
 - The von Mises stress of 2- and 3-node beams now adds the sizes of the axial stress
@@ -14,9 +42,6 @@
   add up in one of the corners. For round tubes bent in both directions, T-sections
   and other sections it can be too high, never too low. Without the distances they are
   estimated as before, and so is the bending stress.
-- Bending is still taken at the middle of the element, so the bending stress at the
-  end of an element is too low where the moment varies (cantilever with a tip load, one element:
-  half).
 - Unchanged, bit for bit: displacements, stiffness, section forces and every stress
   component, and beams with a generalized section or committed fibre stresses.
 - Saved recovery capsules store the beam von Mises and equivalent stress of every case

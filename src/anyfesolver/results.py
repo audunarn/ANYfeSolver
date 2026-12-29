@@ -145,6 +145,10 @@ class StressResult:
     shear_stress_y: Optional[float] = None
     shear_stress_z: Optional[float] = None
     torsional_stress: Optional[float] = None
+    bending_stress_y_end1: Optional[float] = None
+    bending_stress_y_end2: Optional[float] = None
+    bending_stress_z_end1: Optional[float] = None
+    bending_stress_z_end2: Optional[float] = None
 
     def get_max_von_mises(self) -> float:
         """Get maximum von Mises stress."""
@@ -166,6 +170,10 @@ class StressResult:
             result['bending_stress_y'] = self.bending_stress_y
         if self.bending_stress_z is not None:
             result['bending_stress_z'] = self.bending_stress_z
+        for name in ('bending_stress_y_end1', 'bending_stress_y_end2',
+                     'bending_stress_z_end1', 'bending_stress_z_end2'):
+            if getattr(self, name) is not None:
+                result[name] = getattr(self, name)
 
         return result
 

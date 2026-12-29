@@ -250,6 +250,7 @@ def _bind_exact_beam_batch() -> Any:
                 "_fiber_distances",
                 "_torsion_section_modulus",
                 "_end_displacements",
+                "_end_bending_moments",
                 "compute_stresses",
             ),
         ),
@@ -1206,7 +1207,7 @@ def _bind_exact_beam_batch() -> Any:
             for name in ("fiber_y", "fiber_z", "torsion_moduli")
         )
         columns = exact_tuple(
-            np_empty(count, dtype=float64_dtype) for _index in exact_range(7)
+            np_empty(count, dtype=float64_dtype) for _index in exact_range(11)
         )
         for begin, end in chunks(count):
             part = recovery_chunk(
@@ -1265,7 +1266,26 @@ def _bind_exact_beam_batch() -> Any:
         tau_y = G12 * ky * gamma_xy
         tau_z = G13 * kz * gamma_xz
         tau_torsion = GJ * (rx2 - rx1) / L / wt
-        sigma_x = np_abs(sigma_axial) + np_abs(sigma_bending_y) + np_abs(sigma_bending_z)
+        # _end_bending_moments; L**2 on the Python float L of the scalar code
+        EIy = E * iy
+        EIz = E * iz
+        length_2 = np_array([value**2 for value in L.tolist()], dtype=float64_dtype)
+        phi_w = 12.0 * EIy / scalar_max(G13 * area * kz * length_2, small)
+        phi_v = 12.0 * EIz / scalar_max(G12 * area * ky * length_2, small)
+        half_y = 6.0 * EIy / (L * (1.0 + phi_w)) * gamma_xz
+        half_z = 6.0 * EIz / (L * (1.0 + phi_v)) * gamma_xy
+        sigma_y_end1 = (M_y - half_y) * c_z / scalar_max(iy, small)
+        sigma_y_end2 = (M_y + half_y) * c_z / scalar_max(iy, small)
+        sigma_z_end1 = (M_z + half_z) * c_y / scalar_max(iz, small)
+        sigma_z_end2 = (M_z - half_z) * c_y / scalar_max(iz, small)
+        size_axial = np_abs(sigma_axial)
+        sigma_x = scalar_max(
+            scalar_max(
+                size_axial + np_abs(sigma_bending_y) + np_abs(sigma_bending_z),
+                size_axial + np_abs(sigma_y_end1) + np_abs(sigma_z_end1),
+            ),
+            size_axial + np_abs(sigma_y_end2) + np_abs(sigma_z_end2),
+        )
         # ``**2`` on the np.float64 scalars of the scalar code.
         squared = [
             np_array([value**2 for value in values], dtype=float64_dtype)
@@ -1281,6 +1301,10 @@ def _bind_exact_beam_batch() -> Any:
             tau_y,
             tau_z,
             tau_torsion,
+            sigma_y_end1,
+            sigma_y_end2,
+            sigma_z_end1,
+            sigma_z_end2,
             von_mises,
         )
         for column in columns:
@@ -1298,6 +1322,10 @@ def _bind_exact_beam_batch() -> Any:
             tau_y,
             tau_z,
             tau_torsion,
+            sigma_y_end1,
+            sigma_y_end2,
+            sigma_z_end1,
+            sigma_z_end2,
             von_mises,
         ) in exact_zip(*(exact_list(column) for column in columns)):
             append(
@@ -1308,6 +1336,10 @@ def _bind_exact_beam_batch() -> Any:
                     "shear_stress_y": tau_y,
                     "shear_stress_z": tau_z,
                     "torsional_stress": tau_torsion,
+                    "bending_stress_y_end1": sigma_y_end1,
+                    "bending_stress_y_end2": sigma_y_end2,
+                    "bending_stress_z_end1": sigma_z_end1,
+                    "bending_stress_z_end2": sigma_z_end2,
                     "von_mises": von_mises,
                     "equivalent_stress": von_mises,
                     "equivalent_stress_measure": "von_mises",

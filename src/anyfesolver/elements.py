@@ -4044,14 +4044,21 @@ class BeamElement(Element):
         length,transform=self._beam_frame_and_transform(coords)
         local=transform@self._get_element_displacements(mesh,displacements)
         end=self._local_linear_stiffness(length,material)@local
-        rotation=_beam_rotation_matrix((coords[1]-coords[0])/length,self._orientation)
+        rotation=_beam_rotation_matrix((coords[-1]-coords[0])/length,self._orientation)
         output=[]
+        # get_node_coordinates admits the middle node of three within 1e-8 L of the line
+        allowed=max(1e-6,1.01e-8*length) if len(coords)==3 else 1e-6
         for station in stations:
             distance=float(np.dot(station-coords[0],rotation[:,0]))
-            if distance < -1e-6 or distance>length+1e-6 or np.linalg.norm(station-(coords[0]+distance*rotation[:,0]))>1e-6:
+            if distance < -1e-6 or distance>length+1e-6 or np.linalg.norm(station-(coords[0]+distance*rotation[:,0]))>allowed:
                 raise ValueError('beam result station is not on physical centroid line')
             force=-end[:3]
             moment=-end[3:6]+np.cross([distance,0,0],end[:3])
+            # At the coordinates of the middle node: the forces just before it. Measured from
+            # that node, so the same place gives exactly zero and no tolerance is needed.
+            if len(coords)==3 and np.dot(station-coords[1],rotation[:,0])>0:
+                force=force-end[6:9]
+                moment=moment-end[9:12]+np.cross([distance-.5*length,0,0],end[6:9])
             output.append(np.r_[rotation@force,rotation@moment])
         return np.asarray(output)
 
@@ -4962,6 +4969,26 @@ class BeamElement(Element):
         """Local DOF vectors of the two geometric end nodes."""
         return u_local[0:6], u_local[6:12]
 
+    def _end_bending_moments(
+        self, L: float, u_local: np.ndarray, constants: Tuple[float, float, float, float], middle: Tuple[Any, ...]
+    ) -> Tuple[Any, Any, Any, Any]:
+        """``(M_y end 1, M_y end 2, M_z end 1, M_z end 2)`` of the element's own end forces.
+
+        *middle* is ``(M_y, M_z, gamma_xy, gamma_xz)`` at the middle, with the shear of
+        the straight line between the ends.  In ``_local_linear_stiffness`` the moments
+        vary linearly, and half their difference is ``6 EI / (L (1 + phi)) gamma``.
+        Moments of a load given on the element itself are not taken off.
+        """
+        E, G12, G13, _GJ = constants
+        M_y, M_z, gamma_xy, gamma_xz = middle
+        EIy = E * self._Iy
+        EIz = E * self._Iz
+        phi_w = 12.0 * EIy / max(G13 * self._A * self._kz * L**2, _SMALL)
+        phi_v = 12.0 * EIz / max(G12 * self._A * self._ky * L**2, _SMALL)
+        half_y = 6.0 * EIy / (L * (1.0 + phi_w)) * gamma_xz
+        half_z = 6.0 * EIz / (L * (1.0 + phi_v)) * gamma_xy
+        return M_y - half_y, M_y + half_y, M_z + half_z, M_z - half_z
+
     def compute_stresses(
         self,
         mesh: "FEMesh",
@@ -5037,9 +5064,21 @@ class BeamElement(Element):
         tau_y = G12 * self._ky * gamma_xy
         tau_z = G13 * self._kz * gamma_xz
         tau_torsion = GJ * (rx2 - rx1) / L / self._torsion_section_modulus()
+        end_moments = self._end_bending_moments(
+            L, u_local, (E, G12, G13, GJ), (M_y, M_z, gamma_xy, gamma_xz)
+        )
+        sigma_y_end1 = end_moments[0] * c_z / max(self._Iy, _SMALL)
+        sigma_y_end2 = end_moments[1] * c_z / max(self._Iy, _SMALL)
+        sigma_z_end1 = end_moments[2] * c_y / max(self._Iz, _SMALL)
+        sigma_z_end2 = end_moments[3] * c_y / max(self._Iz, _SMALL)
         # Both bending stresses have either sign over the section, so in one of its
         # corners they add to the axial stress whatever the signs at +c_y, +c_z are.
-        sigma_x = abs(sigma_axial) + abs(sigma_bending_y) + abs(sigma_bending_z)
+        # The worst of the middle and the two ends governs.
+        sigma_x = max(
+            abs(sigma_axial) + abs(sigma_bending_y) + abs(sigma_bending_z),
+            abs(sigma_axial) + abs(sigma_y_end1) + abs(sigma_z_end1),
+            abs(sigma_axial) + abs(sigma_y_end2) + abs(sigma_z_end2),
+        )
         von_mises = np.sqrt(sigma_x**2 + 3.0 * (tau_y**2 + tau_z**2 + tau_torsion**2))
         recovered = {
             "axial_stress": sigma_axial,
@@ -5048,6 +5087,10 @@ class BeamElement(Element):
             "shear_stress_y": tau_y,
             "shear_stress_z": tau_z,
             "torsional_stress": tau_torsion,
+            "bending_stress_y_end1": sigma_y_end1,
+            "bending_stress_y_end2": sigma_y_end2,
+            "bending_stress_z_end1": sigma_z_end1,
+            "bending_stress_z_end2": sigma_z_end2,
             "von_mises": von_mises,
         }
         hill_yield = getattr(material, "hill_yield", None)
@@ -5148,6 +5191,37 @@ class QuadraticBeamElement(BeamElement):
         # end-difference over the full length equals the quadratic shape
         # function derivative evaluated at the element centre.
         return u_local[0:6], u_local[12:18]
+
+    def _end_bending_moments(
+        self, L: float, u_local: np.ndarray, constants: Tuple[float, float, float, float], middle: Tuple[Any, ...]
+    ) -> Tuple[Any, Any, Any, Any]:
+        """The end moments of ``_local_linear_stiffness`` times *u_local*, as in the 2-node beam.
+
+        The Gauss points integrate the products of the shape functions exactly, so the
+        integrals ``N_i' N_j'``, ``N_i N_j'`` and ``N_i N_j`` are written out here.
+        """
+        E, G12, G13, _GJ = constants
+        values = u_local.tolist()
+        v1, w1, ry1, rz1 = values[1], values[2], values[4], values[5]
+        v2, w2, ry2, rz2 = values[7], values[8], values[10], values[11]
+        v3, w3, ry3, rz3 = values[13], values[14], values[16], values[17]
+        GA_z = G13 * self._A * self._kz
+        GA_y = G12 * self._A * self._ky
+        bend_y = E * self._Iy / (3.0 * L)
+        bend_z = E * self._Iz / (3.0 * L)
+        end_y1 = bend_y * (7.0 * ry1 - 8.0 * ry2 + ry3) + GA_z * (
+            (-3.0 * w1 + 4.0 * w2 - w3) / 6.0 + L * (4.0 * ry1 + 2.0 * ry2 - ry3) / 30.0
+        )
+        end_y3 = bend_y * (ry1 - 8.0 * ry2 + 7.0 * ry3) + GA_z * (
+            (w1 - 4.0 * w2 + 3.0 * w3) / 6.0 + L * (-ry1 + 2.0 * ry2 + 4.0 * ry3) / 30.0
+        )
+        end_z1 = bend_z * (7.0 * rz1 - 8.0 * rz2 + rz3) - GA_y * (
+            (-3.0 * v1 + 4.0 * v2 - v3) / 6.0 - L * (4.0 * rz1 + 2.0 * rz2 - rz3) / 30.0
+        )
+        end_z3 = bend_z * (rz1 - 8.0 * rz2 + 7.0 * rz3) - GA_y * (
+            (v1 - 4.0 * v2 + 3.0 * v3) / 6.0 - L * (-rz1 + 2.0 * rz2 + 4.0 * rz3) / 30.0
+        )
+        return np.float64(-end_y1), np.float64(end_y3), np.float64(-end_z1), np.float64(end_z3)
 
     def _compute_generalized_von_karman_response_quadratic(
         self,
@@ -5464,6 +5538,12 @@ class QuadraticBeamElement(BeamElement):
             L, T = self._beam_frame_and_transform(coords)
         except ValueError:
             return np.zeros((18, 18), dtype=float)
+        K_global = T.T @ self._local_linear_stiffness(L, material) @ T
+        self._stiffness_matrix = K_global
+        return K_global
+
+    def _local_linear_stiffness(self, length: float, material: "Material", include_axial: bool = True) -> np.ndarray:
+        L = length
         if self.generalized_section is not None:
             section_stiffness = generalized_beam_stiffness(
                 self.generalized_section
@@ -5481,9 +5561,7 @@ class QuadraticBeamElement(BeamElement):
                     @ B
                     * (L / 2.0 * float(weight))
                 )
-            K_global = T.T @ K @ T
-            self._stiffness_matrix = K_global
-            return K_global
+            return K
         E, G12, G13, GJ = _beam_material_properties(material, self.cross_section)
         EA = E * self._A
         EIy = E * self._Iy
@@ -5511,15 +5589,14 @@ class QuadraticBeamElement(BeamElement):
                 B_bend_y[0, b + 4] = dN_dx[i]
                 B_bend_z[0, b + 5] = dN_dx[i]
             jac = L / 2.0 * weight
-            K += B_axial.T @ (EA * np.eye(1)) @ B_axial * jac
+            if include_axial:
+                K += B_axial.T @ (EA * np.eye(1)) @ B_axial * jac
             K += B_torsion.T @ (GJ * np.eye(1)) @ B_torsion * jac
             K += B_shear_xz.T @ (GA_z * np.eye(1)) @ B_shear_xz * jac
             K += B_shear_xy.T @ (GA_y * np.eye(1)) @ B_shear_xy * jac
             K += B_bend_y.T @ (EIy * np.eye(1)) @ B_bend_y * jac
             K += B_bend_z.T @ (EIz * np.eye(1)) @ B_bend_z * jac
-        K_global = T.T @ K @ T
-        self._stiffness_matrix = K_global
-        return K_global
+        return K
 
     def compute_mass_matrix(self, mesh: "FEMesh", material: "Material") -> np.ndarray:
         coords = self.get_node_coordinates(mesh)

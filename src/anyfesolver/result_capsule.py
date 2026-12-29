@@ -100,6 +100,8 @@ _STRESS_FIELDS = frozenset({
     'membrane_xx', 'membrane_yy', 'membrane_xy', 'bending_xx', 'bending_yy',
     'bending_xy', 'shear_xz', 'shear_yz', 'axial_stress', 'bending_stress_y',
     'bending_stress_z', 'shear_stress_y', 'shear_stress_z', 'torsional_stress',
+    'bending_stress_y_end1', 'bending_stress_y_end2', 'bending_stress_z_end1',
+    'bending_stress_z_end2',
     'von_mises', 'equivalent_stress',
 })
 #: Explicit SI unit conventions for non-stress element record fields.
@@ -504,8 +506,10 @@ def _owner_sampling_rule(owned_element: Any) -> Tuple[Optional[tuple], Optional[
             # element; the three Gauss points are stiffness quadrature, not
             # recovery stations, so no native station coordinates exist.
             return (('element_section_scalar', 'none', None, None,
-                     'beam recovery is one scalar section envelope per element; '
-                     'the source exposes no native station coordinates'), None)
+                     'beam recovery is one scalar section envelope per element, and '
+                     'one value at the first and at the last node in the fields ending '
+                     'in _end1 and _end2; the source exposes no native station '
+                     'coordinates'), None)
     except (ValueError, TypeError, AttributeError, KeyError, IndexError) as error:
         return None, f'source sampling extraction failed: {type(error).__name__}'
     return None, ('no source-exact native sampling extraction is registered '

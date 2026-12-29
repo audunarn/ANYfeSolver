@@ -101,7 +101,8 @@ def validate_result(problem, result):
         _fields(station,dict(strain=(6,),resultants=(6,)),dict(history=[]))
     if beam:
         _fields(result["legacy_recovery"],{key:() for key in ("axial_stress","bending_stress_y",
-            "bending_stress_z","equivalent_stress","shear_stress_y","shear_stress_z",
+            "bending_stress_y_end1","bending_stress_y_end2","bending_stress_z_end1",
+            "bending_stress_z_end2","bending_stress_z","equivalent_stress","shear_stress_y","shear_stress_z",
             "torsional_stress","von_mises")},dict(equivalent_stress_measure="von_mises"))
     else:
         _fields(result["shell_recovery"],*_shell_schema(tag=="S3"))

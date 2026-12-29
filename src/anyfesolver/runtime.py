@@ -4705,6 +4705,13 @@ def _visualization_member_lines(
                 "shear_stress_y": _safe_stress(beam_stresses.get("shear_stress_y")),
                 "shear_stress_z": _safe_stress(beam_stresses.get("shear_stress_z")),
                 "torsional_stress": _safe_stress(beam_stresses.get("torsional_stress")),
+                # Bending at the two ends, where the result has it.
+                **{
+                    name: _safe_stress(beam_stresses[name])
+                    for name in ("bending_stress_y_end1", "bending_stress_y_end2",
+                                 "bending_stress_z_end1", "bending_stress_z_end2")
+                    if name in beam_stresses
+                },
                 "von_mises": _safe_stress(beam_stresses.get("von_mises")),
             }
         )
