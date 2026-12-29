@@ -220,3 +220,57 @@ def test_section_forces_along_the_beam(kind):
     expected = np.c_[500. + 0 * x, 30. + 0 * x, -1000. + middle, 12. + 0 * x,
                      1000. * (2 - x) - middle * (1 - x), 30. * (2 - x)]
     np.testing.assert_allclose(got, expected, rtol=1e-6, atol=1e-3)
+
+
+@pytest.mark.parametrize("chord", [(2., 0., 0.), (1., 1., 1.), (.3, -1.7, .4), (-1., 2., .1)])
+def test_the_cut_at_a_loaded_middle_node_keeps_its_side(chord):
+    """Codex review: rounding chose the side behind the node for some directions."""
+    chord = np.array(chord)
+    model, _last = beam_model(QuadraticBeamElement, 1, (0., 0., 0.), chord)
+    u = np.zeros(18)
+    u[6:9] = 1e-3 * chord
+    points = np.outer([.5 - 1e-6, .5, .5 + 1e-6], chord)
+    before, at, behind = model.mesh.elements[1].recover_linear_section_forces(
+        model.mesh, u, model.get_material("steel"), points)[:, :3] @ chord
+    assert before > 0 > behind
+    np.testing.assert_allclose(at, before, rtol=1e-9)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_the_equivalent_stress_never_drops_below_the_middle(seed):
+    """Codex review: another order of the additions lost the last bit."""
+    model, element, material, u = single(BeamElement, seed)
+    turn = element._beam_frame_and_transform(element.get_node_coordinates(model.mesh))[1]
+    local = turn @ u
+    local[[1, 2, 7, 8]] = 0.
+    local[10:12] = -local[4:6]       # the same bending all along the beam
+    record = element.compute_stresses(model.mesh, turn.T @ local, material)
+    sigma = abs(record["axial_stress"]) + abs(record["bending_stress_y"]) + abs(record["bending_stress_z"])
+    shear = record["shear_stress_y"]**2 + record["shear_stress_z"]**2 + record["torsional_stress"]**2
+    assert record["von_mises"] >= np.sqrt(sigma**2 + 3.0 * shear)
+
+
+def test_no_last_bit_is_lost_with_uniform_bending():
+    model = FEModel("unit")
+    model.add_material("unit", 1., 0., density=1.)
+    model.add_node(1, 0., 0., 0.)
+    model.add_node(2, 1., 0., 0.)
+    element = BeamElement(1, [1, 2], "unit", dict.fromkeys(("area", "Iy", "Iz", "J", "c_y", "c_z"), 1.))
+    model.add_element(1, element)
+    u = np.zeros(12)
+    u[6], u[4], u[5], u[10], u[11] = 2.**-10, -5 * 2.**-66, -5 * 2.**-66, 5 * 2.**-66, 5 * 2.**-66
+    record = element.compute_stresses(model.mesh, u, model.get_material("unit"))
+    assert record["von_mises"] == float.fromhex("0x1.0000000000002p-10")
+
+
+def test_the_member_lines_and_the_result_type_carry_the_end_stresses():
+    from anyfesolver.results import StressResult
+    from anyfesolver.runtime import _visualization_member_lines
+
+    values = dict(zip(ENDS, (1., -2., 3., -4.)))
+    assert {name: getattr(StressResult(1, "beam", **values), name) for name in ENDS} == values
+    assert values.items() <= StressResult(1, "beam", **values).to_dict().items()
+    model, _last = beam_model(BeamElement, 1)
+    for shown in (values, {}):   # a yielding beam has no end values: say nothing rather than 0
+        line, = _visualization_member_lines({"beams": [{"id": 1, "node_ids": [1, 2]}]}, model, np.zeros(12), {1: dict(values if shown else {"axial_stress": 1.})})
+        assert {name: line[name] for name in ENDS if name in line} == shown

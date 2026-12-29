@@ -74,9 +74,9 @@ def test_a_missing_record_is_refused(tmp_path, monkeypatch):
 
 
 def test_another_change_with_its_own_matching_record_is_refused(tmp_path, monkeypatch):
-    line = b"sigma_x = abs(sigma_axial)"
+    line = b"return M_y - half_y, M_y + half_y"
     assert LIVE.count(line) == 1
-    edited = LIVE.replace(line, b"sigma_x = 2.0 * abs(sigma_axial)")
+    edited = LIVE.replace(line, b"return M_y - half_z, M_y + half_y")
     path = tmp_path / "record.json"
     path.write_bytes(builder.canonical(builder.build(prior(LIVE)[0], edited)))
     monkeypatch.setattr(builder, "OUTPUT", path)

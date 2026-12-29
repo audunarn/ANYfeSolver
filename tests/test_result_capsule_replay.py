@@ -224,7 +224,7 @@ def test_new_geometry_dense_indices_and_legacy_admission():
 def test_source_delegate_preserves_original_scalar_and_array_bits():
     from anyfesolver.prepared_static_vectorized import _shell_von_mises,_beam_von_mises
     from anyfesolver.prepared_static_measures import SHELL_LINEAR_COMPONENTS
-    from anyfesolver_results.formulas import BEAM_VON_MISES_COMPONENTS
+    from anyfesolver.prepared_static_vectorized import BEAM_FIELDS
     rng=np.random.default_rng(41)
     for shape in ((),(7,),(3,7)):
         fields={name:rng.normal(size=shape)*.017 for name in SHELL_LINEAR_COMPONENTS}
@@ -236,8 +236,9 @@ def test_source_delegate_preserves_original_scalar_and_array_bits():
             surfaces.append(np.sqrt(.5*((sxx-syy)**2+(syy-szz)**2+(szz-sxx)**2)+3.*(sxy**2+syz**2+sxz**2)))
         original=np.maximum(surfaces[0],surfaces[1])
         assert np.asarray(_shell_von_mises(fields)).tobytes()==np.asarray(original).tobytes()
-        beam={name:float(rng.normal()) if not shape else rng.normal(size=shape) for name in BEAM_VON_MISES_COMPONENTS}
-        sigma=np.abs(beam['axial_stress'])+np.abs(beam['bending_stress_y'])+np.abs(beam['bending_stress_z'])
+        beam={name:float(rng.normal()) if not shape else rng.normal(size=shape) for name in BEAM_FIELDS}
+        sigma=np.maximum.reduce([np.abs(beam['axial_stress'])+np.abs(beam['bending_stress_y'+at])+np.abs(beam['bending_stress_z'+at])
+                                 for at in ('','_end1','_end2')])
         original=np.sqrt(sigma*sigma+3.*(beam['shear_stress_y']**2+beam['shear_stress_z']**2+beam['torsional_stress']**2))
         assert np.asarray(_beam_von_mises(beam)).tobytes()==np.asarray(original).tobytes()
 

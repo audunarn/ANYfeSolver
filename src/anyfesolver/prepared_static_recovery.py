@@ -872,15 +872,13 @@ def _beam_von_mises(record: Dict[str, Any]) -> Any:
     store the beam values instead (``result_capsule``).
     """
 
-    sigma_x = (
-        np.abs(record["axial_stress"])
-        + np.maximum(
-            np.maximum(
-                np.abs(record["bending_stress_y"]) + np.abs(record["bending_stress_z"]),
-                np.abs(record["bending_stress_y_end1"]) + np.abs(record["bending_stress_z_end1"]),
-            ),
-            np.abs(record["bending_stress_y_end2"]) + np.abs(record["bending_stress_z_end2"]),
-        )
+    axial = np.abs(record["axial_stress"])
+    sigma_x = np.maximum(
+        np.maximum(
+            axial + np.abs(record["bending_stress_y"]) + np.abs(record["bending_stress_z"]),
+            axial + np.abs(record["bending_stress_y_end1"]) + np.abs(record["bending_stress_z_end1"]),
+        ),
+        axial + np.abs(record["bending_stress_y_end2"]) + np.abs(record["bending_stress_z_end2"]),
     )
     return np.sqrt(
         sigma_x * sigma_x

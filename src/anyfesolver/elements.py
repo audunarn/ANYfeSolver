@@ -4052,7 +4052,8 @@ class BeamElement(Element):
                 raise ValueError('beam result station is not on physical centroid line')
             force=-end[:3]
             moment=-end[3:6]+np.cross([distance,0,0],end[:3])
-            if len(coords)==3 and distance>.5*length:  # past the node in the middle
+            # Past the node in the middle; a cut at that node is the one before it.
+            if len(coords)==3 and distance>(.5+1e-9)*length:
                 force=force-end[6:9]
                 moment=moment-end[9:12]+np.cross([distance-.5*length,0,0],end[6:9])
             output.append(np.r_[rotation@force,rotation@moment])
@@ -5070,10 +5071,10 @@ class BeamElement(Element):
         # Both bending stresses have either sign over the section, so in one of its
         # corners they add to the axial stress whatever the signs at +c_y, +c_z are.
         # The worst of the middle and the two ends governs.
-        sigma_x = abs(sigma_axial) + max(
-            abs(sigma_bending_y) + abs(sigma_bending_z),
-            abs(sigma_y_end1) + abs(sigma_z_end1),
-            abs(sigma_y_end2) + abs(sigma_z_end2),
+        sigma_x = max(
+            abs(sigma_axial) + abs(sigma_bending_y) + abs(sigma_bending_z),
+            abs(sigma_axial) + abs(sigma_y_end1) + abs(sigma_z_end1),
+            abs(sigma_axial) + abs(sigma_y_end2) + abs(sigma_z_end2),
         )
         von_mises = np.sqrt(sigma_x**2 + 3.0 * (tau_y**2 + tau_z**2 + tau_torsion**2))
         recovered = {

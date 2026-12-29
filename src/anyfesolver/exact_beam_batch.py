@@ -1278,12 +1278,13 @@ def _bind_exact_beam_batch() -> Any:
         sigma_y_end2 = (M_y + half_y) * c_z / scalar_max(iy, small)
         sigma_z_end1 = (M_z + half_z) * c_y / scalar_max(iz, small)
         sigma_z_end2 = (M_z - half_z) * c_y / scalar_max(iz, small)
-        sigma_x = np_abs(sigma_axial) + scalar_max(
+        size_axial = np_abs(sigma_axial)
+        sigma_x = scalar_max(
             scalar_max(
-                np_abs(sigma_bending_y) + np_abs(sigma_bending_z),
-                np_abs(sigma_y_end1) + np_abs(sigma_z_end1),
+                size_axial + np_abs(sigma_bending_y) + np_abs(sigma_bending_z),
+                size_axial + np_abs(sigma_y_end1) + np_abs(sigma_z_end1),
             ),
-            np_abs(sigma_y_end2) + np_abs(sigma_z_end2),
+            size_axial + np_abs(sigma_y_end2) + np_abs(sigma_z_end2),
         )
         # ``**2`` on the np.float64 scalars of the scalar code.
         squared = [

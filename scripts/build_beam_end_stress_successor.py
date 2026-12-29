@@ -31,7 +31,7 @@ OUTPUT = ROOT / "docs" / "reference_cases" / "beam_end_stress_successor.json"
 SCHEMA = "anyfesolver.beam-end-stress-successor-v1"
 BASE_COMMIT = "be5835e2e311be5a44aa0558524058399829a00b"
 # The reviewed record; change it only together with an independent review.
-RECORD_SHA256 = "DC14F7BEA16785034937DB71332A8272A336D6DBB736A429C3F2E497D2F98C5A"
+RECORD_SHA256 = "BC5DCAEBC6E3B2A61418D3740018E57383841F957267C15890C0FF9F3F014076"
 SYMBOLS = {
     "added": [
         "BeamElement._end_bending_moments",

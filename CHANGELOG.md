@@ -10,15 +10,19 @@
   element's own end forces. `bending_stress_y` and `bending_stress_z` stay the values
   at the middle, bit for bit, as do displacements, stiffness and the other components.
 - The von Mises and Hill equivalent stress of these beams are the worst of the two ends
-  and the middle, so they stay the same or increase. A cantilever with a tip load now
-  reaches the stress at the wall with one element (before: half of it); a beam fixed at
-  both ends under a uniform load reaches 75 % of it with two 2-node elements and 94 %
-  with four (before: 0 % and 37 %).
+  and the middle, so they stay the same or increase.
+- The largest reported bending stress of a cantilever with a tip load is now the one at
+  the wall, with one element too (before: half of it). A beam fixed at both ends under a
+  uniform load reaches 75 % of the bending stress at the wall with two 2-node elements
+  and 94 % with four (before: 0 % and 37 %).
 - The moments of a load given on the element itself (`element_loads`) are not taken off
   the end moments. Gravity and nodal loads need no correction.
 - Beams with a generalized section or committed fibre stresses are unchanged, and have
   no end values.
 - `recover_linear_section_forces` failed for 3-node beams with a size mismatch; it works now.
+  A cut at the middle node gives the forces just before that node.
+- Checkpoints of the experimental mixed beam and shell reference problems
+  (`_ge_beam3_g3b_*`) saved before are refused, because their beam results lack the new fields.
 - Saved recovery capsules hold the four extra fields. Older files read as before.
 
 ### Equivalent stress of beams (results change)
