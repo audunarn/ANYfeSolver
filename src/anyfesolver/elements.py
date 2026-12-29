@@ -4989,7 +4989,7 @@ class BeamElement(Element):
         phi_v = 12.0 * EIz / max(G12 * self._A * self._ky * L**2, _SMALL)
         half_y = 6.0 * EIy / (L * (1.0 + phi_w)) * gamma_xz
         half_z = 6.0 * EIz / (L * (1.0 + phi_v)) * gamma_xy
-        lever = 0.5 * L * max(self._A, _SMALL)
+        lever = 0.5 * L * (self._A if self._A > 0.0 else _SMALL)
         return M_y - half_y, M_y + half_y, M_z + half_z, M_z - half_z, half_z / lever, half_y / lever
 
     def compute_stresses(

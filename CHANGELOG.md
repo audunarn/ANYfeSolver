@@ -9,8 +9,8 @@
   element as shear. With few elements in a slender beam that was far too high: 129 MPa
   instead of 1.0 MPa for a 2 m cantilever, 100 mm high, of one 2-node element.
 - The von Mises and Hill equivalent stress of these beams therefore decrease where that
-  part mattered. In a 3-node beam they can also increase, because the rotation of the
-  middle node counts now. Displacements, stiffness, section forces and every other stress
+  part mattered. They can also increase: in a 3-node beam, because the rotation of the
+  middle node counts now, and with a shear factor of practically zero. Displacements, stiffness, section forces and every other stress
   component are unchanged.
 - With 2 nodes the value holds along the whole element. With 3 nodes it is the
   mean of both ends; under a load along the element the shear at one end is larger.

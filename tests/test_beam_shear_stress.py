@@ -57,6 +57,21 @@ def test_a_shear_factor_near_zero_keeps_force_over_area():
     np.testing.assert_allclose([record[name] for name in SHEAR], force[7:9] / B / H, rtol=1e-9)
 
 
+@pytest.mark.parametrize("batch", [False, True])
+def test_a_very_small_section_uses_its_own_area(batch):
+    """Codex review: a floor on the area gave a quarter of the stress of a 0.5 micrometre section."""
+    side = 5e-7
+    section = {"area": side**2, "Iy": side**4 / 12, "Iz": side**4 / 12, "J": side**4 / 7, "c_y": side / 2, "c_z": side / 2}
+    count = 20 if batch else 1
+    model, _last = beam_model(BeamElement, count, end=(1e-5 * count, 0., 0.), section=section)
+    u = np.zeros(6 * (count + 1))
+    u[7:9] = 5e-8, -2e-8
+    element = model.mesh.elements[1]
+    force = element.compute_stiffness_matrix(model.mesh, model.get_material("steel")) @ u[:12]
+    record = compute_stresses(model, u)[1]
+    np.testing.assert_allclose([record[name] for name in SHEAR], force[7:9] / side**2, rtol=1e-9)
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_uniform_bending_has_no_shear(kind):
     model, last = beam_model(kind, 1)

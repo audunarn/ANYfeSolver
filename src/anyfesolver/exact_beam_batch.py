@@ -1272,7 +1272,7 @@ def _bind_exact_beam_batch() -> Any:
         phi_v = 12.0 * EIz / scalar_max(G12 * area * ky * length_2, small)
         half_y = 6.0 * EIy / (L * (1.0 + phi_w)) * gamma_xz
         half_z = 6.0 * EIz / (L * (1.0 + phi_v)) * gamma_xy
-        lever = 0.5 * L * scalar_max(area, small)
+        lever = 0.5 * L * np_where(area > 0.0, area, small)
         tau_y = half_z / lever
         tau_z = half_y / lever
         sigma_y_end1 = (M_y - half_y) * c_z / scalar_max(iy, small)
