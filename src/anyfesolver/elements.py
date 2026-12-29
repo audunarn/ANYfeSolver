@@ -4046,20 +4046,17 @@ class BeamElement(Element):
         end=self._local_linear_stiffness(length,material)@local
         rotation=_beam_rotation_matrix((coords[-1]-coords[0])/length,self._orientation)
         output=[]
-        # A cut at the middle node of three gives the forces just before that node; the
-        # allowance covers the rounding of the coordinates only.
-        middle,allowed=np.inf,1e-6
-        if len(coords)==3:
-            size=float(np.dot(np.abs(coords).max(axis=0),np.abs(rotation[:,0])))
-            middle=float(np.dot(coords[1]-coords[0],rotation[:,0]))+8*np.finfo(float).eps*(length+size)
-            allowed=max(allowed,1.01e-8*length)  # get_node_coordinates admits the middle node within 1e-8 L
+        # get_node_coordinates admits the middle node of three within 1e-8 L of the line
+        allowed=max(1e-6,1.01e-8*length) if len(coords)==3 else 1e-6
         for station in stations:
             distance=float(np.dot(station-coords[0],rotation[:,0]))
             if distance < -1e-6 or distance>length+1e-6 or np.linalg.norm(station-(coords[0]+distance*rotation[:,0]))>allowed:
                 raise ValueError('beam result station is not on physical centroid line')
             force=-end[:3]
             moment=-end[3:6]+np.cross([distance,0,0],end[:3])
-            if distance>middle:
+            # At the coordinates of the middle node: the forces just before it. Measured from
+            # that node, so the same place gives exactly zero and no tolerance is needed.
+            if len(coords)==3 and np.dot(station-coords[1],rotation[:,0])>0:
                 force=force-end[6:9]
                 moment=moment-end[9:12]+np.cross([distance-.5*length,0,0],end[6:9])
             output.append(np.r_[rotation@force,rotation@moment])

@@ -262,6 +262,23 @@ def test_coordinates_across_the_beam_do_not_move_the_cut():
         np.testing.assert_allclose(force, -560e3, rtol=1e-6)
 
 
+@pytest.mark.parametrize("chord,start,past", [
+    ((2., 0., 0.), (0., 0., 0.), 5e-9), ((2., 0., 0.), (6e6, 0., 0.), 5e-9), ((2., 0., 0.), (-6e6, 0., 0.), 5e-9),
+    ((3., 4., 0.), (0., 0., 0.), 1e-6), ((3., 4., 0.), (8e8, -6e8, 0.), 1e-6), ((3., 4., 0.), (3e6, 4e6, 5e6), 1e-6)])
+def test_moving_the_whole_beam_does_not_move_the_cut(chord, start, past):
+    """Codex review: a tolerance that grew with the coordinates took the wrong side."""
+    chord, start = np.array(chord), np.array(start)
+    axis = chord / np.linalg.norm(chord)
+    model, _last = beam_model(QuadraticBeamElement, 1, start, start + chord)
+    node = model.mesh.nodes[2]
+    place = np.array([node.x, node.y, node.z])
+    u = np.zeros(18)
+    u[6:9] = .002 * axis
+    before, at, behind = model.mesh.elements[1].recover_linear_section_forces(
+        model.mesh, u, model.get_material("steel"), [place - past * axis, place, place + past * axis])[:, :3] @ axis
+    np.testing.assert_allclose([before, at, behind], np.array([1., 1., -1.]) * 560e3 * 2. / np.linalg.norm(chord), rtol=1e-6)
+
+
 def test_every_admitted_middle_node_is_a_place_to_cut():
     """Codex review: a long beam admits a middle node further off its line than 1e-6 m."""
     model, _last = beam_model(QuadraticBeamElement, 1, (0., 0., 0.), (200., 0., 0.))
