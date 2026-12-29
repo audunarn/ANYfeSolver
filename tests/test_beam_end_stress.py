@@ -251,6 +251,28 @@ def test_the_cut_side_follows_the_real_place_of_the_middle_node(node, cut, sign,
     np.testing.assert_allclose(force, sign * 560e3, rtol=1e-6)
 
 
+def test_coordinates_across_the_beam_do_not_move_the_cut():
+    """Codex review: a beam 1e9 m away sideways took the wrong side of the middle node."""
+    for y in (0., 1e9):
+        model, _last = beam_model(QuadraticBeamElement, 1, (0., y, 0.), (2., y, 0.))
+        u = np.zeros(18)
+        u[6] = .002
+        force = model.mesh.elements[1].recover_linear_section_forces(
+            model.mesh, u, model.get_material("steel"), [[1.000001, y, 0.]])[0, 0]
+        np.testing.assert_allclose(force, -560e3, rtol=1e-6)
+
+
+def test_every_admitted_middle_node_is_a_place_to_cut():
+    """Codex review: a long beam admits a middle node further off its line than 1e-6 m."""
+    model, _last = beam_model(QuadraticBeamElement, 1, (0., 0., 0.), (200., 0., 0.))
+    model.mesh.nodes[2].y = 1.5e-6
+    u = np.zeros(18)
+    u[6] = .002
+    force = model.mesh.elements[1].recover_linear_section_forces(
+        model.mesh, u, model.get_material("steel"), [[100., 1.5e-6, 0.]])[0, 0]
+    np.testing.assert_allclose(force, 5600., rtol=1e-6)
+
+
 @pytest.mark.parametrize("seed", range(6))
 def test_the_equivalent_stress_never_drops_below_the_middle(seed):
     """Codex review: another order of the additions lost the last bit."""

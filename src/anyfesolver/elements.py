@@ -4048,12 +4048,14 @@ class BeamElement(Element):
         output=[]
         # A cut at the middle node of three gives the forces just before that node; the
         # allowance covers the rounding of the coordinates only.
-        middle=np.inf
+        middle,allowed=np.inf,1e-6
         if len(coords)==3:
-            middle=float(np.dot(coords[1]-coords[0],rotation[:,0]))+8*np.finfo(float).eps*(length+float(np.abs(coords).max()))
+            size=float(np.dot(np.abs(coords).max(axis=0),np.abs(rotation[:,0])))
+            middle=float(np.dot(coords[1]-coords[0],rotation[:,0]))+8*np.finfo(float).eps*(length+size)
+            allowed=max(allowed,1.01e-8*length)  # get_node_coordinates admits the middle node within 1e-8 L
         for station in stations:
             distance=float(np.dot(station-coords[0],rotation[:,0]))
-            if distance < -1e-6 or distance>length+1e-6 or np.linalg.norm(station-(coords[0]+distance*rotation[:,0]))>1e-6:
+            if distance < -1e-6 or distance>length+1e-6 or np.linalg.norm(station-(coords[0]+distance*rotation[:,0]))>allowed:
                 raise ValueError('beam result station is not on physical centroid line')
             force=-end[:3]
             moment=-end[3:6]+np.cross([distance,0,0],end[:3])

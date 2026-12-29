@@ -10,7 +10,8 @@
   element's own end forces. `bending_stress_y` and `bending_stress_z` stay the values
   at the middle, bit for bit, as do displacements, stiffness and the other components.
 - The von Mises and Hill equivalent stress of these beams are the worst of the two ends
-  and the middle, so they stay the same or increase.
+  and the middle, so they stay the same or increase (apart from the rounding of the
+  prepared routes below).
 - The largest reported bending stress of a cantilever with a tip load is now the one at
   the wall, with one element too (before: half of it). A beam fixed at both ends under a
   uniform load reaches 75 % of the bending stress at the wall with two 2-node elements
