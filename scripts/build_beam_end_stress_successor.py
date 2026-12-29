@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Deterministic builder for the beam end stress successor record.
 
-SOURCE BINDING ONLY.  This record follows the beam extreme stress record as the
-newest link of the source-binding chain for ``src/anyfesolver/elements.py``.  It binds
-the live bytes to the exact reverse line patch that rebuilds the bytes that record
-binds, so every earlier reader keeps running on authenticated bytes.
+SOURCE BINDING ONLY.  This record follows the beam extreme stress record in the
+source-binding chain for ``src/anyfesolver/elements.py``; the beam shear stress record
+follows it.  It binds the bytes that record rebuilds to the exact reverse line patch that
+rebuilds the bytes the beam extreme stress record binds, so every earlier reader keeps running on authenticated bytes.
 
 The change alters results: the 2- and 3-node beams report their bending stresses at
 both ends too, and their von Mises and Hill equivalent stress are the worst of the two
@@ -106,14 +106,28 @@ def build(prior: bytes, live: bytes) -> dict:
     }
 
 
+def _beam_shear():
+    spec = importlib.util.spec_from_file_location(
+        "_beam_end_beam_shear", ROOT / "scripts" / "build_beam_shear_stress_successor.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def beam_end_prior(problems: list[str], relative: str, raw: bytes) -> bytes:
     """The bytes the beam extreme stress record binds as live for *relative*.
 
     That is *raw* itself for every file but ``elements.py``.  Any mismatch is a problem,
-    never a silent fallback.
+    never a silent fallback.  The working-tree bytes are first walked back through this
+    record's own single successor (beam shear stress).
     """
 
     if relative != CARRIER:
+        return raw
+    known = len(problems)
+    raw = _beam_shear().beam_shear_prior(problems, relative, raw)
+    if len(problems) > known:
         return raw
     try:
         record_raw = OUTPUT.read_bytes()
@@ -141,8 +155,13 @@ def bound_bytes() -> bytes:
 
 def main(argv: list[str]) -> int:
     live = (ROOT / CARRIER).read_bytes()
+    problems: list[str] = []
+    own = _beam_shear().beam_shear_prior(problems, CARRIER, live)
+    if problems:
+        print(f"PROBLEM: {problems[0]}", file=sys.stderr)
+        return 1
     if argv == ["--write"]:
-        data = canonical(build(bound_bytes(), live))
+        data = canonical(build(bound_bytes(), own))
         if ident(data)["sha256"] != RECORD_SHA256:
             print(f"PROBLEM: not written; after an independent review pin {ident(data)['sha256']}", file=sys.stderr)
             return 1
@@ -150,9 +169,8 @@ def main(argv: list[str]) -> int:
     elif argv != ["--check"]:
         print(__doc__, file=sys.stderr)
         return 2
-    problems: list[str] = []
     prior = beam_end_prior(problems, CARRIER, live)
-    if not problems and canonical(build(prior, live)) != OUTPUT.read_bytes():
+    if not problems and canonical(build(prior, own)) != OUTPUT.read_bytes():
         problems.append("the record is not the one the live bytes generate")
     for problem in problems:
         print(f"PROBLEM: {problem}", file=sys.stderr)

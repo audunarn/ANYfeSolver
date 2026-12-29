@@ -4969,14 +4969,17 @@ class BeamElement(Element):
         """Local DOF vectors of the two geometric end nodes."""
         return u_local[0:6], u_local[6:12]
 
-    def _end_bending_moments(
+    def _end_moments_and_shear(
         self, L: float, u_local: np.ndarray, constants: Tuple[float, float, float, float], middle: Tuple[Any, ...]
-    ) -> Tuple[Any, Any, Any, Any]:
-        """``(M_y end 1, M_y end 2, M_z end 1, M_z end 2)`` of the element's own end forces.
+    ) -> Tuple[Any, ...]:
+        """``(M_y end 1, M_y end 2, M_z end 1, M_z end 2)`` of the element's own end forces,
+        and the shear strains ``(xy, xz)`` of the shear forces the element carries.
 
         *middle* is ``(M_y, M_z, gamma_xy, gamma_xz)`` at the middle, with the shear of
         the straight line between the ends.  In ``_local_linear_stiffness`` the moments
         vary linearly, and half their difference is ``6 EI / (L (1 + phi)) gamma``.
+        Their slope is the shear force ``12 EI / (L^2 (1 + phi)) gamma``, which strains the
+        section by ``phi / (1 + phi) gamma``; the rest of gamma is bending.
         Moments of a load given on the element itself are not taken off.
         """
         E, G12, G13, _GJ = constants
@@ -4987,7 +4990,9 @@ class BeamElement(Element):
         phi_v = 12.0 * EIz / max(G12 * self._A * self._ky * L**2, _SMALL)
         half_y = 6.0 * EIy / (L * (1.0 + phi_w)) * gamma_xz
         half_z = 6.0 * EIz / (L * (1.0 + phi_v)) * gamma_xy
-        return M_y - half_y, M_y + half_y, M_z + half_z, M_z - half_z
+        shear_xy = gamma_xy * (phi_v / (1.0 + phi_v))
+        shear_xz = gamma_xz * (phi_w / (1.0 + phi_w))
+        return M_y - half_y, M_y + half_y, M_z + half_z, M_z - half_z, shear_xy, shear_xz
 
     def compute_stresses(
         self,
@@ -5061,12 +5066,13 @@ class BeamElement(Element):
         sigma_bending_z = M_z * c_y / max(self._Iz, _SMALL)
         gamma_xy = (v2 - v1) / L - 0.5 * (rz1 + rz2)
         gamma_xz = (w2 - w1) / L + 0.5 * (ry1 + ry2)
-        tau_y = G12 * self._ky * gamma_xy
-        tau_z = G13 * self._kz * gamma_xz
         tau_torsion = GJ * (rx2 - rx1) / L / self._torsion_section_modulus()
-        end_moments = self._end_bending_moments(
+        end_moments = self._end_moments_and_shear(
             L, u_local, (E, G12, G13, GJ), (M_y, M_z, gamma_xy, gamma_xz)
         )
+        # The average over the section of the shear force the element carries.
+        tau_y = G12 * self._ky * end_moments[4]
+        tau_z = G13 * self._kz * end_moments[5]
         sigma_y_end1 = end_moments[0] * c_z / max(self._Iy, _SMALL)
         sigma_y_end2 = end_moments[1] * c_z / max(self._Iy, _SMALL)
         sigma_z_end1 = end_moments[2] * c_y / max(self._Iz, _SMALL)
@@ -5192,13 +5198,15 @@ class QuadraticBeamElement(BeamElement):
         # function derivative evaluated at the element centre.
         return u_local[0:6], u_local[12:18]
 
-    def _end_bending_moments(
+    def _end_moments_and_shear(
         self, L: float, u_local: np.ndarray, constants: Tuple[float, float, float, float], middle: Tuple[Any, ...]
-    ) -> Tuple[Any, Any, Any, Any]:
+    ) -> Tuple[Any, ...]:
         """The end moments of ``_local_linear_stiffness`` times *u_local*, as in the 2-node beam.
 
         The Gauss points integrate the products of the shape functions exactly, so the
         integrals ``N_i' N_j'``, ``N_i N_j'`` and ``N_i N_j`` are written out here.
+        The shear strains are the mean over the element; their force is the mean of the
+        forces at both ends.
         """
         E, G12, G13, _GJ = constants
         values = u_local.tolist()
@@ -5221,7 +5229,12 @@ class QuadraticBeamElement(BeamElement):
         end_z3 = bend_z * (rz1 - 8.0 * rz2 + 7.0 * rz3) - GA_y * (
             (v1 - 4.0 * v2 + 3.0 * v3) / 6.0 - L * (-rz1 + 2.0 * rz2 + 4.0 * rz3) / 30.0
         )
-        return np.float64(-end_y1), np.float64(end_y3), np.float64(-end_z1), np.float64(end_z3)
+        shear_xy = (v3 - v1) / L - (rz1 + 4.0 * rz2 + rz3) / 6.0
+        shear_xz = (w3 - w1) / L + (ry1 + 4.0 * ry2 + ry3) / 6.0
+        return (
+            np.float64(-end_y1), np.float64(end_y3), np.float64(-end_z1), np.float64(end_z3),
+            np.float64(shear_xy), np.float64(shear_xz),
+        )
 
     def _compute_generalized_von_karman_response_quadratic(
         self,
