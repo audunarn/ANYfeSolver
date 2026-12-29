@@ -100,6 +100,8 @@ _STRESS_FIELDS = frozenset({
     'membrane_xx', 'membrane_yy', 'membrane_xy', 'bending_xx', 'bending_yy',
     'bending_xy', 'shear_xz', 'shear_yz', 'axial_stress', 'bending_stress_y',
     'bending_stress_z', 'shear_stress_y', 'shear_stress_z', 'torsional_stress',
+    'bending_stress_y_end1', 'bending_stress_y_end2', 'bending_stress_z_end1',
+    'bending_stress_z_end2',
     'von_mises', 'equivalent_stress',
 })
 #: Explicit SI unit conventions for non-stress element record fields.

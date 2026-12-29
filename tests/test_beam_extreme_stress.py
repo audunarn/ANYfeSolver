@@ -39,9 +39,10 @@ def recovered(kind, stations, axial, bending_y, bending_z, material=None):
 
 
 def corners(record):
-    """Largest longitudinal stress size over the four corners, each with its own signs."""
-    return max(abs(record["axial_stress"] + a * record["bending_stress_y"] + b * record["bending_stress_z"])
-               for a in (1, -1) for b in (1, -1))
+    """Largest longitudinal stress size over the four corners, each with its own signs,
+    at the middle and at the two ends."""
+    return max(abs(record["axial_stress"] + a * record["bending_stress_y" + at] + b * record["bending_stress_z" + at])
+               for a in (1, -1) for b in (1, -1) for at in ("", "_end1", "_end2"))
 
 
 @pytest.mark.parametrize("kind,stations", BEAMS)

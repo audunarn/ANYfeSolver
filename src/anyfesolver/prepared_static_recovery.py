@@ -779,7 +779,7 @@ def _probe_element_stress(
             raise PreparedStaticCapabilityError("requested recovery components are unavailable: " + ", ".join(sorted(missing)), diagnostics={"stage": "recovery compilation", "element_id": element_id, "components": sorted(missing)})
         wanted = set(requested)
         if wanted & {"von_mises", "equivalent_stress", "hill_utilization", *PRINCIPAL_COMPONENTS}:
-            wanted.update({"von_mises", "membrane_xx", "membrane_yy", "membrane_xy", "bending_xx", "bending_yy", "bending_xy", "shear_xz", "shear_yz", "axial_stress", "bending_stress_y", "bending_stress_z", "shear_stress_y", "shear_stress_z", "torsional_stress"})
+            wanted.update({"von_mises", "membrane_xx", "membrane_yy", "membrane_xy", "bending_xx", "bending_yy", "bending_xy", "shear_xz", "shear_yz", "axial_stress", "bending_stress_y", "bending_stress_z", "shear_stress_y", "shear_stress_z", "torsional_stress", *BEAM_END_BENDING})
         recovered = {name: value for name, value in recovered.items() if name in wanted}
     if not _callable_authority_matches(_publication_authority[0],_publication_authority[1]):
         raise PreparedStaticCapabilityError('recovery publication checker authority changed')
@@ -855,8 +855,15 @@ def _shell_surface_von_mises(record: Dict[str, Any]) -> Any:
     return shell_surface_von_mises(record)
 
 
+#: Beam bending stresses at the element's two ends.
+BEAM_END_BENDING: Tuple[str, ...] = (
+    "bending_stress_y_end1", "bending_stress_y_end2",
+    "bending_stress_z_end1", "bending_stress_z_end2",
+)
+
+
 def _beam_von_mises(record: Dict[str, Any]) -> Any:
-    """Governing beam von Mises over the section from canonical section fields.
+    """Governing beam von Mises over the section and the two ends and the middle.
 
     Source: ``elements.BeamElement.compute_stresses`` elastic path: the sizes of
     the axial and the two bending stresses add up in one of the corners.  The
@@ -867,8 +874,13 @@ def _beam_von_mises(record: Dict[str, Any]) -> Any:
 
     sigma_x = (
         np.abs(record["axial_stress"])
-        + np.abs(record["bending_stress_y"])
-        + np.abs(record["bending_stress_z"])
+        + np.maximum(
+            np.maximum(
+                np.abs(record["bending_stress_y"]) + np.abs(record["bending_stress_z"]),
+                np.abs(record["bending_stress_y_end1"]) + np.abs(record["bending_stress_z_end1"]),
+            ),
+            np.abs(record["bending_stress_y_end2"]) + np.abs(record["bending_stress_z_end2"]),
+        )
     )
     return np.sqrt(
         sigma_x * sigma_x
@@ -895,7 +907,7 @@ def _derived_measure(name: str, record: Dict[str, Any]) -> Any:
             return _shell_surface_von_mises(record)
         if all(key in record for key in (
             "axial_stress", "bending_stress_y", "bending_stress_z",
-            "shear_stress_y", "shear_stress_z", "torsional_stress",
+            "shear_stress_y", "shear_stress_z", "torsional_stress", *BEAM_END_BENDING,
         )):
             return _beam_von_mises(record)
         raise KeyError("von_mises")
@@ -913,7 +925,7 @@ def _derived_measure_inputs(name: str) -> Tuple[str, ...]:
             "bending_xx", "bending_yy", "bending_xy",
             "shear_xz", "shear_yz",
             "axial_stress", "bending_stress_y", "bending_stress_z",
-            "shear_stress_y", "shear_stress_z", "torsional_stress",
+            "shear_stress_y", "shear_stress_z", "torsional_stress", *BEAM_END_BENDING,
         )
     if name == "equivalent_stress":
         return ("von_mises",)

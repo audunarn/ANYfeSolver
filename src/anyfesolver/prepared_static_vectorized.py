@@ -25,7 +25,7 @@ from .analysis_session import _immutable_array
 from .prepared_static_loads import evaluate_load_vector, _require_family
 from .prepared_static_loads import (_capture_originals, _originals_unchanged, _default_error_state,
                                     _standard_float_environment)
-from .prepared_static_recovery import (_beam_von_mises, _recover_owned_local, _recover_owned_local_columns,
+from .prepared_static_recovery import (BEAM_END_BENDING, _beam_von_mises, _recover_owned_local, _recover_owned_local_columns,
     owned_recovery_scope, _array_value, planned_constraint_force_diagnostics,
     _plain_constant, _constant_equal, _AFFINITY_RELATIVE_TOLERANCE, constraint_force_diagnostics,
     constraint_force_maps)
@@ -37,7 +37,7 @@ from .recovery import _filter_components
 
 DERIVED_ORDER = ('von_mises', 'equivalent_stress', 'hill_utilization') + tuple(PRINCIPAL_COMPONENTS)
 BEAM_FIELDS = ('axial_stress', 'bending_stress_y', 'bending_stress_z',
-               'shear_stress_y', 'shear_stress_z', 'torsional_stress')
+               'shear_stress_y', 'shear_stress_z', 'torsional_stress', *BEAM_END_BENDING)
 BUCKETS = ('support_reactions', 'mpc_slave_forces', 'mpc_master_equivalent_forces')
 SAFE_POINT_STRIDE = 128
 

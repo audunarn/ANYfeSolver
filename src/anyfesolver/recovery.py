@@ -2090,6 +2090,11 @@ def _state_beam_stresses(
         )
     )
     recovered: Dict[str, Any] = dict(elastic_stresses)
+    # The committed fibre stresses exist at the integration stations only; elastic
+    # stresses at the element ends would not belong to them.
+    for name in ("bending_stress_y_end1", "bending_stress_y_end2",
+                 "bending_stress_z_end1", "bending_stress_z_end2"):
+        recovered.pop(name, None)
     recovered.update(
         {
             "von_mises": float(np.max(primary_fiber_von_mises)),

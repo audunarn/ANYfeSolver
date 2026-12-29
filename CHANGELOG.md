@@ -2,6 +2,25 @@
 
 ## 0.5.1 - release candidate
 
+### Bending stress at the ends of beams (results change)
+
+- 2- and 3-node beams now report their bending stresses at both ends as well:
+  `bending_stress_y_end1`, `bending_stress_y_end2`, `bending_stress_z_end1` and
+  `bending_stress_z_end2`, end 1 being the first node of the element. They come from the
+  element's own end forces. `bending_stress_y` and `bending_stress_z` stay the values
+  at the middle, bit for bit, as do displacements, stiffness and the other components.
+- The von Mises and Hill equivalent stress of these beams are the worst of the two ends
+  and the middle, so they stay the same or increase. A cantilever with a tip load now
+  reaches the stress at the wall with one element (before: half of it); a beam fixed at
+  both ends under a uniform load reaches 75 % of it with two 2-node elements and 94 %
+  with four (before: 0 % and 37 %).
+- The moments of a load given on the element itself (`element_loads`) are not taken off
+  the end moments. Gravity and nodal loads need no correction.
+- Beams with a generalized section or committed fibre stresses are unchanged, and have
+  no end values.
+- `recover_linear_section_forces` failed for 3-node beams with a size mismatch; it works now.
+- Saved recovery capsules hold the four extra fields. Older files read as before.
+
 ### Equivalent stress of beams (results change)
 
 - The von Mises stress of 2- and 3-node beams now adds the sizes of the axial stress
@@ -14,9 +33,6 @@
   add up in one of the corners. For round tubes bent in both directions, T-sections
   and other sections it can be too high, never too low. Without the distances they are
   estimated as before, and so is the bending stress.
-- Bending is still taken at the middle of the element, so the bending stress at the
-  end of an element is too low where the moment varies (cantilever with a tip load, one element:
-  half).
 - Unchanged, bit for bit: displacements, stiffness, section forces and every stress
   component, and beams with a generalized section or committed fibre stresses.
 - Saved recovery capsules store the beam von Mises and equivalent stress of every case
