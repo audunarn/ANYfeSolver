@@ -4973,13 +4973,12 @@ class BeamElement(Element):
         self, L: float, u_local: np.ndarray, constants: Tuple[float, float, float, float], middle: Tuple[Any, ...]
     ) -> Tuple[Any, ...]:
         """``(M_y end 1, M_y end 2, M_z end 1, M_z end 2)`` of the element's own end forces,
-        and the shear strains ``(xy, xz)`` of the shear forces the element carries.
+        and the shear stresses ``(xy, xz)``: the shear forces it carries over the area.
 
         *middle* is ``(M_y, M_z, gamma_xy, gamma_xz)`` at the middle, with the shear of
         the straight line between the ends.  In ``_local_linear_stiffness`` the moments
         vary linearly, and half their difference is ``6 EI / (L (1 + phi)) gamma``.
-        Their slope is the shear force ``12 EI / (L^2 (1 + phi)) gamma``, which strains the
-        section by ``phi / (1 + phi) gamma``; the rest of gamma is bending.
+        Their slope is the shear force; the rest of gamma is bending of the element.
         Moments of a load given on the element itself are not taken off.
         """
         E, G12, G13, _GJ = constants
@@ -4990,9 +4989,8 @@ class BeamElement(Element):
         phi_v = 12.0 * EIz / max(G12 * self._A * self._ky * L**2, _SMALL)
         half_y = 6.0 * EIy / (L * (1.0 + phi_w)) * gamma_xz
         half_z = 6.0 * EIz / (L * (1.0 + phi_v)) * gamma_xy
-        shear_xy = gamma_xy * (phi_v / (1.0 + phi_v))
-        shear_xz = gamma_xz * (phi_w / (1.0 + phi_w))
-        return M_y - half_y, M_y + half_y, M_z + half_z, M_z - half_z, shear_xy, shear_xz
+        lever = 0.5 * L * max(self._A, _SMALL)
+        return M_y - half_y, M_y + half_y, M_z + half_z, M_z - half_z, half_z / lever, half_y / lever
 
     def compute_stresses(
         self,
@@ -5070,9 +5068,7 @@ class BeamElement(Element):
         end_moments = self._end_moments_and_shear(
             L, u_local, (E, G12, G13, GJ), (M_y, M_z, gamma_xy, gamma_xz)
         )
-        # The average over the section of the shear force the element carries.
-        tau_y = G12 * self._ky * end_moments[4]
-        tau_z = G13 * self._kz * end_moments[5]
+        tau_y, tau_z = end_moments[4:]
         sigma_y_end1 = end_moments[0] * c_z / max(self._Iy, _SMALL)
         sigma_y_end2 = end_moments[1] * c_z / max(self._Iy, _SMALL)
         sigma_z_end1 = end_moments[2] * c_y / max(self._Iz, _SMALL)
@@ -5205,8 +5201,7 @@ class QuadraticBeamElement(BeamElement):
 
         The Gauss points integrate the products of the shape functions exactly, so the
         integrals ``N_i' N_j'``, ``N_i N_j'`` and ``N_i N_j`` are written out here.
-        The shear strains are the mean over the element; their force is the mean of the
-        forces at both ends.
+        The shear stresses are the mean of those at both ends.
         """
         E, G12, G13, _GJ = constants
         values = u_local.tolist()
@@ -5233,7 +5228,7 @@ class QuadraticBeamElement(BeamElement):
         shear_xz = (w3 - w1) / L + (ry1 + 4.0 * ry2 + ry3) / 6.0
         return (
             np.float64(-end_y1), np.float64(end_y3), np.float64(-end_z1), np.float64(end_z3),
-            np.float64(shear_xy), np.float64(shear_xz),
+            np.float64(G12 * self._ky * shear_xy), np.float64(G13 * self._kz * shear_xz),
         )
 
     def _compute_generalized_von_karman_response_quadratic(

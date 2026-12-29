@@ -250,7 +250,7 @@ def _bind_exact_beam_batch() -> Any:
                 "_fiber_distances",
                 "_torsion_section_modulus",
                 "_end_displacements",
-                "_end_bending_moments",
+                "_end_moments_and_shear",
                 "compute_stresses",
             ),
         ),
@@ -1272,8 +1272,9 @@ def _bind_exact_beam_batch() -> Any:
         phi_v = 12.0 * EIz / scalar_max(G12 * area * ky * length_2, small)
         half_y = 6.0 * EIy / (L * (1.0 + phi_w)) * gamma_xz
         half_z = 6.0 * EIz / (L * (1.0 + phi_v)) * gamma_xy
-        tau_y = G12 * ky * (gamma_xy * (phi_v / (1.0 + phi_v)))
-        tau_z = G13 * kz * (gamma_xz * (phi_w / (1.0 + phi_w)))
+        lever = 0.5 * L * scalar_max(area, small)
+        tau_y = half_z / lever
+        tau_z = half_y / lever
         sigma_y_end1 = (M_y - half_y) * c_z / scalar_max(iy, small)
         sigma_y_end2 = (M_y + half_y) * c_z / scalar_max(iy, small)
         sigma_z_end1 = (M_z + half_z) * c_y / scalar_max(iz, small)

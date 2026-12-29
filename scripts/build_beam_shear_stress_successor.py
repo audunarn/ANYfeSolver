@@ -30,7 +30,7 @@ OUTPUT = ROOT / "docs" / "reference_cases" / "beam_shear_stress_successor.json"
 SCHEMA = "anyfesolver.beam-shear-stress-successor-v1"
 BASE_COMMIT = "e2eb74415635e738f27e8509965c93c33b05f230"
 # The reviewed record; change it only together with an independent review.
-RECORD_SHA256 = "E0A61476AA860CB4C57AEFF7F0BDE3C4F92A5DF4601FC3226F8F62B4FF2ED311"
+RECORD_SHA256 = "4B3445B53CC56D71EA276C5BA03D368D99B163B153669E240B0E1944CF3AD0FF"
 SYMBOLS = {
     "added": [
         "BeamElement._end_moments_and_shear",

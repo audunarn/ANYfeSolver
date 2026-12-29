@@ -44,6 +44,19 @@ def test_the_shear_stress_is_the_element_end_force(kind, offsets, factors, seed)
     assert {type(record[name]) for name in SHEAR} == {type(record["axial_stress"])}
 
 
+def test_a_shear_factor_near_zero_keeps_force_over_area():
+    """Codex review: the floor of the shear stiffness parted the stress from the end force."""
+    section = dict(SECTION, shear_factor_y=1e-25, shear_factor_z=0.)
+    model, _last = beam_model(BeamElement, 1, end=(.005, 0., 0.), section=section)
+    element, material = model.mesh.elements[1], model.get_material("steel")
+    u = np.zeros(12)
+    u[7:9] = 5e-4
+    force = element.compute_stiffness_matrix(model.mesh, material) @ u
+    record = compute_stresses(model, u)[1]
+    assert min(abs(force[7:9])) > 0
+    np.testing.assert_allclose([record[name] for name in SHEAR], force[7:9] / B / H, rtol=1e-9)
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_uniform_bending_has_no_shear(kind):
     model, last = beam_model(kind, 1)

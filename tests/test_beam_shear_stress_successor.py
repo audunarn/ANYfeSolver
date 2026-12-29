@@ -74,9 +74,9 @@ def test_a_missing_record_is_refused(tmp_path, monkeypatch):
 
 
 def test_another_change_with_its_own_matching_record_is_refused(tmp_path, monkeypatch):
-    line = b"shear_xy = gamma_xy * (phi_v / (1.0 + phi_v))"
+    line = b"half_z / lever, half_y / lever"
     assert LIVE.count(line) == 1
-    edited = LIVE.replace(line, b"shear_xy = gamma_xy * (phi_w / (1.0 + phi_v))")
+    edited = LIVE.replace(line, b"half_y / lever, half_y / lever")
     path = tmp_path / "record.json"
     path.write_bytes(builder.canonical(builder.build(prior(LIVE)[0], edited)))
     monkeypatch.setattr(builder, "OUTPUT", path)
