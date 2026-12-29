@@ -17,8 +17,7 @@ import sys
 from dataclasses import replace
 
 import numpy as np
-from anyfesolver_results.formulas import (shell_surface_von_mises as _shared_shell_von_mises,
-                                       beam_von_mises as _shared_beam_von_mises)
+from anyfesolver_results.formulas import shell_surface_von_mises as _shared_shell_von_mises
 from scipy import sparse
 
 from .prepared_static_loads import PreparedStaticError, PreparedStaticCapabilityError
@@ -26,7 +25,7 @@ from .analysis_session import _immutable_array
 from .prepared_static_loads import evaluate_load_vector, _require_family
 from .prepared_static_loads import (_capture_originals, _originals_unchanged, _default_error_state,
                                     _standard_float_environment)
-from .prepared_static_recovery import (_recover_owned_local, _recover_owned_local_columns,
+from .prepared_static_recovery import (_beam_von_mises, _recover_owned_local, _recover_owned_local_columns,
     owned_recovery_scope, _array_value, planned_constraint_force_diagnostics,
     _plain_constant, _constant_equal, _AFFINITY_RELATIVE_TOLERANCE, constraint_force_diagnostics,
     constraint_force_maps)
@@ -48,10 +47,6 @@ SAFE_POINT_STRIDE = 128
 def _shell_von_mises(fields):
     return _shared_shell_von_mises({name:np.asarray(fields[name],dtype=float)
                                   for name in SHELL_LINEAR_COMPONENTS})
-
-
-def _beam_von_mises(fields):
-    return _shared_beam_von_mises(fields)
 
 
 def _surface_tensor(fields, surface):

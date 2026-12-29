@@ -5037,7 +5037,9 @@ class BeamElement(Element):
         tau_y = G12 * self._ky * gamma_xy
         tau_z = G13 * self._kz * gamma_xz
         tau_torsion = GJ * (rx2 - rx1) / L / self._torsion_section_modulus()
-        sigma_x = sigma_axial + sigma_bending_y + sigma_bending_z
+        # Both bending stresses have either sign over the section, so in one of its
+        # corners they add to the axial stress whatever the signs at +c_y, +c_z are.
+        sigma_x = abs(sigma_axial) + abs(sigma_bending_y) + abs(sigma_bending_z)
         von_mises = np.sqrt(sigma_x**2 + 3.0 * (tau_y**2 + tau_z**2 + tau_torsion**2))
         recovered = {
             "axial_stress": sigma_axial,

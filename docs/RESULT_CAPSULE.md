@@ -97,7 +97,10 @@ parity and stored correction in version2:
 
 - `shell_von_mises` (max of top/bottom plane-stress von Mises with the shared
   transverse shear),
-- `beam_von_mises`,
+- `beam_von_mises` (the signed sum of axial and bending stress; read from older
+  files only. The solver now adds the sizes of these stresses, an upper bound over
+  the section that can exceed the actual peak, for example in round tubes, so new
+  capsules store beam von Mises and equivalent stress explicitly for every case),
 - `equivalent_stress` (copy of von Mises),
 - Legacy1 may publish shell principal/rank specifications. Version2 stores
   actual principal ranks explicitly because portable spectral bit equality
@@ -106,12 +109,15 @@ parity and stored correction in version2:
 The formulas live in `anyfesolver_results.formulas` and are shared with the
 solver (`prepared_static_measures` and the von Mises helpers in
 `prepared_static_recovery` delegate to them), so in-solver recovery and
-offline reconstruction share these reviewed helpers. Canonical element variants
+offline reconstruction share these reviewed helpers. Beam von Mises is the exception:
+the solver has its own formula and stores the values. Canonical element variants
 retain their physical expressions; exact derived parity corrects any version2
 replay differences. The fake zero Hill
 utilisation is not an exported claim: it is never registered as an operation
 and never appears in capsule descriptors.  In mixed shell/beam element sets
-the derived keys split per variant (`von_mises:shell`, `von_mises:beam`);
+exported from the certified element library the keys split per variant
+(`von_mises:shell` derived, `von_mises:beam` stored); the other routes store one
+`von_mises` key for both, with the element ids of its samples.
 `quantity_id` stays the plain quantity name.
 
 ### Alignment rule

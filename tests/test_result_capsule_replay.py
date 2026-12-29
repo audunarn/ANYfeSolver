@@ -237,7 +237,7 @@ def test_source_delegate_preserves_original_scalar_and_array_bits():
         original=np.maximum(surfaces[0],surfaces[1])
         assert np.asarray(_shell_von_mises(fields)).tobytes()==np.asarray(original).tobytes()
         beam={name:float(rng.normal()) if not shape else rng.normal(size=shape) for name in BEAM_VON_MISES_COMPONENTS}
-        sigma=beam['axial_stress']+beam['bending_stress_y']+beam['bending_stress_z']
+        sigma=np.abs(beam['axial_stress'])+np.abs(beam['bending_stress_y'])+np.abs(beam['bending_stress_z'])
         original=np.sqrt(sigma*sigma+3.*(beam['shear_stress_y']**2+beam['shear_stress_z']**2+beam['torsional_stress']**2))
         assert np.asarray(_beam_von_mises(beam)).tobytes()==np.asarray(original).tobytes()
 

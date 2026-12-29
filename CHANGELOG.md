@@ -2,6 +2,29 @@
 
 ## 0.5.1 - release candidate
 
+### Equivalent stress of beams (results change)
+
+- The von Mises stress of 2- and 3-node beams now adds the sizes of the axial stress
+  and the two extreme bending stresses. Before, they were added with their signs at
+  one corner of the section, so they could cancel: 20 MPa axial and -20 MPa bending
+  gave 0 instead of 40 MPa. The Hill equivalent stress is corrected the same way.
+- The value stays the same or increases. With the extreme distances (`c_y`, `c_z`)
+  given in the section, the axial and bending part is exact at the middle of the
+  element for rectangles, boxes and doubly symmetric I-sections, where these stresses
+  add up in one of the corners. For round tubes bent in both directions, T-sections
+  and other sections it can be too high, never too low. Without the distances they are
+  estimated as before, and so is the bending stress.
+- Bending is still taken at the middle of the element, so the bending stress at the
+  end of an element is too low where the moment varies (cantilever with a tip load, one element:
+  half).
+- Unchanged, bit for bit: displacements, stiffness, section forces and every stress
+  component, and beams with a generalized section or committed fibre stresses.
+- Saved recovery capsules store the beam von Mises and equivalent stress of every case
+  instead of rebuilding them. Older files keep the values they were saved with.
+  Models with both shells and beams could not be exported with
+  `stress_execution="certified_library"`, because two fields got the same name. They
+  can now; the beam values are named `von_mises:beam` there.
+
 ### Shear stress of 8- and 6-node shells (results change)
 
 - The transverse shear strain of 8- and 6-node shells, from which the shear stress

@@ -321,12 +321,14 @@ def test_certification_fallback_case_is_stored_not_portable():
     expected = _reference_fields(reference.case_results[0])
     assert 'von_mises' in capsule['stored']
     stored = capsule['stored']['von_mises']
-    assert list(stored['case_indices']) == [0]
-    for element_id, values in expected['von_mises'].items():
-        samples = _samples_for(capsule['associations']['von_mises'], element_id)
-        np.testing.assert_allclose(stored['values'][0][samples], values, rtol=1e-12, atol=1e-12)
-    # The beam von Mises operation is exported for the portable case.
-    assert capsule['derived']['von_mises']['operation'] == 'beam_von_mises'
+    # Beam von Mises is stored for the portable case too: readers rebuild
+    # ``beam_von_mises`` with the former signed sum.
+    assert list(stored['case_indices']) == [0, 1]
+    assert 'von_mises' not in capsule['derived']
+    for row, case in zip(stored['values'], reference.case_results):
+        for element_id, values in _reference_fields(case)['von_mises'].items():
+            samples = _samples_for(capsule['associations']['von_mises'], element_id)
+            np.testing.assert_allclose(row[samples], values, rtol=1e-12, atol=1e-12)
 
 
 def test_two_pattern_sparse_and_reversed_coefficients_reconstruct_bitwise():

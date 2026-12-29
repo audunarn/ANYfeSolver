@@ -856,15 +856,29 @@ def _shell_surface_von_mises(record: Dict[str, Any]) -> Any:
 
 
 def _beam_von_mises(record: Dict[str, Any]) -> Any:
-    """Reviewed beam von Mises from canonical section fields.
+    """Governing beam von Mises over the section from canonical section fields.
 
-    Source: ``elements.BeamElement.compute_stresses`` elastic path.  The
-    formula is shared with the offline capsule runtime through
-    :mod:`anyfesolver_results.formulas`.
+    Source: ``elements.BeamElement.compute_stresses`` elastic path: the sizes of
+    the axial and the two bending stresses add up in one of the corners.  The
+    operation ``beam_von_mises`` of :mod:`anyfesolver_results` is the former
+    signed sum; it stays as it was for the files that name it, and new files
+    store the beam values instead (``result_capsule``).
     """
 
-    from anyfesolver_results.formulas import beam_von_mises
-    return beam_von_mises(record)
+    sigma_x = (
+        np.abs(record["axial_stress"])
+        + np.abs(record["bending_stress_y"])
+        + np.abs(record["bending_stress_z"])
+    )
+    return np.sqrt(
+        sigma_x * sigma_x
+        + 3.0
+        * (
+            record["shear_stress_y"] ** 2
+            + record["shear_stress_z"] ** 2
+            + record["torsional_stress"] ** 2
+        )
+    )
 
 
 def _derived_measure(name: str, record: Dict[str, Any]) -> Any:

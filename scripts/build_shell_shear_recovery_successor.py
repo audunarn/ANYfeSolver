@@ -3,8 +3,9 @@
 
 SOURCE BINDING ONLY.  ``src/anyfesolver/elements.py`` is bound byte for byte by the
 source-binding chain (2026-11-11 -> 2026-11-24 -> 2026-11-25 -> guard cadence
-successor -> Q4 planar batch successor).  This record is the next and newest link.
-It binds the live bytes of that one file to the exact reverse line patch that
+successor -> Q4 planar batch successor).  This record is the next link; the beam
+extreme stress successor follows it.  It binds the bytes of that one file, walked back
+through that successor, to the exact reverse line patch that
 rebuilds the bytes the 2026-11-25 record binds, so every earlier reader keeps
 running on authenticated bytes (``shear_recovery_prior``).
 
@@ -15,6 +16,7 @@ points.  Displacements, stiffness, membrane and bending stresses and every 3- an
 
 Usage (repository root):
     python scripts/build_shell_shear_recovery_successor.py --write    # needs the base commit
+        # writes only the record RECORD_SHA256 names; otherwise it prints the new hash
     python scripts/build_shell_shear_recovery_successor.py --check    # freshness, no Git
 """
 from __future__ import annotations
@@ -140,16 +142,30 @@ def build(prior: bytes, live: bytes) -> dict:
     }
 
 
+def _beam_extreme():
+    spec = importlib.util.spec_from_file_location(
+        "_shear_recovery_beam_extreme", ROOT / "scripts" / "build_beam_extreme_stress_successor.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def shear_recovery_prior(problems: list[str], relative: str, raw: bytes) -> bytes:
     """The bytes the earlier chain binds as live for *relative*.
 
     That is *raw* itself for every file but ``elements.py``.  For ``elements.py`` the
     record must be the pinned one, *raw* the bytes it records, and the rebuilt bytes
     the ones the 2026-11-25 record binds; any mismatch is a problem, never a silent
-    fallback.  ``--check`` also regenerates the whole record from the live bytes.
+    fallback.  The working-tree bytes are first walked back through this record's own
+    single successor (beam extreme stress).  ``--check`` also regenerates the whole record from the live bytes.
     """
 
     if relative != CARRIER:
+        return raw
+    known = len(problems)
+    raw = _beam_extreme().beam_extreme_prior(problems, relative, raw)
+    if len(problems) > known:
         return raw
     try:
         record_raw = OUTPUT.read_bytes()
@@ -168,19 +184,32 @@ def shear_recovery_prior(problems: list[str], relative: str, raw: bytes) -> byte
     return prior
 
 
+def bound_bytes() -> bytes:
+    """The earlier bytes from Git; only ``--write`` needs them."""
+
+    return subprocess.run(
+        ["git", "-C", str(ROOT), "show", f"{BASE_COMMIT}:{CARRIER}"], check=True, capture_output=True
+    ).stdout
+
+
 def main(argv: list[str]) -> int:
     live = (ROOT / CARRIER).read_bytes()
+    problems: list[str] = []
+    own = _beam_extreme().beam_extreme_prior(problems, CARRIER, live)
+    if problems:
+        print(f"PROBLEM: {problems[0]}", file=sys.stderr)
+        return 1
     if argv == ["--write"]:
-        prior = subprocess.run(
-            ["git", "-C", str(ROOT), "show", f"{BASE_COMMIT}:{CARRIER}"], check=True, capture_output=True
-        ).stdout
-        OUTPUT.write_bytes(canonical(build(prior, live)))
+        data = canonical(build(bound_bytes(), own))
+        if ident(data)["sha256"] != RECORD_SHA256:
+            print(f"PROBLEM: not written; after an independent review pin {ident(data)['sha256']}", file=sys.stderr)
+            return 1
+        OUTPUT.write_bytes(data)
     elif argv != ["--check"]:
         print(__doc__, file=sys.stderr)
         return 2
-    problems: list[str] = []
     prior = shear_recovery_prior(problems, CARRIER, live)
-    if not problems and canonical(build(prior, live)) != OUTPUT.read_bytes():
+    if not problems and canonical(build(prior, own)) != OUTPUT.read_bytes():
         problems.append("the record is not the one the live bytes generate")
     for problem in problems:
         print(f"PROBLEM: {problem}", file=sys.stderr)
