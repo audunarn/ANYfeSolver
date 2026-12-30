@@ -1,0 +1,60 @@
+import sys, time
+
+from pathlib import Path
+import hashlib, json, os, platform, runpy, types, contextlib, gc
+import psutil, numpy as np, threadpoolctl
+from anyfesolver import e4_pl_s3_state as s3, e4_pl_s3_v2d_state as v2d
+
+base=Path.cwd()
+assert Path(s3.__file__).resolve().is_relative_to(Path(__file__).parent/sys.argv[2])
+r=runpy.run_path('tests/test_e4_pl_s3_restart_history.py')
+v=runpy.run_path('tests/test_e4_pl_s3_v2d_native_state_corotational.py')
+m=runpy.run_path('tests/test_nonlinear_trusted_v2d_and_token.py')
+p=psutil.Process()
+def digest(x):
+    return hashlib.sha256(x).hexdigest()
+def array(x):
+    return np.asarray(x,dtype=np.float64).tobytes()
+def steps(res):
+    return [s.to_dict() for s in res.steps]
+def solved(res):
+    assert res.status=='completed', res.status
+    return res
+def s3case():
+    kw=dict(num_steps=2,num_layers=3,max_iterations=30,tolerance=1e-9,convergence_settings='legacy',emit_restart_checkpoint=True)
+    load=r['_axial_load']('checkpoint-path',2e6)
+    a=solved(r['solve_static_nonlinear'](r['_restart_model'](),load,max_load_factor=.5,**kw))
+    raw=a.restart_checkpoint_bytes()
+    b=solved(r['solve_static_nonlinear'](r['_restart_model'](),load,max_load_factor=1.,restart_checkpoint=raw,**kw))
+    return (raw,b.restart_checkpoint_bytes(),array(a.displacements),array(b.displacements),s3.canonical_json_bytes(b.element_states[1])), steps(a)+steps(b),b.element_states[1]
+def v2dcase():
+    model,el=v['_model'](plastic=True)
+    material=model.get_material('steel')
+    state=el.init_model_bound_nonlinear_state(model.mesh,material,5)
+    u=v['_rigid_rotation_field'](model,np.radians(20.),(.2,.6,1.))
+    u[6]+=.012
+    u[12]-=.003
+    def trial(x,initial):
+        return v['corotational_element_response'](model,1,el,x,tangent=True,committed_state=initial,num_layers=5,tangent_mode='consistent')
+    f,t,h=trial(u,state)
+    accepted=el.seal_solver_integrated_nonlinear_state(model.mesh,material,h,5,u,kinematics='COROTATIONAL')
+    raw=el.serialize_nonlinear_state(model.mesh,material,accepted,5)
+    restored=el.deserialize_nonlinear_state(model.mesh,material,raw,5,expected_committed_total_u=u)
+    follow=u.copy()
+    follow[6]+=.0002
+    follow[12]-=.00005
+    g,k,h2=trial(follow,restored)
+    return (array(u),array(f),array(t),raw,array(g),array(k),v2d.canonical_json_bytes(h2)),[],accepted
+def mixed():
+    res=solved(m['_solve'](*m['_mixed_model']()))
+    state=res.element_states[2]
+    return (array(res.displacements),v2d.canonical_json_bytes(state),s3.canonical_json_bytes(res.element_states[1])),steps(res),state
+cases={'s3':s3case,'v2d':v2dcase,'mixed':mixed}
+def validate(result,name):
+    data,rec,state=result
+    alpha=float(np.max(state['alpha']))
+    if name!='mixed': assert alpha>0
+    if name!='v2d': assert rec and rec[-1]['load_factor']==1
+    return dict(hashes=[digest(x) for x in data],steps=rec,alpha=alpha)
+def emit(**data):
+    print(json.dumps(data,sort_keys=True,allow_nan=False),flush=True)

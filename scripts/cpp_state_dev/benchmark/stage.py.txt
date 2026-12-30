@@ -1,0 +1,32 @@
+from pathlib import Path
+import hashlib, json, difflib
+root=Path(__file__).parent
+def sha(data):return hashlib.sha256(data).hexdigest()
+src=Path("src/anyfesolver")
+files={}; diff=[]
+for f in src.rglob("*.py"):
+    rel=f.relative_to(src.parent)
+    raw=f.read_bytes()
+    identity=files[str(rel)]={"base":sha(raw)}
+    for mode in ("python","cpp"):
+        dest=root/mode/rel
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        made=raw
+        if mode=="cpp" and f.name in ("e4_pl_s3_state.py","e4_pl_s3_v2d_state.py"):
+            original=raw.decode("utf8")
+            nl="\r\n" if "\r\n" in original else "\n"
+            s=original.replace(nl,"\n")
+            idx=s.index("def canonical_json_bytes(")
+            old=s[idx:s.index("\ndef ",idx+1)]
+            part=old.replace("    normalized = _canonical_value(value)\n","").replace("        _canonical_value(value),","        normalized,")
+            part=part.replace("    text = json.dumps(", "    normalized = _dev_walk.canonical_tree(value)\n    if normalized is NotImplemented:\n        normalized = _canonical_value(value)\n    text = json.dumps(")
+            assert part.count("_dev_walk.")==1 and part.count("_canonical_value(value)")==1
+            changed=s.replace(old,"import _state_walk as _dev_walk\n\n"+part)
+            made=changed.replace("\n",nl).encode("utf8")
+            diff+=difflib.unified_diff(s.splitlines(True),changed.splitlines(True),fromfile=str(rel),tofile=str(rel))
+        with dest.open('xb') as stream:stream.write(made)
+        identity[mode]=sha(made)
+assert len([p for p in files.values() if p["base"]!=p["cpp"]])==2
+(root/'build.diff').write_text(''.join(diff))
+(root/'identities.json').write_text(json.dumps(files,indent=2))
+print(len(files))
