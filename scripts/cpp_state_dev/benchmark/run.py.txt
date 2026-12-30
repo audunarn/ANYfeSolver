@@ -1,0 +1,124 @@
+import sys,os,json,contextlib
+from pathlib import Path
+here=Path(__file__).resolve().parent
+action,mode=sys.argv[1:3]
+assert mode in ('python','cpp')
+sys.path.insert(0,str(here/mode))
+from cases import *
+import scipy, anyfesolver
+if mode=='cpp':
+    import _state_walk as kernel
+    assert s3._dev_walk is v2d._dev_walk is kernel
+    assert digest(Path(kernel.__file__).read_bytes())==json.loads((Path(kernel.__file__).parents[1]/'build.json').read_text())['extension']['sha256']
+else:
+    assert '_state_walk' not in sys.modules
+pools=threadpoolctl.threadpool_info()
+assert all(x['num_threads']==1 for x in pools)
+assert v2d.__file__.startswith(str(here/mode))
+emit(mode=mode,source=s3.__file__,python=sys.version,numpy=np.__version__,scipy=scipy.__version__,threads=[(x['internal_api'],x['num_threads']) for x in pools],jit=m['JIT_ENABLED'],affinity=p.cpu_affinity())
+def run(name):
+    if mode=='cpp':kernel.reset_stats()
+    outcome=cases[name]()
+    return validate(outcome,name),kernel.stats() if mode=='cpp' else None
+def correct():
+    for name in cases:
+        data,counts=run(name)
+        if mode=='cpp':
+            assert counts['native']>0
+            expected=json.loads((here/'verify-python'/(name+'.json')).read_text())
+            assert data==expected,(name,expected['hashes'],data['hashes'])
+        (Path(os.environ['TEMP'])/(name+'.json')).write_text(json.dumps(data))
+        emit(case=name,counts=counts,iterations=[z['iterations'] for z in data['steps']],alpha=data['alpha'])
+    if mode=='cpp':
+        from candidate import NativeStateWalk
+        for name in ('s3','mixed'):
+            try:
+                with NativeStateWalk(): cases[name]()
+            except ValueError as e:
+                assert 'formulation runtime authority changed' in str(e),str(e)
+                emit(guard_rejected=name,reason=str(e))
+            else: raise AssertionError('guard unexpectedly admitted mutation')
+if action=='verify':correct()
+
+def expected(name):
+    return json.loads((here/'verify-python'/(name+'.json')).read_text())
+
+def count_work():
+    # Deterministic call counts only, no clock callbacks or global tracing.
+    from collections import Counter
+    mon=sys.monitoring
+    tool=mon.PROFILER_ID
+    mon.use_tool_id(tool,'S3 Python work counts')
+    counts=Counter()
+    labels={getattr(state,key).__code__:label+'.'+key for state,label in ((s3,'s3'),(v2d,'v2d')) for key in ('canonical_json_bytes','_canonical_value','canonical_sha256')}
+    def entered(code,offset):
+        counts[labels[code]]+=1
+    try:
+        mon.register_callback(tool,mon.events.PY_START,entered)
+        for code in labels: mon.set_local_events(tool,code,mon.events.PY_START)
+        for name in cases:
+            counts.clear()
+            data,dispatch=run(name)
+            assert data==expected(name)
+            emit(case=name,work=dict(counts),dispatch=dispatch,matched=True)
+    finally:
+        for code in labels: mon.set_local_events(tool,code,0)
+        mon.register_callback(tool,mon.events.PY_START,None)
+        mon.free_tool_id(tool)
+
+if action=='count':count_work()
+
+def trials():
+    import statistics
+    wall=time.perf_counter_ns
+    cpu=time.process_time_ns
+    order=list(cases)
+    round_no=int(sys.argv[3])
+    if round_no%2: order.reverse()
+    core=int(sys.argv[4])
+    if core>=0: p.cpu_affinity([core])
+    emit(trial=round_no,affinity_effective=p.cpu_affinity(),mode=mode)
+    psutil.cpu_percent()
+    states={}
+    for iteration in range(3):
+        for name in order:
+            check=expected(name)
+            if mode=='cpp': kernel.reset_stats()
+            gc.collect()
+            tick=cpu()
+            t=wall()
+            outcome=cases[name]()
+            dt=wall()-t
+            dc=cpu()-tick
+            counts=kernel.stats() if mode=='cpp' else None
+            data=validate(outcome,name)
+            assert data==check, (name,data['hashes'],check['hashes'])
+            if counts: assert counts['native']>0 and counts['calls']==counts['native']+counts['refused']
+            states[name]=outcome[-1]
+            emit(case=name,rep=iteration,wall_ns=dt,cpu_ns=dc,peak=p.memory_info().peak_wset,counts=counts,matched=True,hashes=data['hashes'],load=psutil.cpu_percent())
+            del outcome
+    for name in order:
+        state=states[name]
+        encode=(s3 if name=='s3' else v2d).canonical_json_bytes
+        raw=encode(state)
+        reps=250
+        if mode=='cpp':kernel.reset_stats()
+        t=wall()
+        for _ in range(reps): made=encode(state)
+        dt=wall()-t
+        assert made==raw
+        emit(codec=name,reps=reps,total_ns=dt,output=digest(raw),counts=kernel.stats() if mode=='cpp' else None)
+
+def diagnostic():
+    p.cpu_affinity([int(sys.argv[3])])
+    import cProfile,pstats
+    for name,fn in cases.items():
+        pr=cProfile.Profile()
+        with pr: output=fn()
+        assert validate(output,name)==expected(name)
+        stats=pstats.Stats(pr)
+        rows=[(Path(f).name,k,n,round(tt,7),round(ct,7)) for (f,lineno,k),(cc,n,tt,ct,callers) in stats.stats.items() if k in ('_canonical_value','canonical_json_bytes') and 's3' in f]
+        emit(case=name,profiled=stats.total_tt,rows=rows)
+        pr.dump_stats(str(Path(os.environ['TEMP'])/(name+'.prof')))
+if action=='time':trials()
+if action=='profile':diagnostic()
